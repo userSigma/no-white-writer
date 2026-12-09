@@ -113,6 +113,17 @@ class FakePlatformServices implements PlatformServices {
     return revealResult;
   }
 
+  Uri? openedUrl;
+  bool openUrlResult = true;
+  Object? openUrlError;
+
+  @override
+  Future<bool> openExternalUrl(Uri uri) async {
+    openedUrl = uri;
+    if (openUrlError != null) throw openUrlError!;
+    return openUrlResult;
+  }
+
   @override
   Future<void> quit() async {
     quitCalled = true;

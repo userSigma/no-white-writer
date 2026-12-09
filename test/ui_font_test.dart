@@ -42,7 +42,11 @@ void main() {
     expect(stats.fontFamilyFallback, kSystemUiFontFallback);
 
     // fluent 控件自带 body 样式：只声明字号，字体族仍应来自界面默认。
-    final TextStyle action = renderedStyle(tester, find.text('新建'));
+    await tester.tap(find.byKey(const ValueKey('shelf-sort')));
+    await tester.pumpAndSettle();
+    final TextStyle action = renderedStyle(tester, find.text('按书名'));
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
     expect(action.fontFamily, kSystemUiFontFamily);
     expect(action.fontFamilyFallback, kSystemUiFontFallback);
     await finishWidget(tester, h);
@@ -54,7 +58,7 @@ void main() {
     await tester.pumpWidget(NoWhiteWriterApp(app: h.app));
     await tester.pumpAndSettle();
     // 排序下拉把焦点交回书架，回车打开选中作品。
-    await tester.tap(find.text('最近编辑'));
+    await tester.tap(find.byKey(const ValueKey('shelf-sort')));
     await tester.pumpAndSettle();
     await tester.tap(find.text('按书名'));
     await tester.pumpAndSettle();

@@ -71,7 +71,7 @@ Future<void> main() async {
     geometry: geometry,
     maximized: settings.windowMaximized,
   );
-  await platform.setMinimumWindowSize(const Size(900, 600));
+  await platform.setMinimumWindowSize(const Size(800, 600));
 
   final ChapterStore chapterStore = ChapterStore(paths);
   final BookStore bookStore = BookStore(paths, writer, chapterStore);

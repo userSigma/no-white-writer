@@ -37,12 +37,14 @@ void main() {
         }),
       );
       expect(t.scaffoldBackgroundColor, bg);
-      // 菜单表面三字段必须与背景一致：FlyoutContent 在 color=null 时把
-      // menuColor@0.65 叠在 acrylic 回退底上，同色合成实心背景，且随
-      // FluentTheme 实时切换（子菜单主题冻结修复的前提）。
-      expect(t.menuColor, bg);
-      expect(t.acrylicBackgroundColor, bg);
-      expect(t.acrylicFallbackColor, bg);
+      // 菜单的三种表面保持同色不透明，但与内容背景分层。
+      final menuSurface = b == Brightness.light
+          ? const Color(0xFFFCFAF5)
+          : const Color(0xFF1E1F22);
+      expect(t.menuColor, menuSurface);
+      expect(t.acrylicBackgroundColor, menuSurface);
+      expect(t.acrylicFallbackColor, menuSurface);
+      expect(t.menuColor, isNot(bg));
       expect(t.accentColor.normal, original.accentColor.normal);
       expect(
         t.resources.textFillColorPrimary,
@@ -79,8 +81,17 @@ void main() {
       );
       expect(FluentTheme.of(context).scaffoldBackgroundColor, bg);
       expect(paperOrInk(context), bg);
-      // 关于区随浮窗直接可见；主题选项在 ComboBox 弹层里展开。
-      expect(find.text('不白写作 0.4.0'), findsOneWidget);
+      // 关于独立分类展示；返回外观后验证主题弹层。
+      await tester.tap(find.byKey(const ValueKey('settings-category-about')));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('settings-app-version')),
+        findsOneWidget,
+      );
+      await tester.tap(
+        find.byKey(const ValueKey('settings-category-appearance')),
+      );
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('settings-theme')));
       await finishIo(tester);
       // ComboBox 弹层同时渲染选中项与下拉项，标签会出现两处。
@@ -88,10 +99,14 @@ void main() {
       expect(find.text('深色（纯黑）'), findsWidgets);
       final headings = tester
           .widgetList<Text>(find.byType(Text))
-          .where((t) => t.style?.color == const Color(0xFF8C3A2B));
-      expect(headings, isNotEmpty, reason: '0.2 的设置标题为朱砂，而非强制黑白');
+          .where(
+            (t) => t.style?.color == AppThemeData.builtinFor(b).accentText,
+          );
+      expect(headings, isNotEmpty, reason: '设置标题使用对应明暗主题的可读朱砂文字色');
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await finishIo(tester);
+      await tester.tap(find.byKey(const ValueKey('settings-category-files')));
+      await tester.pumpAndSettle();
       (h.app.platform as FakePlatformServices).directoryToSelect =
           '${h.root.path}/exports';
       await tester.tap(

@@ -25,26 +25,27 @@ void expectBorderless(Button button) {
   }
 }
 
-void expectLabelCentered(WidgetTester tester, String label) {
+void expectLabelLeftAligned(WidgetTester tester, String label) {
   final text = find.text(label);
   final paragraph = tester.renderObject<RenderParagraph>(text);
   final boxes = paragraph.getBoxesForSelection(
     TextSelection(baseOffset: 0, extentOffset: label.length),
   );
   expect(boxes, hasLength(1));
-  final paintedCenter = paragraph.localToGlobal(boxes.single.toRect().center);
+  expect(paragraph.textAlign, TextAlign.start, reason: '$label 应左对齐');
+  final paintedLeft = paragraph.localToGlobal(boxes.single.toRect().topLeft).dx;
   final row = find.ancestor(of: text, matching: find.byType(Button)).first;
   expect(
-    paintedCenter.dx,
-    closeTo(tester.getCenter(row).dx, 0.5),
-    reason: '$label 的实际文字应居中于整行，而不是偏向标记预留位另一侧',
+    paintedLeft,
+    greaterThanOrEqualTo(tester.getRect(row).left + 26),
+    reason: '$label 应在固定勾选槽后左对齐',
   );
 }
 
 void main() {
   for (final brightness in Brightness.values) {
     for (final dpi in [1.0, 1.25]) {
-      testWidgets('菜单文字按整行居中 $brightness DPI $dpi', (tester) async {
+      testWidgets('菜单文字左对齐 $brightness DPI $dpi', (tester) async {
         final h = await widgetHarness(tester);
         tester.view.devicePixelRatio = dpi;
         String? choice;
@@ -88,13 +89,13 @@ void main() {
           '禁用项目',
           '更多操作',
         ]) {
-          expectLabelCentered(tester, label);
+          expectLabelLeftAligned(tester, label);
         }
         expect(find.byIcon(FluentIcons.check_mark), findsOneWidget);
         expect(find.byIcon(FluentIcons.chevron_right), findsOneWidget);
         await tester.tap(find.text('更多操作'));
         await tester.pumpAndSettle();
-        expectLabelCentered(tester, '子菜单动作');
+        expectLabelLeftAligned(tester, '子菜单动作');
         await tester.sendKeyEvent(LogicalKeyboardKey.enter);
         await tester.pumpAndSettle();
         expect(choice, 'child');

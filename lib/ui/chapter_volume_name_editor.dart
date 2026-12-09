@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import '../core/models.dart';
 import '../core/text/composing.dart';
 import '../state/workspace_controller.dart';
+import 'text_context_menu.dart';
 
 /// Navigation handshake: exposes the IME lock, never a copy of the draft.
 class ChapterPaneDraft extends ValueNotifier<bool> {
@@ -171,6 +172,7 @@ class ChapterVolumeNameField extends StatelessWidget {
     },
     child: TextBox(
       key: ValueKey('volume-name-$volumeId'),
+      contextMenuBuilder: buildAppTextContextMenu,
       controller: editor.name,
       focusNode: editor.focus,
       maxLines: 1,

@@ -51,6 +51,7 @@ class _ChapterPaneState extends State<ChapterPane> {
   String? get _nameError => _nameEditor.error;
   bool get _savingName => _nameEditor.saving;
   bool get _composing => _nameEditor.composing;
+  String? _contextChapterId;
   ChapterCatalogMenus get _menus => ChapterCatalogMenus(
     context: context,
     workspace: w,
@@ -59,6 +60,7 @@ class _ChapterPaneState extends State<ChapterPane> {
     exporter: widget.exporter,
     revealPath: widget.revealPath,
     onCreated: widget.onCreated,
+    onChapterMenuDismissed: _clearContextChapter,
   );
 
   void _createInteractions() {
@@ -73,6 +75,25 @@ class _ChapterPaneState extends State<ChapterPane> {
       nameEditor: _nameEditor,
       viewportContext: () => context,
     );
+  }
+
+  void _clearContextChapter() {
+    if (mounted && _contextChapterId != null) {
+      setState(() => _contextChapterId = null);
+    }
+  }
+
+  Future<void> _showChapterContextMenu(
+    Volume volume,
+    ChapterMeta chapter,
+    Offset position,
+  ) async {
+    setState(() => _contextChapterId = chapter.id);
+    try {
+      await _menus.chapterMenu(context, volume, chapter, position);
+    } finally {
+      _clearContextChapter();
+    }
   }
 
   void _nameChanged() {
@@ -235,6 +256,10 @@ class _ChapterPaneState extends State<ChapterPane> {
   );
   Widget _volume(BuildContext context, Volume volume) {
     final open = widget.expanded.contains(volume.id);
+    final title = displayVolumeTitle(
+      volume,
+      untitledLabel: t(context, 'common.untitledVolume'),
+    );
     return Container(
       key: ValueKey('volume-${volume.id}'),
       margin: const EdgeInsets.only(bottom: 8),
@@ -280,22 +305,19 @@ class _ChapterPaneState extends State<ChapterPane> {
                                 editor: _nameEditor,
                                 volumeId: volume.id,
                               )
-                            : Text(
-                                displayVolumeTitle(
-                                  volume,
-                                  untitledLabel: t(
-                                    context,
-                                    'common.untitledVolume',
+                            : Tooltip(
+                                message: title,
+                                child: Text(
+                                  title,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600,
+                                    color: volume.title.trim().isEmpty
+                                        ? mutedTextColor(context)
+                                        : null,
                                   ),
-                                ),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w600,
-                                  color: volume.title.trim().isEmpty
-                                      ? mutedTextColor(context)
-                                      : null,
                                 ),
                               ),
                       ),
@@ -345,41 +367,68 @@ class _ChapterPaneState extends State<ChapterPane> {
     child: SizedBox.square(
       dimension: 28,
       child: Builder(
-        builder: (context) => IconButton(
-          key: ValueKey(key),
-          icon: const Icon(FluentIcons.more, size: 14),
-          onPressed:
-              w.editingLocked || w.moving || w.editor.isComposing || _composing
-              ? null
-              : () {
-                  final box = context.findRenderObject()! as RenderBox;
-                  action(box.localToGlobal(Offset(0, box.size.height)));
-                },
+        builder: (context) => Tooltip(
+          message: t(context, 'sidebar.bookMenu'),
+          child: IconButton(
+            key: ValueKey(key),
+            icon: const Icon(FluentIcons.more, size: 14),
+            onPressed:
+                w.editingLocked ||
+                    w.moving ||
+                    w.editor.isComposing ||
+                    _composing
+                ? null
+                : () {
+                    final box = context.findRenderObject()! as RenderBox;
+                    action(box.localToGlobal(Offset(0, box.size.height)));
+                  },
+          ),
         ),
       ),
     ),
   );
   Widget _chapter(BuildContext context, Volume volume, ChapterMeta chapter) {
     final active = w.chapter?.id == chapter.id, fg = bodyTextColor(context);
+    final title = displayChapterTitle(
+      w.book,
+      volume,
+      chapter,
+      rawTitle: active ? w.editor.title.text : null,
+      untitledLabel: t(context, 'common.untitledChapter'),
+    );
     return HoverActionRegion(
       child: GestureDetector(
         onSecondaryTapDown: (d) =>
-            _menus.chapterMenu(context, volume, chapter, d.globalPosition),
+            _showChapterContextMenu(volume, chapter, d.globalPosition),
         onLongPressStart: (d) =>
-            _menus.chapterMenu(context, volume, chapter, d.globalPosition),
+            _showChapterContextMenu(volume, chapter, d.globalPosition),
         child: Container(
           key: ValueKey('chapter-row-${chapter.id}'),
           height: 34,
-          color: active ? accentColor(context).withValues(alpha: 0.08) : null,
+          color: active
+              ? activeSurfaceColor(context)
+              : _contextChapterId == chapter.id
+              ? hoverSurfaceColor(context)
+              : null,
           child: Row(
             children: [
+              SizedBox(
+                width: 2,
+                height: 18,
+                child: ColoredBox(
+                  key: ValueKey('chapter-context-marker-${chapter.id}'),
+                  color: _contextChapterId == chapter.id
+                      ? accentTextColor(context)
+                      : Colors.transparent,
+                ),
+              ),
               Expanded(
                 child: Button(
                   key: ValueKey('select-chapter-${chapter.id}'),
                   style:
                       borderlessRowStyle(
                         background: Colors.transparent,
-                        foreground: active ? accentColor(context) : fg,
+                        foreground: active ? accentTextColor(context) : fg,
                       ).copyWith(
                         padding: const WidgetStatePropertyAll(
                           EdgeInsets.fromLTRB(42, 0, 8, 0),
@@ -393,32 +442,29 @@ class _ChapterPaneState extends State<ChapterPane> {
                   child: Row(
                     children: [
                       Expanded(
-                        child: Text(
-                          displayChapterTitle(
-                            w.book,
-                            volume,
-                            chapter,
-                            rawTitle: active ? w.editor.title.text : null,
-                            untitledLabel: t(context, 'common.untitledChapter'),
-                          ),
-                          textAlign: TextAlign.start,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 13,
-                            fontWeight: active
-                                ? FontWeight.w600
-                                : FontWeight.normal,
-                            color:
-                                effectiveChapterNumbering(w.book, volume) ==
-                                        null &&
-                                    (active
-                                            ? w.editor.title.text
-                                            : chapter.title)
-                                        .trim()
-                                        .isEmpty
-                                ? mutedTextColor(context)
-                                : null,
+                        child: Tooltip(
+                          message: title,
+                          child: Text(
+                            title,
+                            textAlign: TextAlign.start,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: active
+                                  ? FontWeight.w600
+                                  : FontWeight.normal,
+                              color:
+                                  effectiveChapterNumbering(w.book, volume) ==
+                                          null &&
+                                      (active
+                                              ? w.editor.title.text
+                                              : chapter.title)
+                                          .trim()
+                                          .isEmpty
+                                  ? mutedTextColor(context)
+                                  : null,
+                            ),
                           ),
                         ),
                       ),

@@ -2,8 +2,10 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:fluent_ui/fluent_ui.dart';
+import 'package:flutter/gestures.dart' show PointerScrollEvent;
 import 'package:flutter/rendering.dart'
     show
+        MatrixUtils,
         SliverConstraints,
         SliverGridLayout,
         SliverGridRegularTileLayout,
@@ -21,6 +23,8 @@ import '../state/settings_controller.dart';
 import '../state/ui_operation_guards.dart';
 import 'book_details_dialog.dart';
 import 'context_menu.dart';
+import 'motion.dart';
+import 'text_context_menu.dart';
 import 'editor_page.dart';
 import 'export_notice.dart';
 import 'format.dart';
@@ -29,6 +33,13 @@ import 'menu_surface.dart';
 import 'settings_menu.dart';
 import 'theme/tokens.dart';
 import 'window_title_bar.dart';
+
+const _bookCardWidth = 165.0;
+const _bookCardSpacing = 20.0;
+const _toolbarButtonSize = 32.0;
+const _searchMaxWidth = 320.0;
+const _searchReveal = Interval(0, .9, curve: Curves.easeOutCubic);
+const _searchSlide = Interval(.12, 1, curve: Curves.easeOutCubic);
 
 class ShelfPage extends StatefulWidget {
   const ShelfPage({
@@ -62,7 +73,12 @@ class ShelfPage extends StatefulWidget {
 
 class _ShelfPageState extends State<ShelfPage> {
   final _focus = FocusNode(debugLabel: 'shelf');
+  final _searchButtonFocus = FocusNode(debugLabel: 'shelf-search-button');
   final _searchFocus = FocusNode(debugLabel: 'shelf-search');
+  final _searchController = TextEditingController();
+  final _searchOverlay = OverlayPortalController()..show();
+  final _searchTapGroup = Object();
+  bool _searchOpen = false;
   String _query = '';
   List<BookSummary> get _visibleBooks {
     final query = _query.trim().toLowerCase();
@@ -100,8 +116,33 @@ class _ShelfPageState extends State<ShelfPage> {
     widget.library.removeListener(_changed);
     widget.exporter.removeListener(_changed);
     _focus.dispose();
+    _searchButtonFocus.dispose();
     _searchFocus.dispose();
+    _searchController.dispose();
     super.dispose();
+  }
+
+  bool? _searchOverlayOnstage;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // 被不透明路由盖住时，宿主 OverlayEntry 会整体退出布局（Overlay 以
+    // TickerMode(enabled:false) 包裹并跳过该条目）。此时保留浮层，缩放窗口
+    // 会让它在旧尺寸上重排并触发 overlay.dart 的 size == theater.size 断言，
+    // 因此离场即撤下浮层，回到台前再挂回。控制器的 show/hide 不得在 build
+    // 阶段调用，统一延迟到本帧结束。
+    final onstage = TickerMode.valuesOf(context).enabled;
+    if (onstage == _searchOverlayOnstage) return;
+    _searchOverlayOnstage = onstage;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _searchOverlayOnstage != onstage) return;
+      if (onstage) {
+        _searchOverlay.show();
+      } else {
+        _searchOverlay.hide();
+      }
+    });
   }
 
   void _changed() {
@@ -267,15 +308,19 @@ class _ShelfPageState extends State<ShelfPage> {
     }
   }
 
-  Future<void> _menu(BookSummary summary, Offset position) async {
+  Future<void> _menu(
+    BookSummary summary,
+    Offset position, {
+    bool keyboardInvoked = false,
+  }) async {
     if (_opening || _creating || _managing || widget.exporter.busy) return;
     final bookId = summary.id;
     final action = await showContextMenu(context, position, const [
       MenuAction('open', '打开'),
       MenuAction('edit', '编辑信息'),
       MenuAction('export', '导出本书'),
-      MenuAction('delete', '删除'),
-    ]);
+      MenuAction('delete', '删除', destructive: true),
+    ], keyboardInvoked: keyboardInvoked);
     if (!mounted) return;
     switch (action) {
       case 'open':
@@ -290,10 +335,15 @@ class _ShelfPageState extends State<ShelfPage> {
   }
 
   KeyEventResult _key(FocusNode node, KeyEvent event) {
+    if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
+      return KeyEventResult.ignored;
+    }
+    if (_searchOpen && event.logicalKey == LogicalKeyboardKey.escape) {
+      _toggleSearch();
+      return KeyEventResult.handled;
+    }
     final books = _visibleBooks;
-    if (_searchFocus.hasFocus ||
-        books.isEmpty ||
-        (event is! KeyDownEvent && event is! KeyRepeatEvent)) {
+    if (_searchFocus.hasFocus || _searchButtonFocus.hasFocus || books.isEmpty) {
       return KeyEventResult.ignored;
     }
     if (event.logicalKey == LogicalKeyboardKey.arrowDown ||
@@ -312,7 +362,13 @@ class _ShelfPageState extends State<ShelfPage> {
       final summary = books[_selected];
       final box =
           _cards[summary.id]?.currentContext?.findRenderObject() as RenderBox?;
-      if (box != null) _menu(summary, box.localToGlobal(const Offset(20, 20)));
+      if (box != null) {
+        _menu(
+          summary,
+          box.localToGlobal(const Offset(20, 20)),
+          keyboardInvoked: true,
+        );
+      }
       return KeyEventResult.handled;
     }
     if (event.logicalKey == LogicalKeyboardKey.enter ||
@@ -326,53 +382,293 @@ class _ShelfPageState extends State<ShelfPage> {
   Widget _newBookTile(BuildContext context) =>
       _NewBookTile(onPressed: widget.exporter.busy ? null : _createBook);
 
-  Widget _shelfActions(LibraryController library) => Row(
-    mainAxisSize: MainAxisSize.min,
-    children: [
-      SizedBox(
-        width: 124,
-        child: ComboBox<LibrarySort>(
-          value: library.sort,
-          items: const [
-            ComboBoxItem(value: LibrarySort.recent, child: Text('最近编辑')),
-            ComboBoxItem(value: LibrarySort.title, child: Text('按书名')),
-          ],
-          onChanged: (value) {
-            if (value != null) library.setSort(value);
+  void _closeSearch({bool restoreButtonFocus = false}) {
+    if (!_searchOpen) return;
+    setState(() {
+      _searchOpen = false;
+      _query = '';
+      _selected = 0;
+    });
+    _searchController.clear();
+    if (restoreButtonFocus) {
+      _searchButtonFocus.requestFocus();
+    } else {
+      _searchFocus.unfocus();
+    }
+  }
+
+  void _toggleSearch() {
+    if (_searchOpen) {
+      _closeSearch(restoreButtonFocus: true);
+      return;
+    }
+    _searchOverlay.show();
+    setState(() => _searchOpen = true);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _searchOpen) _searchFocus.requestFocus();
+    });
+  }
+
+  Widget _searchBox(BuildContext context, double leftPadding) => TextBox(
+    key: const ValueKey('shelf-search'),
+    controller: _searchController,
+    focusNode: _searchFocus,
+    // Keep the filtered cards under the pointer until the outside click lands.
+    onTapOutside: (_) {},
+    contextMenuBuilder: (context, editable) => TapRegion(
+      groupId: _searchTapGroup,
+      child: buildAppTextContextMenu(context, editable),
+    ),
+    decoration: WidgetStatePropertyAll(
+      BoxDecoration(color: menuSurfaceColor(context)),
+    ),
+    placeholder: '搜索作品',
+    padding: EdgeInsets.fromLTRB(leftPadding, 6, 10, 6),
+    textAlignVertical: TextAlignVertical.center,
+    onChanged: (value) => setState(() {
+      _query = value;
+      _selected = 0;
+    }),
+  );
+
+  TextStyle _shelfTitleStyle(BuildContext context) => TextStyle(
+    fontSize: 26,
+    fontWeight: FontWeight.w700,
+    letterSpacing: 2,
+    color: bodyTextColor(context),
+  );
+
+  String _shelfSummary(LibraryController library) => library.loading
+      ? '正在打开书架…'
+      : '共 ${library.books.length} 部作品 · 累计 ${library.books.fold<int>(0, (total, book) => total + book.wordCount)} 字';
+
+  ButtonStyle _toolbarButtonStyle(BuildContext context) => ButtonStyle(
+    backgroundColor: const WidgetStatePropertyAll(Colors.transparent),
+    shape: const WidgetStatePropertyAll(
+      RoundedRectangleBorder(
+        borderRadius: BorderRadius.all(Radius.circular(4)),
+      ),
+    ),
+    iconSize: const WidgetStatePropertyAll(16),
+    foregroundColor: WidgetStateProperty.resolveWith((states) {
+      if (states.contains(WidgetState.disabled)) return null;
+      if (states.contains(WidgetState.hovered) ||
+          states.contains(WidgetState.pressed)) {
+        return accentTextColor(context);
+      }
+      return bodyTextColor(context);
+    }),
+  );
+
+  Future<void> _sortBooks(BuildContext anchor) async {
+    final library = widget.library;
+    final box = anchor.findRenderObject()! as RenderBox;
+    final selected = await showContextMenu(
+      anchor,
+      box.localToGlobal(Offset(0, box.size.height + 4)),
+      [
+        MenuAction(
+          'recent',
+          '最近编辑',
+          checked: library.sort == LibrarySort.recent,
+        ),
+        MenuAction('title', '按书名', checked: library.sort == LibrarySort.title),
+      ],
+    );
+    if (!mounted || selected == null) return;
+    library.setSort(LibrarySort.values.byName(selected));
+    _focus.requestFocus();
+  }
+
+  Widget _searchAnchor() => Focus(
+    canRequestFocus: false,
+    onFocusChange: (focused) {
+      if (!focused) _closeSearch();
+    },
+    // Leave one instance of the button in the overlay in both states so that
+    // its focus and hit target follow the animation without a widget swap.
+    child: OverlayPortal.overlayChildLayoutBuilder(
+      controller: _searchOverlay,
+      child: const SizedBox.expand(),
+      overlayChildBuilder: (context, info) => Stack(
+        children: [
+          Positioned.fromRect(
+            rect: MatrixUtils.transformRect(
+              info.childPaintTransform,
+              Offset.zero & info.childSize,
+            ),
+            child: _floatingSearch(),
+          ),
+        ],
+      ),
+    ),
+  );
+
+  Widget _floatingSearch() => LayoutBuilder(
+    builder: (context, constraints) {
+      final expandedWidth = math.min(_searchMaxWidth, constraints.maxWidth);
+      final buttonWidth = math.min(_toolbarButtonSize, expandedWidth);
+      final expandableWidth = expandedWidth - buttonWidth;
+      final duration = reducedMotion(context, motionSlow);
+      final target = _searchOpen ? 1.0 : 0.0;
+      return TweenAnimationBuilder<double>(
+        tween: Tween(end: target),
+        duration: duration,
+        child: Tooltip(
+          message: _searchOpen ? '关闭搜索' : '搜索作品',
+          child: IconButton(
+            key: const ValueKey('shelf-search-button'),
+            focusNode: _searchButtonFocus,
+            icon: const Icon(FluentIcons.search),
+            style: _toolbarButtonStyle(context),
+            onPressed: _toggleSearch,
+          ),
+        ),
+        builder: (context, value, button) {
+          final progress = duration == Duration.zero ? target : value;
+          // 输入框先露出来，图标稍后跟上。两者以原按钮右缘为锚点。
+          final width =
+              buttonWidth + expandableWidth * _searchReveal.transform(progress);
+          final travel = expandableWidth * _searchSlide.transform(progress);
+          return Align(
+            alignment: Alignment.centerRight,
+            child: TapRegion(
+              groupId: _searchTapGroup,
+              enabled: _searchOpen,
+              onTapUpOutside: (_) => _closeSearch(),
+              child: Stack(
+                alignment: Alignment.centerRight,
+                children: [
+                  if (_searchOpen || progress > 0)
+                    SizedBox(
+                      width: width,
+                      child: ExcludeFocus(
+                        excluding: !_searchOpen,
+                        child: ExcludeSemantics(
+                          excluding: !_searchOpen,
+                          child: IgnorePointer(
+                            ignoring: !_searchOpen,
+                            child: _searchBox(
+                              context,
+                              math.min(width, width - travel + 4),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  Padding(
+                    padding: EdgeInsets.only(right: travel),
+                    child: SizedBox(
+                      width: buttonWidth,
+                      height: _toolbarButtonSize,
+                      child: button,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      );
+    },
+  );
+
+  Widget _shelfActions(BuildContext context) {
+    final style = _toolbarButtonStyle(context);
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Builder(
+          builder: (anchor) => Tooltip(
+            message: '排序',
+            child: IconButton(
+              key: const ValueKey('shelf-sort'),
+              icon: const Icon(FluentIcons.sort),
+              style: style,
+              onPressed: () => _sortBooks(anchor),
+            ),
+          ),
+        ),
+        const SizedBox(width: 8),
+        SettingsMenuButton(
+          key: _settingsKey,
+          editor: widget.editor,
+          exporter: widget.exporter,
+          settings: widget.settings,
+          i18n: widget.i18n,
+          platform: widget.platform,
+          paths: widget.paths,
+          uiGuards: widget.uiGuards,
+          style: style,
+          enabled: !widget.exporter.busy,
+          beforeOpen: () async {
             _focus.requestFocus();
+            return true;
           },
         ),
-      ),
-      const SizedBox(width: 8),
-      SettingsMenuButton(
-        key: _settingsKey,
-        editor: widget.editor,
-        exporter: widget.exporter,
-        settings: widget.settings,
-        i18n: widget.i18n,
-        platform: widget.platform,
-        paths: widget.paths,
-        uiGuards: widget.uiGuards,
-        secondary: true,
-        enabled: !widget.exporter.busy,
-        beforeOpen: () async {
-          _focus.requestFocus();
-          return true;
-        },
-      ),
-      const SizedBox(width: 8),
-      FilledButton(
-        onPressed: widget.exporter.busy ? null : _createBook,
-        child: const Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [Icon(FluentIcons.add), SizedBox(width: 6), Text('新建')],
+        const SizedBox(width: 8),
+        Tooltip(
+          message: '新建作品',
+          child: IconButton(
+            key: const ValueKey('shelf-create'),
+            icon: const Icon(FluentIcons.add),
+            style: style,
+            onPressed: widget.exporter.busy ? null : _createBook,
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _shelfToolbar(BuildContext context, LibraryController library) => Row(
+    children: [
+      Expanded(
+        child: Stack(
+          children: [
+            Padding(
+              padding: const EdgeInsets.only(right: _toolbarButtonSize + 16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    '全部作品',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: _shelfTitleStyle(context),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    _shelfSummary(library),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: bodyTextColor(context),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Positioned.fill(child: _searchAnchor()),
+          ],
         ),
       ),
+      const SizedBox(width: 8),
+      _shelfActions(context),
     ],
   );
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => Listener(
+    onPointerSignal: (event) {
+      if (event is PointerScrollEvent) _closeSearch();
+    },
+    onPointerPanZoomStart: (_) => _closeSearch(),
+    child: _shelfContent(context),
+  );
+
+  Widget _shelfContent(BuildContext context) {
     final library = widget.library;
     final books = _visibleBooks;
     return Container(
@@ -391,82 +687,7 @@ class _ShelfPageState extends State<ShelfPage> {
             ),
             Padding(
               padding: const EdgeInsets.fromLTRB(28, 20, 28, 12),
-              child: LayoutBuilder(
-                builder: (context, constraints) {
-                  const maxSearch = 320.0;
-                  final side = math.max(
-                    0.0,
-                    (constraints.maxWidth - maxSearch) / 2 - 16,
-                  );
-                  final searchWidth = math.min(
-                    maxSearch,
-                    math.max(120.0, constraints.maxWidth - 2 * side),
-                  );
-                  return Stack(
-                    alignment: Alignment.center,
-                    children: [
-                      Row(
-                        children: [
-                          SizedBox(
-                            width: side,
-                            child: Row(
-                              children: [
-                                Flexible(
-                                  flex: 3,
-                                  child: Text(
-                                    '全部作品',
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      fontSize: 26,
-                                      fontWeight: FontWeight.w700,
-                                      letterSpacing: 2,
-                                      color: bodyTextColor(context),
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(width: 14),
-                                Flexible(
-                                  flex: 2,
-                                  child: Text(
-                                    library.loading
-                                        ? '正在打开书架…'
-                                        : '共 ${library.books.length} 部作品 · 累计 ${library.books.fold<int>(0, (total, book) => total + book.wordCount)} 字',
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      color: bodyTextColor(context),
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          const Spacer(),
-                          _shelfActions(library),
-                        ],
-                      ),
-                      SizedBox(
-                        width: searchWidth,
-                        child: TextBox(
-                          key: const ValueKey('shelf-search'),
-                          focusNode: _searchFocus,
-                          placeholder: '搜索作品',
-                          prefix: const Padding(
-                            padding: EdgeInsets.only(left: 10),
-                            child: Icon(FluentIcons.search, size: 14),
-                          ),
-                          onChanged: (value) => setState(() {
-                            _query = value;
-                            _selected = 0;
-                          }),
-                        ),
-                      ),
-                    ],
-                  );
-                },
-              ),
+              child: _shelfToolbar(context, library),
             ),
             Divider(
               style: DividerThemeData(
@@ -486,18 +707,20 @@ class _ShelfPageState extends State<ShelfPage> {
                           1,
                           math.min(1600, constraints.maxWidth) - 56,
                         );
-                        final columns = ((width + 20) / 240).floor().clamp(
-                          1,
-                          8,
-                        );
+                        final columns =
+                            ((width + _bookCardSpacing) /
+                                    (_bookCardWidth + _bookCardSpacing))
+                                .floor()
+                                .clamp(2, 8);
                         return GridView.builder(
                           key: const ValueKey('shelf-book-grid'),
                           padding: const EdgeInsets.fromLTRB(28, 20, 28, 32),
                           gridDelegate: _FixedCardGridDelegate(
                             crossAxisCount: columns,
-                            crossAxisSpacing: 20,
+                            crossAxisSpacing: _bookCardSpacing,
                             mainAxisSpacing: 26,
-                            mainAxisExtent: math.min(220, width) * 4 / 3,
+                            mainAxisExtent:
+                                math.min(_bookCardWidth, width) * 4 / 3,
                           ),
                           itemCount: books.length + 1,
                           itemBuilder: (context, index) {
@@ -569,18 +792,18 @@ class _FixedCardGridDelegate extends SliverGridDelegate {
   final int crossAxisCount;
   final double crossAxisSpacing, mainAxisSpacing, mainAxisExtent;
   @override
-  SliverGridLayout getLayout(SliverConstraints constraints) =>
-      SliverGridRegularTileLayout(
-        crossAxisCount: crossAxisCount,
-        mainAxisStride: mainAxisExtent + mainAxisSpacing,
-        crossAxisStride:
-            math.min(220, constraints.crossAxisExtent) + crossAxisSpacing,
-        childMainAxisExtent: mainAxisExtent,
-        childCrossAxisExtent: math.min(220, constraints.crossAxisExtent),
-        reverseCrossAxis: axisDirectionIsReversed(
-          constraints.crossAxisDirection,
-        ),
-      );
+  SliverGridLayout getLayout(
+    SliverConstraints constraints,
+  ) => SliverGridRegularTileLayout(
+    crossAxisCount: crossAxisCount,
+    mainAxisStride: mainAxisExtent + mainAxisSpacing,
+    crossAxisStride:
+        math.min(_bookCardWidth, constraints.crossAxisExtent) +
+        crossAxisSpacing,
+    childMainAxisExtent: mainAxisExtent,
+    childCrossAxisExtent: math.min(_bookCardWidth, constraints.crossAxisExtent),
+    reverseCrossAxis: axisDirectionIsReversed(constraints.crossAxisDirection),
+  );
   @override
   bool shouldRelayout(covariant _FixedCardGridDelegate old) =>
       crossAxisCount != old.crossAxisCount ||
@@ -617,11 +840,15 @@ class _NewBookTileState extends State<_NewBookTile> {
         child: Tooltip(
           message: '创建新作品',
           child: AnimatedContainer(
-            duration: const Duration(milliseconds: 140),
+            duration: reducedMotion(context, motionBase),
             decoration: BoxDecoration(
               color: active
-                  ? Color.lerp(paperOrInk(context), accent, dark ? .12 : .05)
-                  : paperOrInk(context),
+                  ? Color.lerp(
+                      cardSurfaceColor(context),
+                      accent,
+                      dark ? .12 : .05,
+                    )
+                  : cardSurfaceColor(context),
               borderRadius: BorderRadius.circular(6),
             ),
             child: CustomPaint(
@@ -685,7 +912,17 @@ class _BookCardState extends State<_BookCard> {
   Widget build(BuildContext context) {
     final fg = bodyTextColor(context);
     final light = FluentTheme.of(context).brightness == Brightness.light;
-    final card = light ? const Color(0xFFFCFAF5) : const Color(0xFF1E1F22);
+    final card = cardSurfaceColor(context);
+    final statsParts = widget.stats.split(' · ');
+    final countStats = statsParts.length >= 2
+        ? '${statsParts[0]} · ${statsParts[1]}'
+        : widget.stats;
+    final wordStats = statsParts.length > 2
+        ? statsParts.skip(2).join(' · ')
+        : '';
+    final statsTextColor = widget.selected
+        ? accentTextColor(context)
+        : mutedTextColor(context);
     return HoverActionRegion(
       child: MouseRegion(
         cursor: SystemMouseCursors.click,
@@ -696,7 +933,7 @@ class _BookCardState extends State<_BookCard> {
           onSecondaryTapDown: (d) => widget.onMenu(d.globalPosition),
           onLongPressStart: (d) => widget.onMenu(d.globalPosition),
           child: AnimatedContainer(
-            duration: const Duration(milliseconds: 140),
+            duration: reducedMotion(context, motionBase),
             transform: Matrix4.translationValues(0, hover ? -3 : 0, 0),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -739,48 +976,57 @@ class _BookCardState extends State<_BookCard> {
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Text(
-                                  widget.summary.title,
-                                  maxLines: 4,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: 15,
-                                    height: 1.5,
-                                    fontWeight: FontWeight.w600,
-                                    color: fg,
+                                Expanded(
+                                  flex: 3,
+                                  child: Tooltip(
+                                    message: widget.summary.title,
+                                    useMousePosition: false,
+                                    child: Text(
+                                      widget.summary.title,
+                                      maxLines: 4,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: 15,
+                                        height: 1.5,
+                                        fontWeight: FontWeight.w600,
+                                        color: fg,
+                                      ),
+                                    ),
                                   ),
                                 ),
                                 const Spacer(),
-                                Row(
-                                  crossAxisAlignment: CrossAxisAlignment.end,
+                                Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  mainAxisSize: MainAxisSize.min,
                                   children: [
-                                    Expanded(
-                                      child: Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          Text(
-                                            widget.stats,
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: TextStyle(
-                                              fontSize: 12,
-                                              color: widget.selected
-                                                  ? (light
-                                                        ? accentColor(context)
-                                                        : Color.lerp(
-                                                            accentColor(
-                                                              context,
-                                                            ),
-                                                            fg,
-                                                            .6,
-                                                          ))
-                                                  : mutedTextColor(context),
-                                            ),
-                                          ),
-                                          const SizedBox(height: 2),
-                                          Text(
+                                    Text(
+                                      countStats,
+                                      maxLines: 1,
+                                      softWrap: false,
+                                      overflow: TextOverflow.clip,
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        color: statsTextColor,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      wordStats,
+                                      maxLines: 1,
+                                      softWrap: false,
+                                      overflow: TextOverflow.clip,
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        color: statsTextColor,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 2),
+                                    Row(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.end,
+                                      children: [
+                                        Expanded(
+                                          child: Text(
                                             relativeTime(
                                               widget.summary.updatedAt,
                                             ),
@@ -791,38 +1037,41 @@ class _BookCardState extends State<_BookCard> {
                                               color: mutedTextColor(context),
                                             ),
                                           ),
-                                        ],
-                                      ),
-                                    ),
-                                    HoverAction(
-                                      child: SizedBox.square(
-                                        dimension: 28,
-                                        child: Builder(
-                                          builder: (buttonContext) => Tooltip(
-                                            message: '作品菜单',
-                                            child: IconButton(
-                                              key: ValueKey(
-                                                'book-menu-${widget.summary.id}',
-                                              ),
-                                              icon: const Icon(
-                                                FluentIcons.more,
-                                                size: 14,
-                                              ),
-                                              onPressed: () {
-                                                final box =
-                                                    buttonContext
-                                                            .findRenderObject()!
-                                                        as RenderBox;
-                                                widget.onMenu(
-                                                  box.localToGlobal(
-                                                    Offset(0, box.size.height),
+                                        ),
+                                        HoverAction(
+                                          child: SizedBox.square(
+                                            dimension: 28,
+                                            child: Builder(
+                                              builder: (buttonContext) => Tooltip(
+                                                message: '作品菜单',
+                                                child: IconButton(
+                                                  key: ValueKey(
+                                                    'book-menu-${widget.summary.id}',
                                                   ),
-                                                );
-                                              },
+                                                  icon: const Icon(
+                                                    FluentIcons.more,
+                                                    size: 14,
+                                                  ),
+                                                  onPressed: () {
+                                                    final box =
+                                                        buttonContext
+                                                                .findRenderObject()!
+                                                            as RenderBox;
+                                                    widget.onMenu(
+                                                      box.localToGlobal(
+                                                        Offset(
+                                                          0,
+                                                          box.size.height,
+                                                        ),
+                                                      ),
+                                                    );
+                                                  },
+                                                ),
+                                              ),
                                             ),
                                           ),
                                         ),
-                                      ),
+                                      ],
                                     ),
                                   ],
                                 ),

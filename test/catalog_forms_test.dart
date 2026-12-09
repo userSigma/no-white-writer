@@ -397,8 +397,11 @@ void main() {
         if (width >= 1000) {
           await tester.tap(find.byKey(const ValueKey('toggle-sidebar')));
         } else {
-          // 窄窗浮层居中 440 宽，点左侧遮罩关闭。
-          await tester.tapAt(const Offset(20, 300));
+          // 点击左侧目录外的遮罩，触发关闭而不点到目录内容。
+          final pane = tester.getRect(
+            find.byKey(const ValueKey('chapter-pane-frame')),
+          );
+          await tester.tapAt(pane.centerRight + const Offset(20, 0));
         }
         await tester.pumpAndSettle();
       }

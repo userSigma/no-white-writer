@@ -9,6 +9,7 @@ import 'chapter_drag_interaction.dart';
 import 'chapter_volume_name_editor.dart';
 import 'context_menu.dart';
 import 'export_notice.dart';
+import 'text_context_menu.dart';
 import 'numbering_settings_dialog.dart';
 
 /// Menus capture stable export IDs and dispatch edits through the workspace.
@@ -21,6 +22,7 @@ class ChapterCatalogMenus {
     this.exporter,
     this.revealPath,
     this.onCreated,
+    this.onChapterMenuDismissed,
   });
   final BuildContext context;
   final WorkspaceController workspace;
@@ -29,8 +31,17 @@ class ChapterCatalogMenus {
   final ExportController? exporter;
   final Future<bool> Function(String path)? revealPath;
   final VoidCallback? onCreated;
+  final VoidCallback? onChapterMenuDismissed;
   WorkspaceController get w => workspace;
   BookIndex get book => w.book;
+
+  /// 重命名/拖拽/输入法任一进行中时菜单一律不开。
+  bool get _menuBlocked =>
+      w.editingLocked ||
+      w.moving ||
+      w.editor.isComposing ||
+      nameEditor.composing;
+
   Future<void> appendVolume(BuildContext context) async {
     if (!await nameEditor.submit() || !context.mounted) return;
     await _ask(
@@ -49,12 +60,7 @@ class ChapterCatalogMenus {
 
   /// 书名菜单与显式新建卷按钮共用同一受保护入口。
   Future<void> bookMenu(BuildContext context, Offset position) async {
-    if (w.editingLocked ||
-        w.moving ||
-        w.editor.isComposing ||
-        nameEditor.composing) {
-      return;
-    }
+    if (_menuBlocked) return;
     final action = await showContextMenu(context, position, [
       MenuAction('newVolume', t(context, 'sidebar.newVolume')),
       MenuAction('numbering', t(context, 'sidebar.numberingSettings')),
@@ -83,12 +89,7 @@ class ChapterCatalogMenus {
     Volume volume,
     Offset position,
   ) async {
-    if (w.editingLocked ||
-        w.moving ||
-        w.editor.isComposing ||
-        nameEditor.composing) {
-      return;
-    }
+    if (_menuBlocked) return;
     final exporter = this.exporter;
     final volumeId = volume.id;
     final mode = volume.numberingMode;
@@ -123,7 +124,7 @@ class ChapterCatalogMenus {
       ),
       MenuAction('move', t(context, 'volume.move')),
       if (exporter != null) MenuAction('export', t(context, 'volume.export')),
-      MenuAction('delete', t(context, 'volume.delete')),
+      MenuAction('delete', t(context, 'volume.delete'), destructive: true),
     ]);
     if (!context.mounted) return;
     switch (action) {
@@ -187,20 +188,16 @@ class ChapterCatalogMenus {
     ChapterMeta chapter,
     Offset position,
   ) async {
-    if (w.editingLocked ||
-        w.moving ||
-        w.editor.isComposing ||
-        nameEditor.composing) {
-      return;
-    }
+    if (_menuBlocked) return;
     final exporter = this.exporter;
     final chapterId = chapter.id;
     final action = await showContextMenu(context, position, [
       MenuAction('rename', t(context, 'chapter.rename')),
       MenuAction('move', t(context, 'chapter.move')),
       if (exporter != null) MenuAction('export', t(context, 'chapter.export')),
-      MenuAction('delete', t(context, 'chapter.delete')),
+      MenuAction('delete', t(context, 'chapter.delete'), destructive: true),
     ]);
+    onChapterMenuDismissed?.call();
     if (!context.mounted) return;
     switch (action) {
       case 'rename':
@@ -423,6 +420,7 @@ class _NameDialogState extends State<_NameDialog> {
               placeholder: widget.hint,
               onEditingComplete: () {},
               onSubmitted: (_) => submit(),
+              contextMenuBuilder: buildAppTextContextMenu,
             ),
             if (_error != null) Text(_error!),
           ],
