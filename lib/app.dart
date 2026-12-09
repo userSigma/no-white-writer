@@ -250,44 +250,48 @@ class _NoWhiteWriterAppState extends State<NoWhiteWriterApp> {
                   ? Brightness.dark
                   : MediaQuery.platformBrightnessOf(context),
             );
-        return DefaultTextStyle.merge(
-          // 界面（非编辑区）显式调用系统默认字体，编辑区自身样式优先。
-          style: kSystemUiTextStyle,
-          child: LiveFluentThemeScope(
-            themeData: buildFluentTheme(effective),
-            appTheme: effective,
-            // i18n scope：Navigator 与 overlay 路由（菜单/浮窗）都从这取词，
-            // 与 LiveFluentThemeScope 同层保证语言切换后弹层也换词。
-            child: I18nScope(
-              controller: app.i18n,
-              languageCode: app.i18n.currentCode,
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  WindowFrame(
-                    platform: app.platform,
-                    child: child ?? const SizedBox.shrink(),
-                  ),
-                  if (_exitMessage != null)
-                    Align(
-                      alignment: Alignment.bottomCenter,
-                      child: Padding(
-                        padding: const EdgeInsets.all(16),
-                        child: ConstrainedBox(
-                          constraints: const BoxConstraints(maxWidth: 640),
-                          child: InfoBar(
-                            title: Text(_exitMessage!),
-                            severity: InfoBarSeverity.warning,
-                            action: Button(
-                              onPressed: () =>
-                                  setState(() => _exitMessage = null),
-                              child: const Text('知道了'),
+        return DefaultSelectionStyle(
+          selectionColor: effective.selectionColor,
+          cursorColor: effective.accentText,
+          child: DefaultTextStyle.merge(
+            // 界面（非编辑区）显式调用系统默认字体，编辑区自身样式优先。
+            style: kSystemUiTextStyle,
+            child: LiveFluentThemeScope(
+              themeData: buildFluentTheme(effective),
+              appTheme: effective,
+              // i18n scope：Navigator 与 overlay 路由（菜单/浮窗）都从这取词，
+              // 与 LiveFluentThemeScope 同层保证语言切换后弹层也换词。
+              child: I18nScope(
+                controller: app.i18n,
+                languageCode: app.i18n.currentCode,
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    WindowFrame(
+                      platform: app.platform,
+                      child: child ?? const SizedBox.shrink(),
+                    ),
+                    if (_exitMessage != null)
+                      Align(
+                        alignment: Alignment.bottomCenter,
+                        child: Padding(
+                          padding: const EdgeInsets.all(16),
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 640),
+                            child: InfoBar(
+                              title: Text(_exitMessage!),
+                              severity: InfoBarSeverity.warning,
+                              action: Button(
+                                onPressed: () =>
+                                    setState(() => _exitMessage = null),
+                                child: const Text('知道了'),
+                              ),
                             ),
                           ),
                         ),
                       ),
-                    ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),

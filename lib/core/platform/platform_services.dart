@@ -81,6 +81,9 @@ abstract interface class PlatformServices {
 
   Future<bool> revealInFileManager(String path);
 
+  /// Open a web address in the system browser, without a shell command.
+  Future<bool> openExternalUrl(Uri uri);
+
   Future<void> quit();
 }
 

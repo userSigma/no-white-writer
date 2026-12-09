@@ -1,10 +1,11 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:fluent_ui/fluent_ui.dart';
 import 'package:flutter/services.dart';
 
-import 'theme/tokens.dart';
 import 'menu_surface.dart';
+import 'theme/tokens.dart';
 
 class MenuAction {
   const MenuAction(
@@ -13,39 +14,45 @@ class MenuAction {
     this.enabled = true,
     this.checked = false,
     this.children,
+    this.destructive = false,
   });
   final String id;
   final String label;
   final bool enabled;
-
-  /// 当前选中项（单选三态等）：渲染为前导勾选。
   final bool checked;
-
-  /// 子菜单：点击不直接返回，先在项右侧展开下一级；子级返回的 id
-  /// 会作为本菜单的结果继续向外传递。
   final List<MenuAction>? children;
+  final bool destructive;
   bool get hasChildren => children != null && children!.isNotEmpty;
 }
 
-/// 真正的指针锚定菜单；透明模态屏障仍拦截背景，边界内可滚动。
+/// Opens a pointer-anchored menu. Set [keyboardInvoked] when a keyboard command
+/// opened it so its first enabled row receives a visible keyboard focus cue.
 Future<String?> showContextMenu(
   BuildContext context,
   Offset position,
-  List<MenuAction> actions,
-) {
+  List<MenuAction> actions, {
+  bool keyboardInvoked = false,
+}) {
   if (actions.isEmpty) return Future<String?>.value();
-  // 不做 InheritedTheme.capture：应用只有 app 级唯一 FluentTheme（无嵌套），
-  // 路由内容经 Overlay 直接读取实时主题，主题切换时打开中的菜单立即重配色。
-  return Navigator.of(
-    context,
-    rootNavigator: true,
-  ).push<String>(_ContextRoute(position: position, actions: actions));
+  return Navigator.of(context, rootNavigator: true).push<String>(
+    _ContextRoute(
+      position: position,
+      actions: actions,
+      keyboardInvoked: keyboardInvoked,
+    ),
+  );
 }
 
 class _ContextRoute extends PopupRoute<String> {
-  _ContextRoute({required this.position, required this.actions});
+  _ContextRoute({
+    required this.position,
+    required this.actions,
+    required this.keyboardInvoked,
+  });
   final Offset position;
   final List<MenuAction> actions;
+  final bool keyboardInvoked;
+
   @override
   Color get barrierColor => Colors.transparent;
   @override
@@ -59,242 +66,370 @@ class _ContextRoute extends PopupRoute<String> {
     BuildContext context,
     Animation<double> animation,
     Animation<double> secondaryAnimation,
-  ) => LayoutBuilder(
-    builder: (context, box) {
-      final width = (box.maxWidth - 16).clamp(1.0, 220.0);
-      final height = (actions.length * 38.0 + 12).clamp(
-        1.0,
-        box.maxHeight - 16,
-      );
-      final x = position.dx.clamp(
-        8.0,
-        (box.maxWidth - width - 8).clamp(8.0, double.infinity),
-      );
-      final y = position.dy.clamp(
-        8.0,
-        (box.maxHeight - height - 8).clamp(8.0, double.infinity),
-      );
-      return Stack(
-        children: [
-          Positioned(
-            left: x,
-            top: y,
-            width: width,
-            height: height,
-            child: _Menu(actions: actions),
-          ),
-        ],
-      );
-    },
+  ) => _MenuTree(
+    key: const ValueKey('context-menu-tree'),
+    origin: position,
+    actions: actions,
+    keyboardInvoked: keyboardInvoked,
   );
 }
 
-class _Menu extends StatefulWidget {
-  const _Menu({required this.actions});
+class _MenuLevel {
+  _MenuLevel(this.actions, {this.anchor, int initialSelection = -1})
+    : selected = initialSelection,
+      rowKeys = List.generate(actions.length, (_) => GlobalKey());
+
   final List<MenuAction> actions;
-  @override
-  State<_Menu> createState() => _MenuState();
+  final GlobalKey? anchor;
+  final List<GlobalKey> rowKeys;
+  int selected;
 }
 
-class _MenuState extends State<_Menu> {
-  late int selected;
-  final _scroll = ScrollController();
-  final _node = FocusNode();
-  bool _keyboard = true;
+class _MenuTree extends StatefulWidget {
+  const _MenuTree({
+    super.key,
+    required this.origin,
+    required this.actions,
+    required this.keyboardInvoked,
+  });
+  final Offset origin;
+  final List<MenuAction> actions;
+  final bool keyboardInvoked;
+
+  @override
+  State<_MenuTree> createState() => _MenuTreeState();
+}
+
+class _MenuTreeState extends State<_MenuTree> {
+  static const double _width = 220;
+  static const Duration _hoverDelay = Duration(milliseconds: 240);
+  static const double _dividerHeight = 9;
+
+  final FocusNode _focus = FocusNode(debugLabel: 'App context menu');
+  final List<ScrollController> _scrolls = [];
+  final List<_MenuLevel> _levels = [];
+  Timer? _hoverTimer;
+  bool _keyboardFocus = false;
 
   @override
   void initState() {
     super.initState();
-    selected = widget.actions.indexWhere((action) => action.enabled);
+    _keyboardFocus = widget.keyboardInvoked;
+    _levels.add(
+      _MenuLevel(
+        widget.actions,
+        initialSelection: _firstEnabled(widget.actions),
+      ),
+    );
+    _scrolls.add(ScrollController());
   }
 
   @override
   void dispose() {
-    _scroll.dispose();
-    _node.dispose();
+    _hoverTimer?.cancel();
+    for (final scroll in _scrolls) {
+      scroll.dispose();
+    }
+    _focus.dispose();
     super.dispose();
   }
 
+  int _firstEnabled(List<MenuAction> actions) =>
+      actions.indexWhere((action) => action.enabled);
+
+  /// Drops every level deeper than [keep] and disposes its scroll controller.
+  void _popLevelsAfter(int keep) {
+    while (_levels.length > keep) {
+      _levels.removeLast();
+      _scrolls.removeLast().dispose();
+    }
+  }
+
+  /// Danger rows get a separator only when they mix with normal rows.
+  static bool _hasDivider(List<MenuAction> actions) =>
+      actions.any((action) => action.destructive) &&
+      actions.any((action) => !action.destructive);
+
+  void _setKeyboardMode() {
+    if (!_keyboardFocus) setState(() => _keyboardFocus = true);
+  }
+
   void _step(int delta) {
-    if (selected < 0) return;
+    final level = _levels.last;
+    final actions = level.actions;
+    if (actions.isEmpty || !actions.any((action) => action.enabled)) return;
+    var index = level.selected;
+    if (index < 0) index = delta > 0 ? -1 : 0;
+    for (int count = 0; count < actions.length; count++) {
+      index = (index + delta) % actions.length;
+      if (index < 0) index += actions.length;
+      if (actions[index].enabled) break;
+    }
     setState(() {
-      _keyboard = true;
-      for (int i = 0; i < widget.actions.length; i++) {
-        selected = (selected + delta) % widget.actions.length;
-        if (widget.actions[selected].enabled) break;
-      }
+      _keyboardFocus = true;
+      level.selected = index;
     });
-    if (_scroll.hasClients) {
-      _scroll.jumpTo(
-        (selected * 38.0 - (_scroll.position.viewportDimension - 38) / 2).clamp(
-          0.0,
-          _scroll.position.maxScrollExtent,
-        ),
-      );
+    final scroll = _scrolls.last;
+    if (scroll.hasClients) {
+      final rowHeight = appMenuRowHeight(context);
+      final target =
+          (index * rowHeight -
+                  (scroll.position.viewportDimension - rowHeight) / 2)
+              .clamp(0.0, scroll.position.maxScrollExtent);
+      scroll.jumpTo(target);
     }
   }
 
-  /// 子级菜单的锚点：本项右缘外侧（容器坐标换算为全局坐标）。
-  Offset _submenuAnchor(int i) {
-    final box = context.findRenderObject();
-    if (box is RenderBox && box.attached) {
-      final topLeft = box.localToGlobal(Offset.zero);
-      final double scrollOffset = _scroll.hasClients ? _scroll.offset : 0.0;
-      return Offset(
-        topLeft.dx + box.size.width + 2,
-        topLeft.dy + 5 + i * 38.0 - scrollOffset,
-      );
-    }
-    return Offset.zero;
+  void _openSubmenu(int levelIndex, int actionIndex) {
+    final action = _levels[levelIndex].actions[actionIndex];
+    if (!action.hasChildren) return;
+    _hoverTimer?.cancel();
+    final next = _MenuLevel(
+      action.children!,
+      anchor: _levels[levelIndex].rowKeys[actionIndex],
+      initialSelection: _firstEnabled(action.children!),
+    );
+    setState(() {
+      _popLevelsAfter(levelIndex + 1);
+      _levels.add(next);
+      _scrolls.add(ScrollController());
+    });
   }
 
-  Future<void> _activate(int i) async {
-    final action = widget.actions[i];
+  void _hoverRow(int levelIndex, int actionIndex) {
+    final action = _levels[levelIndex].actions[actionIndex];
+    _hoverTimer?.cancel();
+    setState(() {
+      _keyboardFocus = false;
+      _levels[levelIndex].selected = actionIndex;
+      _popLevelsAfter(levelIndex + 1);
+    });
+    if (action.enabled && action.hasChildren) {
+      _hoverTimer = Timer(_hoverDelay, () {
+        if (mounted &&
+            _levels.length > levelIndex &&
+            _levels[levelIndex].selected == actionIndex) {
+          _openSubmenu(levelIndex, actionIndex);
+        }
+      });
+    }
+  }
+
+  void _activate(int levelIndex, int actionIndex) {
+    final action = _levels[levelIndex].actions[actionIndex];
+    if (!action.enabled) return;
     if (action.hasChildren) {
-      final String? sub = await showContextMenu(
-        context,
-        _submenuAnchor(i),
-        action.children!,
-      );
-      if (!mounted) return;
-      if (sub != null) {
-        Navigator.pop(context, sub);
-      } else {
-        // 子级被点外/关闭：本菜单保持打开，继续支持键盘导航。
-        _node.requestFocus();
-      }
+      _openSubmenu(levelIndex, actionIndex);
+    } else {
+      Navigator.of(context).pop(action.id);
+    }
+  }
+
+  void _closeLevel() {
+    if (_levels.length <= 1) {
+      Navigator.of(context).pop();
       return;
     }
-    Navigator.pop(context, action.id);
+    _hoverTimer?.cancel();
+    final anchor = _levels.last.anchor;
+    setState(() {
+      _popLevelsAfter(_levels.length - 1);
+      final parent = _levels.last;
+      final index = parent.rowKeys.indexOf(anchor!);
+      if (index >= 0) parent.selected = index;
+      _keyboardFocus = true;
+    });
+    _focus.requestFocus();
+  }
+
+  KeyEventResult _handleKey(FocusNode node, KeyEvent event) {
+    if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
+      return KeyEventResult.ignored;
+    }
+    final key = event.logicalKey;
+    if (key == LogicalKeyboardKey.escape ||
+        key == LogicalKeyboardKey.arrowLeft) {
+      _closeLevel();
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.arrowDown ||
+        key == LogicalKeyboardKey.arrowUp ||
+        key == LogicalKeyboardKey.tab) {
+      final backwards =
+          key == LogicalKeyboardKey.arrowUp ||
+          (key == LogicalKeyboardKey.tab &&
+              HardwareKeyboard.instance.isShiftPressed);
+      _step(backwards ? -1 : 1);
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.arrowRight) {
+      final level = _levels.last;
+      final selected = level.selected;
+      if (selected >= 0 && level.actions[selected].enabled) {
+        _setKeyboardMode();
+        _openSubmenu(_levels.length - 1, selected);
+      }
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.enter || key == LogicalKeyboardKey.space) {
+      final level = _levels.last;
+      if (level.selected >= 0) {
+        _setKeyboardMode();
+        _activate(_levels.length - 1, level.selected);
+      }
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
+  }
+
+  double _heightFor(
+    BuildContext context,
+    List<MenuAction> actions,
+    double maxHeight,
+  ) {
+    var height = actions.length * appMenuRowHeight(context) + 10.0;
+    if (_hasDivider(actions)) height += _dividerHeight;
+    return math.min(height, math.max(1, maxHeight - 16)).toDouble();
+  }
+
+  Rect _place({
+    required Offset origin,
+    required double width,
+    required double height,
+    required Size bounds,
+    Rect? parent,
+  }) {
+    var left = origin.dx;
+    if (left + width > bounds.width - 8 && parent != null) {
+      left = parent.left - width - 2;
+    }
+    left = left.clamp(8.0, math.max(8.0, bounds.width - width - 8)).toDouble();
+    final top = origin.dy
+        .clamp(8.0, math.max(8.0, bounds.height - height - 8))
+        .toDouble();
+    return Rect.fromLTWH(left, top, width, height);
   }
 
   @override
-  Widget build(BuildContext context) {
-    final theme = FluentTheme.of(context);
-    final bg = theme.menuColor, fg = bodyTextColor(context);
-    return Focus(
-      focusNode: _node,
-      autofocus: true,
-      onKeyEvent: (_, event) {
-        if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
-          return KeyEventResult.ignored;
-        }
-        if (event.logicalKey == LogicalKeyboardKey.escape) {
-          Navigator.pop(context);
-          return KeyEventResult.handled;
-        }
-        if (event.logicalKey == LogicalKeyboardKey.arrowDown ||
-            event.logicalKey == LogicalKeyboardKey.arrowUp ||
-            event.logicalKey == LogicalKeyboardKey.tab) {
-          final backwards =
-              event.logicalKey == LogicalKeyboardKey.arrowUp ||
-              (event.logicalKey == LogicalKeyboardKey.tab &&
-                  HardwareKeyboard.instance.isShiftPressed);
-          _step(backwards ? -1 : 1);
-          return KeyEventResult.handled;
-        }
-        if (event.logicalKey == LogicalKeyboardKey.enter) {
-          if (selected >= 0 && widget.actions[selected].enabled) {
-            unawaited(_activate(selected));
-          }
-          return KeyEventResult.handled;
-        }
-        return KeyEventResult.ignored;
-      },
-      child: Semantics(
-        namesRoute: true,
-        label: '上下文菜单',
-        child: Container(
-          key: const ValueKey('context-menu'),
-          padding: const EdgeInsets.all(5),
-          decoration: BoxDecoration(
-            color: bg,
-            borderRadius: BorderRadius.circular(4),
-            boxShadow: const [
-              BoxShadow(
-                color: Color(0x26000000),
-                blurRadius: 12,
-                offset: Offset(0, 4),
+  Widget build(BuildContext context) => Focus(
+    focusNode: _focus,
+    autofocus: true,
+    onKeyEvent: _handleKey,
+    child: Semantics(
+      namesRoute: true,
+      label: '上下文菜单',
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final bounds = Size(constraints.maxWidth, constraints.maxHeight);
+          final width = math
+              .min(_width, math.max(1, bounds.width - 16))
+              .toDouble();
+          final positions = <Rect>[];
+          for (var i = 0; i < _levels.length; i++) {
+            final level = _levels[i];
+            final height = _heightFor(context, level.actions, bounds.height);
+            Offset origin;
+            Rect? parent;
+            if (i == 0) {
+              origin = widget.origin;
+            } else {
+              parent = positions[i - 1];
+              final anchorContext = level.anchor?.currentContext;
+              final anchorBox = anchorContext?.findRenderObject();
+              final anchor = anchorBox is RenderBox && anchorBox.attached
+                  ? anchorBox.localToGlobal(Offset.zero)
+                  : Offset(parent.right, parent.top);
+              origin = Offset(parent.right + 2, anchor.dy);
+            }
+            positions.add(
+              _place(
+                origin: origin,
+                width: width,
+                height: height,
+                bounds: bounds,
+                parent: parent,
               ),
-            ],
-          ),
-          child: ListView(
-            controller: _scroll,
-            itemExtent: 38,
-            padding: EdgeInsets.zero,
-            shrinkWrap: true,
+            );
+          }
+          return Stack(
+            clipBehavior: Clip.none,
             children: [
-              for (int i = 0; i < widget.actions.length; i++)
-                SizedBox(
-                  height: 38,
-                  child: MouseRegion(
-                    onEnter: (_) {
-                      if (widget.actions[i].enabled) {
-                        setState(() {
-                          selected = i;
-                          _keyboard = false;
-                        });
-                      }
-                    },
-                    child: FocusBorder(
-                      focused: _keyboard && i == selected,
-                      child: Button(
-                        style: borderlessRowStyle(
-                          background: i == selected
-                              ? theme.resources.subtleFillColorSecondary
-                              : Colors.transparent,
-                          foreground: widget.actions[i].enabled
-                              ? fg
-                              : theme.resources.textFillColorDisabled,
-                        ),
-                        onPressed: widget.actions[i].enabled
-                            ? () => unawaited(_activate(i))
-                            : null,
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 8),
-                          child: Row(
-                            children: <Widget>[
-                              SizedBox(
-                                width: 18,
-                                child: widget.actions[i].checked
-                                    ? Icon(
-                                        FluentIcons.check_mark,
-                                        size: 13,
-                                        color: accentColor(context),
-                                      )
-                                    : null,
-                              ),
-                              Expanded(
-                                child: Text(
-                                  widget.actions[i].label,
-                                  textAlign: TextAlign.center,
-                                ),
-                              ),
-                              // Keep both indicator slots equal even when empty,
-                              // so labels are centered on the entire menu row.
-                              SizedBox(
-                                width: 18,
-                                child: widget.actions[i].hasChildren
-                                    ? Icon(
-                                        FluentIcons.chevron_right,
-                                        size: 11,
-                                        color: theme
-                                            .resources
-                                            .textFillColorSecondary,
-                                      )
-                                    : null,
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
+              for (
+                var levelIndex = 0;
+                levelIndex < _levels.length;
+                levelIndex++
+              )
+                Positioned.fromRect(
+                  rect: positions[levelIndex],
+                  child: _buildPanel(levelIndex),
                 ),
             ],
-          ),
+          );
+        },
+      ),
+    ),
+  );
+
+  Widget _buildPanel(int levelIndex) {
+    final level = _levels[levelIndex];
+    final levelKey = levelIndex == 0
+        ? const ValueKey('context-menu')
+        : ValueKey('context-submenu-$levelIndex');
+    return AppMenuSurface(
+      child: Container(
+        key: levelKey,
+        // 空 BoxDecoration 是测试契约：menu_revision_test 断言此 Container
+        // 的 decoration.border 为 null（无描边），勿删。
+        decoration: const BoxDecoration(),
+        child: ListView(
+          controller: _scrolls[levelIndex],
+          padding: EdgeInsets.zero,
+          shrinkWrap: true,
+          children: _panelRows(levelIndex, level),
         ),
       ),
     );
+  }
+
+  List<Widget> _panelRows(int levelIndex, _MenuLevel level) {
+    final actions = level.actions;
+    final rowHeight = appMenuRowHeight(context);
+    final showDivider = _hasDivider(actions);
+    return <Widget>[
+      for (var i = 0; i < actions.length; i++) ...[
+        if (showDivider &&
+            i > 0 &&
+            actions[i].destructive &&
+            !actions[i - 1].destructive)
+          SizedBox(
+            height: _dividerHeight,
+            child: Center(
+              child: Container(
+                height: 1,
+                margin: const EdgeInsets.symmetric(horizontal: 8),
+                color: hairlineColor(context),
+              ),
+            ),
+          ),
+        SizedBox(
+          key: level.rowKeys[i],
+          height: rowHeight,
+          child: MouseRegion(
+            onEnter: (_) => _hoverRow(levelIndex, i),
+            child: AppMenuItem(
+              label: actions[i].label,
+              onPressed: actions[i].enabled
+                  ? () => _activate(levelIndex, i)
+                  : null,
+              checked: actions[i].checked,
+              hasChildren: actions[i].hasChildren,
+              selected: _keyboardFocus && level.selected == i,
+              keyboardFocused: _keyboardFocus && level.selected == i,
+              destructive: actions[i].destructive,
+            ),
+          ),
+        ),
+      ],
+    ];
   }
 }

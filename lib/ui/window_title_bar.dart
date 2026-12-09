@@ -192,12 +192,12 @@ class WindowControls extends StatelessWidget {
             backgroundColor: WidgetStateProperty.resolveWith((states) {
               if (states.isPressed) {
                 return danger
-                    ? const Color(0xFFC42B1C)
+                    ? AppColors.windowDangerPressed
                     : bodyTextColor(context).withValues(alpha: .12);
               }
               if (states.isHovered) {
                 return danger
-                    ? const Color(0xFFE81123)
+                    ? AppColors.windowDangerHover
                     : bodyTextColor(context).withValues(alpha: .07);
               }
               return Colors.transparent;
@@ -216,7 +216,7 @@ class WindowControls extends StatelessWidget {
   );
 }
 
-/// Vector version of the application's folded-page icon; no extra asset bundle.
+/// Shared window branding using the bundled application logo.
 class WindowBrand extends StatelessWidget {
   const WindowBrand({super.key, this.title = '不白写作'});
   final String title;
@@ -227,7 +227,12 @@ class WindowBrand extends StatelessWidget {
     child: Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        const CustomPaint(size: Size(22, 22), painter: _BrandPainter()),
+        Image.asset(
+          'assets/branding/app_icon.png',
+          width: 22,
+          height: 22,
+          fit: BoxFit.contain,
+        ),
         const SizedBox(width: 8),
         Text(
           title,
@@ -242,58 +247,4 @@ class WindowBrand extends StatelessWidget {
       ],
     ),
   );
-}
-
-class _BrandPainter extends CustomPainter {
-  const _BrandPainter();
-  @override
-  void paint(Canvas canvas, Size size) {
-    canvas.save();
-    canvas.scale(size.width / 256, size.height / 256);
-    final paint = Paint()..color = const Color(0xFF8C3A2B);
-    canvas.drawRRect(
-      RRect.fromLTRBR(8, 8, 248, 248, const Radius.circular(48)),
-      paint,
-    );
-    paint.color = const Color(0xFFFFFCF5);
-    canvas.drawRRect(
-      RRect.fromLTRBR(58, 42, 198, 214, const Radius.circular(12)),
-      paint,
-    );
-    paint.color = const Color(0xFF8C3A2B);
-    canvas.drawPath(
-      Path()
-        ..moveTo(164, 42)
-        ..lineTo(198, 76)
-        ..lineTo(198, 42)
-        ..close(),
-      paint,
-    );
-    paint.color = const Color(0xFFB76B5C);
-    canvas.drawPath(
-      Path()
-        ..moveTo(164, 42)
-        ..lineTo(164, 76)
-        ..lineTo(198, 76)
-        ..close(),
-      paint,
-    );
-    paint.color = const Color(0xFF8C3A2B);
-    for (final line in [(108.0, 174.0), (137.0, 174.0), (166.0, 146.0)]) {
-      canvas.drawRRect(
-        RRect.fromLTRBR(
-          82,
-          line.$1,
-          line.$2,
-          line.$1 + 10,
-          const Radius.circular(5),
-        ),
-        paint,
-      );
-    }
-    canvas.restore();
-  }
-
-  @override
-  bool shouldRepaint(_BrandPainter oldDelegate) => false;
 }

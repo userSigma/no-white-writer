@@ -120,12 +120,14 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('shelf-grid-view')), findsNothing);
     expect(find.byKey(const ValueKey('shelf-list-view')), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('shelf-search-button')));
+    await tester.pumpAndSettle();
     await tester.enterText(find.byKey(const ValueKey('shelf-search')), 'alp');
     await tester.pump();
     expect(find.text('Beta'), findsNothing);
     expect(find.text('Alpha'), findsOneWidget);
     // 排序下拉的 onChanged 会把焦点交回书架，随后回车打开当前选中作品。
-    await tester.tap(find.text('最近编辑'));
+    await tester.tap(find.byKey(const ValueKey('shelf-sort')));
     await tester.pumpAndSettle();
     await tester.tap(find.text('按书名'));
     await tester.pumpAndSettle();

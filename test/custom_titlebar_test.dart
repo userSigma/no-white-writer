@@ -1,4 +1,5 @@
 import 'package:fluent_ui/fluent_ui.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:no_white_writer/app.dart';
 import 'package:no_white_writer/core/platform/platform_services.dart';
@@ -9,6 +10,30 @@ import 'support/page_harness.dart';
 import 'support/widget_harness.dart';
 
 void main() {
+  testWidgets('窗口品牌使用已打包的新Logo并保持比例', (tester) async {
+    final h = await widgetHarness(tester, width: 900);
+    await tester.pumpWidget(NoWhiteWriterApp(app: h.app));
+    await tester.pumpAndSettle();
+    final logo = find.descendant(
+      of: find.byKey(const ValueKey('window-brand')),
+      matching: find.byType(Image),
+    );
+    expect(logo, findsOneWidget);
+    final image = tester.widget<Image>(logo);
+    expect(
+      (image.image as AssetImage).assetName,
+      'assets/branding/app_icon.png',
+    );
+    expect(image.fit, BoxFit.contain);
+    expect(tester.getSize(logo), const Size(22, 22));
+    final bytes = await tester.runAsync(
+      () => rootBundle.load('assets/branding/app_icon.png'),
+    );
+    expect(bytes!.lengthInBytes, greaterThan(0));
+    expect(tester.takeException(), isNull);
+    await finishWidget(tester, h);
+  });
+
   testWidgets('窗口命令与拖动分离，外部状态及全屏实时更新', (tester) async {
     final h = await widgetHarness(tester, width: 900);
     final platform = h.app.platform as FakePlatformServices;
@@ -72,7 +97,7 @@ void main() {
     expect(tester.takeException(), isNull);
     await finishWidget(tester, h);
   });
-  testWidgets('书架品牌顶栏独立，作品操作归位内容标题行', (tester) async {
+  testWidgets('书架品牌顶栏独立，紧凑宽度作品操作与搜索同行', (tester) async {
     final h = await widgetHarness(tester, width: 900, height: 600);
     await tester.pumpWidget(NoWhiteWriterApp(app: h.app));
     await finishIo(
@@ -100,14 +125,19 @@ void main() {
       expect(tester.getCenter(target).dy, closeTo(tester.getCenter(bar).dy, 1));
     }
     for (final target in [
-      find.text('新建'),
-      find.text('最近编辑'),
+      find.byKey(const ValueKey('shelf-create')),
+      find.byKey(const ValueKey('shelf-sort')),
       find.byKey(const ValueKey('settings-button')),
     ]) {
       expect(find.descendant(of: bar, matching: target), findsNothing);
       expect(
         tester.getCenter(target).dy,
-        closeTo(tester.getCenter(find.text('全部作品')).dy, 1),
+        closeTo(
+          tester
+              .getCenter(find.byKey(const ValueKey('shelf-search-button')))
+              .dy,
+          1,
+        ),
       );
     }
     expect(find.text('全部作品'), findsOneWidget);
@@ -116,7 +146,7 @@ void main() {
   });
 
   for (final width in [900.0, 1280.0]) {
-    testWidgets('写作顶栏合并导航与保存状态，目录切换后不复制 ($width)', (tester) async {
+    testWidgets('写作顶栏仅保留导航，状态跟随目录且切换后不复制 ($width)', (tester) async {
       final h = await widgetHarness(tester, width: width);
       final book = (await tester.runAsync(() async {
         final summary = await h.app.library.createBook('合并顶栏');
@@ -136,16 +166,20 @@ void main() {
       );
       final back = find.byKey(const ValueKey('back-to-shelf'));
       expect(tester.getCenter(toggle).dx, lessThan(tester.getCenter(back).dx));
-      for (final target in [
-        toggle,
-        back,
-        find.byKey(const ValueKey('editor-save-status')),
-      ]) {
+      for (final target in [toggle, back]) {
         expect(find.descendant(of: bar, matching: target), findsOneWidget);
       }
+      final status = find.byKey(const ValueKey('editor-save-status'));
+      expect(find.descendant(of: bar, matching: status), findsNothing);
+      expect(status, width >= 1000 ? findsOneWidget : findsNothing);
       await tester.tap(toggle);
-      await tester.pump(const Duration(milliseconds: 350));
+      await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('window-title-bar')), findsOneWidget);
+      expect(status, width >= 1000 ? findsNothing : findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('editor-save-status'), skipOffstage: false),
+        findsOneWidget,
+      );
       expect(
         find.byKey(const ValueKey('window-close')).hitTestable(),
         findsOneWidget,

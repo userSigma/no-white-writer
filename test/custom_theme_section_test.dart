@@ -1,7 +1,11 @@
 import 'package:fluent_ui/fluent_ui.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:no_white_writer/core/i18n/i18n.dart';
+import 'package:no_white_writer/core/models.dart';
 import 'package:no_white_writer/ui/settings/custom_theme_section.dart';
 
+import 'support/page_harness.dart';
 import 'support/widget_harness.dart';
 
 void main() {
@@ -48,4 +52,180 @@ void main() {
     expect(tester.takeException(), isNull);
     await finishWidget(tester, h);
   });
+
+  for (final size in [const Size(360, 640), const Size(600, 480)]) {
+    for (final language in ['zh-CN', 'en']) {
+      for (final scale in [1.0, 1.5, 2.0]) {
+        testWidgets(
+          '主题管理窄双栏 ${size.width.toInt()}x${size.height.toInt()} $language ${scale}x',
+          (tester) async {
+            final h = await widgetHarness(
+              tester,
+              width: size.width,
+              height: size.height,
+            );
+            expect(h.app.i18n.setLanguage(language), isTrue);
+            h.app.settings.setLanguage(language);
+            final themes = [
+              for (var index = 1; index <= 4; index++)
+                CustomTheme(
+                  id: 'existing-theme-$index',
+                  background: 0xFFF6F1E7,
+                  accent: 0xFF356858,
+                  name: language == 'en'
+                      ? 'Custom reading theme with paper and pine colors $index'
+                      : '纸色与松绿的长名称自定义主题在窄双栏中仍然完整换行并保持清晰可读 $index',
+                ),
+            ];
+            h.app.settings.settings.customThemes.addAll(themes);
+            await tester.pumpWidget(
+              FluentApp(
+                locale: localeOfLanguageCode(language),
+                localizationsDelegates:
+                    FluentLocalizations.localizationsDelegates,
+                supportedLocales: FluentLocalizations.supportedLocales,
+                builder: (context, child) => I18nScope(
+                  controller: h.app.i18n,
+                  languageCode: language,
+                  child: MediaQuery(
+                    data: MediaQuery.of(context)
+                        .copyWith(textScaler: TextScaler.linear(scale)),
+                    child: child!,
+                  ),
+                ),
+                home: ScaffoldPage(
+                  content: Align(
+                    alignment: Alignment.topLeft,
+                    child: settingsMenuButton(app: h.app),
+                  ),
+                ),
+              ),
+            );
+            await tester.tap(find.byKey(const ValueKey('settings-button')));
+            await finishIo(
+              tester,
+              until: () => find
+                  .byKey(const ValueKey('settings-menu'))
+                  .evaluate()
+                  .isNotEmpty,
+            );
+            await tester.pumpAndSettle();
+            expect(tester.takeException(), isNull);
+            final content = find.byKey(
+              const ValueKey('settings-category-content'),
+            );
+            final navigation = find.byKey(
+              const ValueKey('settings-categories'),
+            );
+            expect(
+              tester.getRect(navigation).right,
+              lessThan(tester.getRect(content).left),
+            );
+            final manage = find.byKey(const ValueKey('settings-theme-manage'));
+            await tester.ensureVisible(manage);
+            await tester.tap(manage);
+            await tester.pumpAndSettle();
+            expect(tester.takeException(), isNull, reason: '展开已有主题管理列表');
+
+            for (final theme in themes) {
+              final label = find.descendant(
+                of: find.byType(CustomThemeSection),
+                matching: find.text(theme.name),
+              );
+              expect(label, findsOneWidget);
+              await tester.ensureVisible(label);
+              await tester.pumpAndSettle();
+              expect(label.hitTestable(), findsOneWidget);
+              final paragraph = tester.renderObject<RenderParagraph>(label);
+              expect(paragraph.didExceedMaxLines, isFalse);
+              final lines = paragraph.getBoxesForSelection(
+                TextSelection(baseOffset: 0, extentOffset: theme.name.length),
+              );
+              expect(lines.length, greaterThan(1), reason: '长主题名称应完整换行');
+              // Line selections include trailing spaces beyond the wrap edge;
+              // check the visible glyphs rather than those whitespace boxes.
+              for (var offset = 0; offset < theme.name.length; offset++) {
+                if (theme.name[offset].trim().isEmpty) continue;
+                final glyphs = paragraph.getBoxesForSelection(
+                  TextSelection(baseOffset: offset, extentOffset: offset + 1),
+                );
+                expect(glyphs, isNotEmpty);
+                for (final glyph in glyphs) {
+                  expect(glyph.left, greaterThanOrEqualTo(-0.01));
+                  expect(
+                    glyph.right,
+                    lessThanOrEqualTo(paragraph.size.width + 0.01),
+                  );
+                }
+              }
+              final nameBounds = tester.getRect(label);
+              final contentBounds = tester.getRect(content);
+              expect(nameBounds.left, greaterThanOrEqualTo(contentBounds.left));
+              expect(nameBounds.right, lessThanOrEqualTo(contentBounds.right));
+              for (final action in ['rename', 'delete']) {
+                final bounds = tester.getRect(
+                  find.byKey(ValueKey('custom-theme-$action-${theme.id}')),
+                );
+                expect(bounds.top, greaterThanOrEqualTo(nameBounds.bottom));
+                expect(bounds.left, greaterThanOrEqualTo(contentBounds.left));
+                expect(bounds.right, lessThanOrEqualTo(contentBounds.right));
+              }
+              expect(tester.takeException(), isNull);
+            }
+
+            final theme = themes.last;
+            final rename = find.byKey(
+              ValueKey('custom-theme-rename-${theme.id}'),
+            );
+            await tester.ensureVisible(rename);
+            await tester.pumpAndSettle();
+            expect(rename.hitTestable(), findsOneWidget);
+            await tester.tap(rename);
+            await tester.pumpAndSettle();
+            expect(find.byType(TextBox), findsOneWidget);
+            expect(tester.takeException(), isNull);
+            final renamed = language == 'en' ? 'Pine' : '松绿';
+            await tester.enterText(find.byType(TextBox), renamed);
+            await tester.tap(
+              find.widgetWithText(
+                FilledButton,
+                h.app.i18n.translate('common.confirm'),
+              ),
+            );
+            await tester.pumpAndSettle();
+            expect(h.app.settings.settings.customThemes.last.name, renamed);
+            expect(find.byKey(const ValueKey('settings-menu')), findsOneWidget);
+            expect(tester.takeException(), isNull);
+
+            final delete = find.byKey(
+              ValueKey('custom-theme-delete-${theme.id}'),
+            );
+            await tester.ensureVisible(delete);
+            await tester.pumpAndSettle();
+            expect(delete.hitTestable(), findsOneWidget);
+            await tester.tap(delete);
+            await tester.pumpAndSettle();
+            final confirmDelete = find.widgetWithText(
+              FilledButton,
+              h.app.i18n.translate('common.delete'),
+            );
+            expect(confirmDelete.hitTestable(), findsOneWidget);
+            expect(tester.takeException(), isNull);
+            await tester.tap(confirmDelete);
+            await tester.pumpAndSettle();
+            expect(h.app.settings.settings.customThemes, hasLength(3));
+            expect(
+              h.app.settings.settings.customThemes.any(
+                (item) => item.id == theme.id,
+              ),
+              isFalse,
+            );
+            expect(find.byKey(const ValueKey('settings-menu')), findsOneWidget);
+            expect(tester.takeException(), isNull);
+            await finishWidget(tester, h);
+          },
+        );
+      }
+    }
+  }
 }

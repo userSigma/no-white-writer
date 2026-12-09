@@ -2,6 +2,7 @@ import 'package:fluent_ui/fluent_ui.dart';
 import 'package:flutter/services.dart';
 
 import '../core/text/composing.dart';
+import 'text_context_menu.dart';
 
 /// 创建和作品信息共用表单。异步提交成功才关闭，失败保留输入供重试。
 class BookDetailsDialog<T> extends StatefulWidget {
@@ -100,6 +101,7 @@ class _BookDetailsDialogState<T> extends State<BookDetailsDialog<T>> {
               const SizedBox(height: 8),
               TextBox(
                 key: const ValueKey('book-title-input'),
+                contextMenuBuilder: buildAppTextContextMenu,
                 controller: _name,
                 autofocus: true,
                 enabled: !_saving,
@@ -131,6 +133,7 @@ class _BookDetailsDialogState<T> extends State<BookDetailsDialog<T>> {
               const SizedBox(height: 8),
               TextBox(
                 key: const ValueKey('book-notes-input'),
+                contextMenuBuilder: buildAppTextContextMenu,
                 controller: _notes,
                 focusNode: _notesFocus,
                 enabled: !_saving,

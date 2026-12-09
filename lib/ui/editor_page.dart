@@ -22,6 +22,7 @@ import 'format.dart';
 import 'settings_menu.dart';
 import 'shelf_page.dart';
 import 'sidebar_transition.dart';
+import 'text_context_menu.dart';
 import 'theme/tokens.dart';
 import 'window_title_bar.dart';
 
@@ -69,7 +70,8 @@ class _EditorPageState extends State<EditorPage> {
   bool _allowPop = false;
   bool _closing = false;
   bool _disposing = false;
-  bool _paneOpen = false;
+  bool _wide = false;
+  late bool _paneOpen = _wide && !widget.settings.settings.sidebarCollapsed;
   bool _paneClosing = false;
   bool _pendingTitleFocus = false;
   EditorController get editor => widget.editor;
@@ -186,9 +188,9 @@ class _EditorPageState extends State<EditorPage> {
 
   void _created() {
     _pendingTitleFocus = true;
-    if (_paneOpen) return;
+    if (!_wide && _paneOpen) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || _paneOpen || workspace.editingLocked) return;
+      if (!mounted || (!_wide && _paneOpen) || workspace.editingLocked) return;
       _pendingTitleFocus = false;
       _titleFocus.requestFocus();
       editor.title.selection = TextSelection(
@@ -198,48 +200,31 @@ class _EditorPageState extends State<EditorPage> {
     });
   }
 
-  /// 折叠、打开/关闭浮层、Escape、返回与设置共用同一道守卫：
-  /// 组词、内联草稿和工作区锁都不允许换载体。
+  /// 切换目录前保留组词、内联草稿及工作区锁的守卫。
   bool get _carrierBlocked =>
       _paneClosing ||
       _paneDraft.value ||
       editor.isComposing ||
       workspace.editingLocked;
 
-  Future<void> _toggleSidebar() async {
-    if (_carrierBlocked) return;
-    _paneClosing = true;
-    try {
-      final collapsed = widget.settings.settings.sidebarCollapsed;
-      if (!collapsed && !await _paneDraft.flush()) return;
-      if (mounted) widget.settings.setSidebarCollapsed(!collapsed);
-    } finally {
-      _paneClosing = false;
-    }
+  void _setPaneOpen(bool open) {
+    setState(() => _paneOpen = open);
+    if (_wide) widget.settings.setSidebarCollapsed(!open);
   }
 
-  /// 窄屏浮层的打开/关闭与折叠共用同一草稿守卫；失败保持可编辑载体。
-  Future<void> _openPane() async {
-    if (_paneOpen || _carrierBlocked) return;
-    setState(() => _paneOpen = true);
+  void _openPane() {
+    if (!_paneOpen && !_carrierBlocked) _setPaneOpen(true);
   }
 
   Future<void> _closePane() async {
     if (!_paneOpen || _carrierBlocked) return;
     _paneClosing = true;
     try {
-      if (!await _paneDraft.flush()) return;
-      if (!mounted) return;
-      setState(() => _paneOpen = false);
+      if (!await _paneDraft.flush() || !mounted) return;
+      _setPaneOpen(false);
       if (_pendingTitleFocus) _created();
     } finally {
       _paneClosing = false;
-    }
-  }
-
-  Future<void> _escape() async {
-    if (_paneOpen) {
-      await _closePane();
     }
   }
 
@@ -259,31 +244,20 @@ class _EditorPageState extends State<EditorPage> {
       bindings: <ShortcutActivator, VoidCallback>{
         const SingleActivator(LogicalKeyboardKey.keyS, control: true): () =>
             editor.flush(),
-        const SingleActivator(LogicalKeyboardKey.escape): _escape,
+        const SingleActivator(LogicalKeyboardKey.escape): _closePane,
       },
       child: LayoutBuilder(
         builder: (BuildContext context, BoxConstraints constraints) {
-          final bool wide = constraints.maxWidth >= 1000;
-          final bool collapsed = widget.settings.settings.sidebarCollapsed;
+          _wide = constraints.maxWidth >= 1200;
           return Container(
             color: paperOrInk(context),
             child: Column(
               children: [
                 WindowTitleBar(
                   platform: widget.platform,
-                  leading: _navigation(
-                    context,
-                    wide,
-                    inPane: !wide && _paneOpen,
-                  ),
-                  actions: _saveStatus(context),
+                  leading: _navigation(context),
                 ),
-                Expanded(
-                  child: LayoutBuilder(
-                    builder: (context, bodyConstraints) =>
-                        _body(context, bodyConstraints, wide, collapsed),
-                  ),
-                ),
+                Expanded(child: _body(constraints.maxWidth)),
               ],
             ),
           );
@@ -295,12 +269,15 @@ class _EditorPageState extends State<EditorPage> {
   Widget _footer(BuildContext context) {
     final bool blocked = workspace.editingLocked || _paneDraft.value;
     return SizedBox(
-      height: 46,
+      key: const ValueKey('sidebar-footer'),
+      height: math.max(
+        46,
+        MediaQuery.textScalerOf(context).scale(12) * 2.4 + 10,
+      ),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 6),
         child: Row(
           children: <Widget>[
-            const Spacer(),
             SettingsMenuButton(
               editor: widget.editor,
               exporter: widget.exporter,
@@ -312,65 +289,43 @@ class _EditorPageState extends State<EditorPage> {
               enabled: !blocked,
               beforeOpen: () async => _paneDraft.flush(),
             ),
+            const SizedBox(width: 8),
+            Expanded(child: _saveStatus(context)),
           ],
         ),
       ),
     );
   }
 
-  /// 宽屏侧栏与窄屏浮层是同一个目录载体：只改位置／尺寸／可见性，
-  /// 不复制 ChapterPane，也不重建滚动与内联输入。动画与正文左缘共用同一值。
-  Widget _body(
-    BuildContext context,
-    BoxConstraints constraints,
-    bool wide,
-    bool collapsed,
-  ) {
-    final bool expanded = wide ? !collapsed : _paneOpen;
-    final double fullWidth = constraints.maxWidth >= 1280 ? 280 : 240;
-    final double overlayWidth = math.min(440, constraints.maxWidth - 32);
-    final double overlayHeight = math.min(420, constraints.maxHeight - 32);
+  /// 目录始终挂在正文上方的同一层；展开、收起都不改变正文布局。
+  Widget _body(double width) {
+    final paneWidth = math.min(width, width >= 1280 ? 280.0 : 240.0);
     return SidebarValueBuilder(
-      expanded: expanded,
-      builder: (BuildContext context, double value) {
-        final bool hidden = value <= 0.0001;
-        final bool overlay = !wide;
+      expanded: _paneOpen,
+      builder: (context, value) {
+        final hidden = value <= 0.0001;
         return Stack(
           fit: StackFit.expand,
-          children: <Widget>[
-            Positioned(
-              left: overlay ? 0 : fullWidth * value + (hidden ? 0 : 1),
-              top: 0,
-              right: 0,
-              bottom: 0,
-              child: _writingArea(context),
-            ),
-            if (overlay && !hidden)
+          children: [
+            _writingArea(context),
+            // 窄窗中目录会盖住部分正文，点击目录外可先收起。
+            if (!_wide && !hidden)
               Positioned.fill(
                 child: GestureDetector(
                   key: const ValueKey('chapter-pane-barrier'),
                   behavior: HitTestBehavior.opaque,
                   onTap: _closePane,
                   child: ColoredBox(
-                    color: const Color(0x33000000)
-                        .withValues(alpha: 0.2 * value),
+                    color: Colors.black.withValues(alpha: .2 * value),
                   ),
                 ),
               ),
-            if (!overlay && !hidden)
-              Positioned(
-                left: fullWidth * value,
-                top: 0,
-                bottom: 0,
-                width: 1,
-                child: ColoredBox(color: hairlineColor(context)),
-              ),
             Positioned(
-              left: overlay ? (constraints.maxWidth - overlayWidth) / 2 : 0,
-              top: overlay ? (constraints.maxHeight - overlayHeight) / 2 : 0,
-              width: overlay ? overlayWidth : fullWidth * value,
-              height: overlay ? overlayHeight : null,
-              bottom: overlay ? null : 0,
+              key: const ValueKey('sidebar-layer'),
+              left: -paneWidth * (1 - value),
+              top: 0,
+              bottom: 0,
+              width: paneWidth,
               child: SizedBox(
                 key: const ValueKey('sidebar-frame'),
                 child: Offstage(
@@ -378,54 +333,41 @@ class _EditorPageState extends State<EditorPage> {
                   child: TickerMode(
                     enabled: !hidden,
                     child: IgnorePointer(
-                      ignoring: !expanded,
+                      ignoring: !_paneOpen,
                       child: ExcludeFocus(
-                        excluding: !expanded,
-                        child: ClipRect(
-                          child: OverflowBox(
-                            alignment: Alignment.centerLeft,
-                            minWidth: overlay ? overlayWidth : fullWidth,
-                            maxWidth: overlay ? overlayWidth : fullWidth,
-                            child: Container(
-                              key: const ValueKey('chapter-pane-frame'),
-                              decoration: BoxDecoration(
-                                color: paperOrInk(context),
-                                border: overlay
-                                    ? Border.all(color: hairlineColor(context))
-                                    : null,
-                                boxShadow: overlay && value > 0
-                                    ? const <BoxShadow>[
-                                        BoxShadow(
-                                          color: Color(0x22000000),
-                                          blurRadius: 18,
-                                          offset: Offset(0, 6),
-                                        ),
-                                      ]
-                                    : null,
-                              ),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                children: [
-                                  Expanded(
-                                    child: ChapterPane(
-                                      key: const ValueKey('chapter-pane-host'),
-                                      workspace: workspace,
-                                      expanded: _expanded,
-                                      onCreated: _created,
-                                      draft: _paneDraft,
-                                      exporter: widget.exporter,
-                                      revealPath:
-                                          widget.platform.revealInFileManager,
-                                    ),
-                                  ),
-                                  Container(
-                                    height: 1,
-                                    color: hairlineColor(context),
-                                  ),
-                                  _footer(context),
-                                ],
-                              ),
+                        excluding: !_paneOpen,
+                        child: Container(
+                          key: const ValueKey('chapter-pane-frame'),
+                          decoration: BoxDecoration(
+                            color: paperOrInk(context),
+                            border: Border(
+                              right: BorderSide(color: hairlineColor(context)),
                             ),
+                            boxShadow: const [
+                              BoxShadow(
+                                color: Color(0x22000000),
+                                blurRadius: 14,
+                                offset: Offset(4, 0),
+                              ),
+                            ],
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              Expanded(
+                                child: ChapterPane(
+                                  key: const ValueKey('chapter-pane-host'),
+                                  workspace: workspace,
+                                  expanded: _expanded,
+                                  onCreated: _created,
+                                  draft: _paneDraft,
+                                  exporter: widget.exporter,
+                                  revealPath:
+                                      widget.platform.revealInFileManager,
+                                ),
+                              ),
+                              _footer(context),
+                            ],
                           ),
                         ),
                       ),
@@ -440,27 +382,21 @@ class _EditorPageState extends State<EditorPage> {
     );
   }
 
-  Widget _navigation(BuildContext context, bool wide, {bool inPane = false}) {
+  Widget _navigation(BuildContext context) {
     final blocked = workspace.editingLocked || _paneDraft.value;
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
         Tooltip(
-          message: wide
-              ? (widget.settings.settings.sidebarCollapsed
-                    ? '展开目录侧栏'
-                    : '收起目录侧栏')
-              : (inPane ? '关闭目录' : '打开目录'),
+          message: _paneOpen ? '收起目录侧栏' : '展开目录侧栏',
           child: IconButton(
             key: ValueKey(
-              wide
+              _wide
                   ? 'toggle-sidebar'
-                  : (inPane ? 'close-chapter-pane' : 'open-chapter-pane'),
+                  : (_paneOpen ? 'close-chapter-pane' : 'open-chapter-pane'),
             ),
-            icon: Icon(wide ? FluentIcons.side_panel : FluentIcons.list),
-            onPressed: blocked
-                ? null
-                : (wide ? _toggleSidebar : (inPane ? _closePane : _openPane)),
+            icon: const Icon(FluentIcons.side_panel),
+            onPressed: blocked ? null : (_paneOpen ? _closePane : _openPane),
           ),
         ),
         const SizedBox(width: 4),
@@ -468,47 +404,119 @@ class _EditorPageState extends State<EditorPage> {
           message: '返回作品列表',
           child: IconButton(
             key: ValueKey(
-              inPane && !wide ? 'pane-back-to-shelf' : 'back-to-shelf',
+              !_wide && _paneOpen ? 'pane-back-to-shelf' : 'back-to-shelf',
             ),
             icon: const Icon(FluentIcons.back),
             onPressed: blocked ? null : _back,
           ),
         ),
+        if (!_paneOpen) ...[const SizedBox(width: 12), _compactStatus(context)],
       ],
     );
   }
 
-  Widget _saveStatus(BuildContext context) {
+  ({Color dot, String label}) _saveFeedback(BuildContext context) {
     final Color dot = switch (editor.state) {
-      SaveState.clean => const Color(0xFF5C8A57),
+      SaveState.clean => AppColors.saveClean,
       SaveState.saving => accentSoftColor(context),
-      SaveState.dirty => const Color(0xFFC08A2E),
-      SaveState.failed => const Color(0xFFC0392B),
+      SaveState.dirty => AppColors.saveDirty,
+      SaveState.failed => AppColors.saveFailed,
       SaveState.blocked => mutedTextColor(context),
     };
+    final String label = workspace.busy
+        ? '正在处理…'
+        : saveStateLabel(editor.state.name, editor.lastSavedAt);
+    return (dot: dot, label: label);
+  }
+
+  Widget _statusDot(Color color, {Key? key, double size = 6}) => Container(
+    key: key,
+    width: size,
+    height: size,
+    decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+  );
+
+  Widget _compactStatus(BuildContext context) {
+    final feedback = _saveFeedback(context);
+    final words = formatWordCount(
+      workspace.chapter == null ? 0 : editor.wordCount,
+    );
+    final description = '${feedback.label} · $words';
+    return Tooltip(
+      key: const ValueKey('editor-compact-status'),
+      message: description,
+      style: const TooltipThemeData(preferBelow: true),
+      child: Semantics(
+        label: description,
+        excludeSemantics: true,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            _statusDot(feedback.dot),
+            const SizedBox(width: 6),
+            Text(
+              words,
+              key: const ValueKey('editor-compact-word-count'),
+              style: TextStyle(fontSize: 11, color: mutedTextColor(context)),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _saveStatus(BuildContext context) {
+    final feedback = _saveFeedback(context);
+    final dot = feedback.dot;
+    final label = feedback.label;
     return Padding(
       key: const ValueKey('editor-save-status'),
       padding: const EdgeInsets.symmetric(horizontal: 4),
-      child: Row(
+      child: Column(
         mainAxisSize: MainAxisSize.min,
-        mainAxisAlignment: MainAxisAlignment.end,
+        mainAxisAlignment: MainAxisAlignment.center,
+        crossAxisAlignment: CrossAxisAlignment.end,
         children: <Widget>[
-          Container(
-            width: 7,
-            height: 7,
-            decoration: BoxDecoration(color: dot, shape: BoxShape.circle),
+          Tooltip(
+            message: label,
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: <Widget>[
+                _statusDot(
+                  dot,
+                  key: const ValueKey('editor-save-dot'),
+                  size: 7,
+                ),
+                const SizedBox(width: 6),
+                Flexible(
+                  child: Text(
+                    label,
+                    key: const ValueKey('editor-save-label'),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.right,
+                    style: TextStyle(
+                      fontSize: 11,
+                      height: 1.2,
+                      color: mutedTextColor(context),
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
-          const SizedBox(width: 6),
-          Text(
-            workspace.busy
-                ? '正在处理…'
-                : saveStateLabel(editor.state.name, editor.lastSavedAt),
-            style: TextStyle(fontSize: 11, color: mutedTextColor(context)),
-          ),
-          const SizedBox(width: 16),
+          const SizedBox(height: 2),
           Text(
             formatWordCount(workspace.chapter == null ? 0 : editor.wordCount),
-            style: TextStyle(fontSize: 12, color: mutedTextColor(context)),
+            key: const ValueKey('editor-word-count'),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            textAlign: TextAlign.right,
+            style: TextStyle(
+              fontSize: 12,
+              height: 1.2,
+              color: mutedTextColor(context),
+            ),
           ),
         ],
       ),
@@ -521,139 +529,152 @@ class _EditorPageState extends State<EditorPage> {
         editor.loading ||
         editor.state == SaveState.blocked;
     final String? failure = workspace.error ?? editor.errorMessage;
-    return Material(
-      type: MaterialType.transparency,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: <Widget>[
-          if (failure != null)
-            InfoBar(
-              title: const Text('请留意'),
-              content: Text(failure),
-              severity: InfoBarSeverity.error,
-              action: Button(
-                onPressed: () => editor.flush(),
-                child: const Text('重试保存'),
+    return DefaultSelectionStyle(
+      selectionColor: selectionFillColor(context),
+      cursorColor: accentTextColor(context),
+      child: Material(
+        type: MaterialType.transparency,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            if (failure != null)
+              InfoBar(
+                title: const Text('请留意'),
+                content: Text(failure),
+                severity: InfoBarSeverity.error,
+                action: Button(
+                  onPressed: () => editor.flush(),
+                  child: const Text('重试保存'),
+                ),
               ),
-            ),
-          if (editor.noticeMessage != null)
-            InfoBar(
-              title: Text(editor.noticeMessage!),
-              severity: InfoBarSeverity.warning,
-              onClose: editor.clearError,
-            ),
-          Expanded(
-            child: workspace.chapter == null
-                ? Center(
-                    child: workspace.busy
-                        ? const ProgressRing()
-                        : Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: <Widget>[
-                              Text(
-                                '还没有章节',
-                                style: TextStyle(
-                                  fontSize: 20,
-                                  color: bodyTextColor(context),
+            if (editor.noticeMessage != null)
+              InfoBar(
+                title: Text(editor.noticeMessage!),
+                severity: InfoBarSeverity.warning,
+                onClose: editor.clearError,
+              ),
+            Expanded(
+              child: workspace.chapter == null
+                  ? Center(
+                      child: workspace.busy
+                          ? const ProgressRing()
+                          : Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: <Widget>[
+                                Text(
+                                  '还没有章节',
+                                  style: TextStyle(
+                                    fontSize: 20,
+                                    color: bodyTextColor(context),
+                                  ),
                                 ),
-                              ),
-                              const SizedBox(height: 12),
-                              const Text('在目录中新建卷和章节，然后开始写作。'),
-                              const SizedBox(height: 16),
-                              Button(
-                                onPressed: _openPane,
-                                child: const Text('打开目录管理'),
-                              ),
-                            ],
-                          ),
-                  )
-                : Center(
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 760),
-                      child: Padding(
-                        padding: const EdgeInsets.fromLTRB(36, 22, 36, 26),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: <Widget>[
-                            if (chapterNumberLabel(
-                                  workspace.book,
-                                  workspace.volume!,
-                                  workspace.chapter!.id,
-                                )
-                                case final label?)
-                              Text(
-                                label,
-                                key: const ValueKey('chapter-number'),
-                                style: TextStyle(
-                                  fontSize: 16,
-                                  fontWeight: FontWeight.w600,
-                                  color: bodyTextColor(context),
+                                const SizedBox(height: 12),
+                                const Text('在目录中新建卷和章节，然后开始写作。'),
+                                const SizedBox(height: 16),
+                                Button(
+                                  onPressed: _openPane,
+                                  child: const Text('打开目录管理'),
                                 ),
-                              ),
-                            const SizedBox(height: 8),
-                            TextField(
-                              key: const ValueKey('chapter-title'),
-                              controller: editor.title,
-                              focusNode: _titleFocus,
-                              onTapOutside: editor.isComposing ? (_) {} : null,
-                              readOnly: readOnly,
-                              maxLines: 1,
-                              style: TextStyle(
-                                fontSize: 22,
-                                fontWeight: FontWeight.w600,
-                                color: bodyTextColor(context),
-                              ),
-                              cursorColor: accentColor(context),
-                              decoration: InputDecoration.collapsed(
-                                hintText: '输入章节标题…',
-                                hintStyle: TextStyle(
-                                  color: mutedTextColor(context),
-                                ),
-                              ),
+                              ],
                             ),
-                            const SizedBox(height: 16),
-                            Container(height: 1, color: hairlineColor(context)),
-                            const SizedBox(height: 22),
-                            Expanded(
-                              child: TextField(
-                                key: const ValueKey('chapter-body'),
-                                controller: editor.text,
-                                focusNode: _bodyFocus,
+                    )
+                  : Center(
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 760),
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(36, 22, 36, 26),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: <Widget>[
+                              if (chapterNumberLabel(
+                                    workspace.book,
+                                    workspace.volume!,
+                                    workspace.chapter!.id,
+                                  )
+                                  case final label?)
+                                Text(
+                                  label,
+                                  key: const ValueKey('chapter-number'),
+                                  style: TextStyle(
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.w600,
+                                    color: bodyTextColor(context),
+                                  ),
+                                ),
+                              const SizedBox(height: 8),
+                              TextField(
+                                key: const ValueKey('chapter-title'),
+                                contextMenuBuilder: buildAppTextContextMenu,
+                                controller: editor.title,
+                                focusNode: _titleFocus,
                                 onTapOutside: editor.isComposing
                                     ? (_) {}
                                     : null,
                                 readOnly: readOnly,
-                                autofocus: true,
-                                maxLines: null,
-                                expands: true,
-                                scrollPadding: const EdgeInsets.all(24),
+                                maxLines: 1,
                                 style: TextStyle(
-                                  fontFamily: 'LXGWWenKaiGB',
-                                  fontSize: widget.settings.settings.fontSize,
-                                  height: widget.settings.settings.lineHeight,
+                                  fontSize: 22,
+                                  fontWeight: FontWeight.w600,
                                   color: bodyTextColor(context),
-                                  letterSpacing: 0.2,
                                 ),
                                 cursorColor: accentColor(context),
-                                cursorWidth: 1.4,
                                 decoration: InputDecoration.collapsed(
-                                  hintText: '从这里开始写…',
+                                  hintText: '输入章节标题…',
                                   hintStyle: TextStyle(
-                                    color: bodyTextColor(context),
-                                    fontFamily: 'LXGWWenKaiGB',
-                                    fontSize: widget.settings.settings.fontSize,
-                                    height: widget.settings.settings.lineHeight,
+                                    color: mutedTextColor(context),
                                   ),
                                 ),
                               ),
-                            ),
-                          ],
+                              const SizedBox(height: 16),
+                              Container(
+                                height: 1,
+                                color: hairlineColor(context),
+                              ),
+                              const SizedBox(height: 22),
+                              Expanded(
+                                child: TextField(
+                                  key: const ValueKey('chapter-body'),
+                                  contextMenuBuilder: buildAppTextContextMenu,
+                                  controller: editor.text,
+                                  focusNode: _bodyFocus,
+                                  onTapOutside: editor.isComposing
+                                      ? (_) {}
+                                      : null,
+                                  readOnly: readOnly,
+                                  autofocus: true,
+                                  maxLines: null,
+                                  expands: true,
+                                  scrollPadding: const EdgeInsets.all(24),
+                                  style: TextStyle(
+                                    fontFamily: 'LXGWWenKaiGB',
+                                    fontSize: widget.settings.settings.fontSize,
+                                    height: widget.settings.settings.lineHeight,
+                                    color: bodyTextColor(context),
+                                    letterSpacing: 0.2,
+                                  ),
+                                  cursorColor: accentColor(context),
+                                  cursorWidth: 1.4,
+                                  decoration: InputDecoration.collapsed(
+                                    hintText: '从这里开始写…',
+                                    hintStyle: TextStyle(
+                                      color: bodyTextColor(context),
+                                      fontFamily: 'LXGWWenKaiGB',
+                                      fontSize:
+                                          widget.settings.settings.fontSize,
+                                      height:
+                                          widget.settings.settings.lineHeight,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
                       ),
                     ),
-                  ),
-          ),
-        ],
+            ),
+          ],
+        ),
       ),
     );
   }

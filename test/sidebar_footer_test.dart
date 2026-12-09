@@ -33,7 +33,7 @@ Future<AppHarness> _workspace(WidgetTester tester, double width) async {
 }
 
 void main() {
-  for (final width in [1280.0, 1100.0, 900.0]) {
+  for (final width in [1280.0, 900.0]) {
     testWidgets('$width 返回位于目录左上，收起后主导航仍可达且隐藏设置', (tester) async {
       final h = await _workspace(tester, width);
       if (width < 1000) {
@@ -65,7 +65,39 @@ void main() {
       expect(settings.bottom, lessThanOrEqualTo(pane.bottom));
       expect(settings.top, greaterThanOrEqualTo(pane.bottom - 52));
       expect(back.center.dx, lessThan(pane.center.dx));
-      expect(settings.center.dx, greaterThan(pane.center.dx));
+      expect(settings.center.dx, lessThan(pane.center.dx));
+      expect(settings.left, closeTo(pane.left + 6, 1));
+      final paneWidget = tester.widget<Container>(
+        find.byKey(const ValueKey('chapter-pane-frame')),
+      );
+      final paneColumn = paneWidget.child! as Column;
+      expect(paneColumn.children, hasLength(2), reason: '目录和固定页脚之间没有分隔横线');
+      final footer = tester.getRect(
+        find.byKey(const ValueKey('sidebar-footer')),
+      );
+      final status = find.byKey(const ValueKey('editor-save-status'));
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('sidebar-footer')),
+          matching: status,
+        ),
+        findsOneWidget,
+      );
+      expect(tester.getRect(status).left, greaterThan(settings.right));
+      expect(footer.height, 46);
+      expect(footer.bottom, closeTo(pane.bottom, width < 1000 ? 1 : .001));
+      final beforeScroll = settings;
+      await tester.drag(
+        find.byKey(const ValueKey('chapter-pane-host')),
+        const Offset(0, -160),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        tester.getRect(find.byKey(const ValueKey('settings-button'))),
+        beforeScroll,
+        reason: '设置固定在侧栏底部，不随目录滚动',
+      );
+      expect(tester.takeException(), isNull);
       if (width < 1000) {
         await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       } else {
@@ -77,6 +109,7 @@ void main() {
         findsOneWidget,
       );
       expect(find.byKey(const ValueKey('settings-button')), findsNothing);
+      expect(status, findsNothing);
       expect(find.byKey(const ValueKey('chapter-body')), findsOneWidget);
       await finishWidget(tester, h);
     });

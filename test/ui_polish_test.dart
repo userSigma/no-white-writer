@@ -187,12 +187,8 @@ void main() {
     await tester.pumpWidget(NoWhiteWriterApp(app: h.app));
     await finishIo(tester);
     final gear = find.byKey(const ValueKey('settings-button'));
-    expect(tester.widget(gear), isA<Button>());
-    // 排序按钮位于同一标题工具栏；以新建按钮高度作为可点击入口基准。
-    final create = find.ancestor(
-      of: find.text('新建'),
-      matching: find.byType(FilledButton),
-    );
+    expect(tester.widget(gear), isA<IconButton>());
+    final create = find.byKey(const ValueKey('shelf-create'));
     expect(
       tester.getSize(gear).height,
       closeTo(tester.getSize(create).height, 1),
@@ -204,25 +200,24 @@ void main() {
           find.byKey(const ValueKey('settings-menu')).evaluate().isNotEmpty,
     );
     await tester.pumpAndSettle();
-    for (final key in ['settings-language', 'settings-theme']) {
-      expect(
-        tester.widget<ComboBox<String>>(find.byKey(ValueKey(key))).isExpanded,
-        isTrue,
-      );
-    }
-    for (final key in ['settings-font-size', 'settings-line-height']) {
-      expect(
-        tester.widget<ComboBox<double>>(find.byKey(ValueKey(key))).isExpanded,
-        isTrue,
-      );
-    }
     for (final key in [
       'settings-language',
       'settings-theme',
       'settings-font-size',
       'settings-line-height',
     ]) {
+      if (key == 'settings-font-size') {
+        await tester.tap(
+          find.byKey(const ValueKey('settings-category-editor')),
+        );
+        await tester.pumpAndSettle();
+      }
       final combo = find.byKey(ValueKey(key));
+      if (key == 'settings-language' || key == 'settings-theme') {
+        expect(tester.widget<ComboBox<String>>(combo).isExpanded, isTrue);
+      } else {
+        expect(tester.widget<ComboBox<double>>(combo).isExpanded, isTrue);
+      }
       final bounds = tester.renderObject<RenderBox>(combo);
       final label = find
           .descendant(of: combo, matching: find.byType(Text))

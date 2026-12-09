@@ -192,11 +192,8 @@ void main() {
         await finishIo(tester, until: () => entered.isCompleted);
         expect(entered.isCompleted, isTrue);
         if (action == 'create') {
-          final button = find.ancestor(
-            of: find.text('新建'),
-            matching: find.byType(FilledButton),
-          );
-          expect(tester.widget<FilledButton>(button).onPressed, isNull);
+          final button = find.byKey(const ValueKey('shelf-create'));
+          expect(tester.widget<IconButton>(button).onPressed, isNull);
         } else if (action == 'tile') {
           final tile = find.byKey(const ValueKey('shelf-new-book-tile'));
           expect(tester.widget<Button>(tile).onPressed, isNull);
@@ -205,7 +202,7 @@ void main() {
           expect(find.byKey(const ValueKey('book-title-input')), findsNothing);
         } else if (action == 'settings') {
           final button = find.byKey(const ValueKey('settings-button'));
-          expect(tester.widget<Button>(button).onPressed, isNull);
+          expect(tester.widget<IconButton>(button).onPressed, isNull);
         } else {
           await tapWithMouse(
             tester,
@@ -219,11 +216,8 @@ void main() {
         await finishIo(tester, until: () => done);
       }
       if (action == 'create') {
-        final button = find.ancestor(
-          of: find.text('新建'),
-          matching: find.byType(FilledButton),
-        );
-        expect(tester.widget<FilledButton>(button).onPressed, isNotNull);
+        final button = find.byKey(const ValueKey('shelf-create'));
+        expect(tester.widget<IconButton>(button).onPressed, isNotNull);
       } else if (action == 'tile') {
         final tile = find.byKey(const ValueKey('shelf-new-book-tile'));
         expect(tester.widget<Button>(tile).onPressed, isNotNull);

@@ -1,11 +1,14 @@
 import 'dart:async';
 
 import 'package:fluent_ui/fluent_ui.dart';
+import 'package:flutter/services.dart';
 
 import '../../core/i18n/i18n.dart';
 import '../../core/storage/app_paths.dart';
 import '../../state/settings_controller.dart';
+import '../breakpoints.dart';
 import '../theme/tokens.dart';
+import '../text_context_menu.dart';
 import 'settings_row.dart';
 
 /// 浮窗私有的目录选择会话；保留 P2 分区边界，目录由原生选择器提交。
@@ -146,6 +149,18 @@ class ExportDirectorySection extends StatelessWidget {
   final ExportDirectoryDraft draft;
   final AppPaths paths;
 
+  Future<void> _copyPath(BuildContext context) async {
+    if (draft.working || draft.path.text.isEmpty) return;
+    try {
+      await Clipboard.setData(ClipboardData(text: draft.path.text));
+      if (context.mounted) {
+        draft.notice(t(context, 'settings.exportDir.copied'), false);
+      }
+    } catch (error) {
+      if (context.mounted) draft.notice('$error', true);
+    }
+  }
+
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: draft,
@@ -157,34 +172,52 @@ class ExportDirectorySection extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
-                  Expanded(
-                    child: TextBox(
-                      key: const ValueKey('settings-export-path'),
-                      controller: draft.path,
-                      readOnly: true,
-                      enabled: !draft.working,
-                      maxLines: 2,
-                      minLines: 1,
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Button(
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  final path = TextBox(
+                    key: const ValueKey('settings-export-path'),
+                    controller: draft.path,
+                    readOnly: true,
+                    contextMenuBuilder: buildAppTextContextMenu,
+                    enabled: !draft.working,
+                    maxLines: 2,
+                    minLines: 1,
+                  );
+                  final change = Button(
                     key: const ValueKey('settings-change-export-path'),
                     onPressed: draft.working
                         ? null
                         : () => unawaited(draft.change(context)),
                     child: Text(t(context, 'settings.exportDir.change')),
-                  ),
-                ],
+                  );
+                  if (Breakpoints.isCompact(context)) {
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [path, const SizedBox(height: 8), change],
+                    );
+                  }
+                  return Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(child: path),
+                      const SizedBox(width: 8),
+                      change,
+                    ],
+                  );
+                },
               ),
               const SizedBox(height: 8),
               Wrap(
                 spacing: 8,
                 runSpacing: 8,
                 children: <Widget>[
+                  Button(
+                    key: const ValueKey('settings-copy-export-path'),
+                    onPressed: draft.working || draft.path.text.isEmpty
+                        ? null
+                        : () => unawaited(_copyPath(context)),
+                    child: Text(t(context, 'settings.exportDir.copy')),
+                  ),
                   Button(
                     onPressed: draft.working
                         ? null

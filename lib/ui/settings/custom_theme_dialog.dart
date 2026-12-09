@@ -2,6 +2,7 @@ import 'package:fluent_ui/fluent_ui.dart';
 
 import '../../core/i18n/i18n.dart';
 import '../theme/tokens.dart';
+import '../text_context_menu.dart';
 
 /// 「新建自定义主题」对话框的返回值。
 class CustomThemeDraft {
@@ -101,6 +102,7 @@ class _CustomThemeDialogState extends State<CustomThemeDialog> {
             children: <Widget>[
               TextBox(
                 controller: _name,
+                contextMenuBuilder: buildAppTextContextMenu,
                 placeholder: t(context, 'settings.theme.name.hint'),
               ),
               const SizedBox(height: 14),
@@ -199,6 +201,36 @@ class _ColorFieldState extends State<_ColorField> {
     super.dispose();
   }
 
+  Widget _swatch(Color color, Color stroke) {
+    final bool selected = color == widget.selected;
+    return GestureDetector(
+      onTap: () => widget.onSelected(color),
+      child: Container(
+        width: 26,
+        height: 26,
+        decoration: BoxDecoration(
+          color: color,
+          borderRadius: BorderRadius.circular(6),
+          border: Border.all(color: stroke, width: selected ? 2 : 1),
+        ),
+        child: selected
+            ? Center(
+                child: Text(
+                  '✓',
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    color: color.computeLuminance() >= 0.5
+                        ? Colors.black
+                        : Colors.white,
+                  ),
+                ),
+              )
+            : null,
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final Color stroke = hairlineColor(context);
@@ -214,36 +246,7 @@ class _ColorFieldState extends State<_ColorField> {
           spacing: 6,
           runSpacing: 6,
           children: <Widget>[
-            for (final Color c in widget.palette)
-              GestureDetector(
-                onTap: () => widget.onSelected(c),
-                child: Container(
-                  width: 26,
-                  height: 26,
-                  decoration: BoxDecoration(
-                    color: c,
-                    borderRadius: BorderRadius.circular(6),
-                    border: Border.all(
-                      color: stroke,
-                      width: c == widget.selected ? 2 : 1,
-                    ),
-                  ),
-                  child: c == widget.selected
-                      ? Center(
-                          child: Text(
-                            '✓',
-                            style: TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w700,
-                              color: c.computeLuminance() >= 0.5
-                                  ? Colors.black
-                                  : Colors.white,
-                            ),
-                          ),
-                        )
-                      : null,
-                ),
-              ),
+            for (final Color c in widget.palette) _swatch(c, stroke),
           ],
         ),
         const SizedBox(height: 6),
@@ -251,6 +254,7 @@ class _ColorFieldState extends State<_ColorField> {
           width: 140,
           child: TextBox(
             controller: _hex,
+            contextMenuBuilder: buildAppTextContextMenu,
             placeholder: t(context, 'settings.theme.hex.hint'),
             onChanged: (_) => setState(() {}),
           ),
@@ -357,10 +361,18 @@ class _RenameThemeDialogState extends State<RenameThemeDialog> {
   Widget build(BuildContext context) {
     return ContentDialog(
       title: Text(t(context, 'settings.theme.rename.title')),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: <Widget>[TextBox(controller: _controller, autofocus: true)],
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            TextBox(
+              controller: _controller,
+              autofocus: true,
+              contextMenuBuilder: buildAppTextContextMenu,
+            ),
+          ],
+        ),
       ),
       actions: <Widget>[
         Button(

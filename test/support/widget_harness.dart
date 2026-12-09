@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:fluent_ui/fluent_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart' show TextField;
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:no_white_writer/core/storage/atomic_file_writer.dart';
 
 import 'app_harness.dart';
@@ -14,6 +15,18 @@ Future<AppHarness> widgetHarness(
   AtomicFileWriter writer = const AtomicFileWriter(),
   Future<List<int>> Function(File)? exportReadBytes,
 }) async {
+  final manifest = File('pubspec.yaml').readAsStringSync();
+  final version = RegExp(
+    r'^version:\s*(\S+)',
+    multiLine: true,
+  ).firstMatch(manifest)!.group(1)!.split('+');
+  PackageInfo.setMockInitialValues(
+    appName: '不白写作',
+    packageName: 'no_white_writer',
+    version: version.first,
+    buildNumber: version.length > 1 ? version[1] : '',
+    buildSignature: '',
+  );
   tester.view.physicalSize = Size(width, height);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.resetPhysicalSize);

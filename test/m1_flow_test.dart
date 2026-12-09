@@ -108,8 +108,8 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
 
-    expect(find.text('新建'), findsOneWidget);
-    expect(find.byType(ComboBox<LibrarySort>), findsOneWidget);
+    expect(find.byKey(const ValueKey('shelf-create')), findsOneWidget);
+    expect(find.byKey(const ValueKey('shelf-sort')), findsOneWidget);
     final List<String?> texts = tester
         .widgetList<Text>(find.byType(Text))
         .map((Text t) => t.data)

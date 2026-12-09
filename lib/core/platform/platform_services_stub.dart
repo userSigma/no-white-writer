@@ -59,6 +59,9 @@ class StubPlatformServices implements PlatformServices {
   Future<bool> revealInFileManager(String path) async => false;
 
   @override
+  Future<bool> openExternalUrl(Uri uri) async => false;
+
+  @override
   Future<void> quit() async {}
 }
 

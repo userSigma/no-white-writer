@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:fluent_ui/fluent_ui.dart';
 
 import '../../core/models.dart';
@@ -8,9 +10,7 @@ import 'tokens.dart';
 /// 内置两套（[light] / [dark]，与 0.2 设计 token 视觉一致），
 /// 其余来自用户在 settings.json 里持久化的 [CustomTheme]。
 ///
-/// 派生色（正文/发丝线/弱化文字）按背景亮度选明/暗基色板推导，
-/// 保证自定义背景下的可读性；强调色沿用 cinnabar 现在的用法
-/// （选中高亮、按钮强调、光标等）。
+/// 文字与表面派生色按实际对比度和背景推导，品牌强调填充与强调文字分离。
 class AppThemeData {
   const AppThemeData({
     required this.id,
@@ -68,22 +68,78 @@ class AppThemeData {
   @override
   int get hashCode => Object.hash(id, name, background, accent);
 
-  /// 背景亮度（相对亮度 >= 0.5 视为浅色基）。
+  /// 以黑白文字中对比更高的一侧决定控件的明暗基底。
   Brightness get brightness =>
-      background.computeLuminance() >= 0.5 ? Brightness.light : Brightness.dark;
+      _contrastRatio(AppColors.ink, background) >=
+          _contrastRatio(AppColors.paper, background)
+      ? Brightness.light
+      : Brightness.dark;
 
   Color _pick(Color onLight, Color onDark) =>
       brightness == Brightness.light ? onLight : onDark;
 
-  /// 正文色：浅基底沿用暖黑，深基底沿用米白。
-  Color get bodyText => _pick(AppColors.textOnPaper, AppColors.textOnInk);
+  Color _surfaceFromBackground(double amount) => _legibleFill(
+    background,
+    brightness == Brightness.light ? AppColors.ink : AppColors.paper,
+    amount,
+    _bestForegroundForSurfaces(<Color>[background]),
+  );
+
+  /// 卡片实体表面；内置颜色延续轻暖纸白与炭灰，自定义色跟随背景。
+  Color get cardSurface => builtin
+      ? _pick(const Color(0xFFFCFAF5), const Color(0xFF1E1F22))
+      : _surfaceFromBackground(0.035);
+
+  /// 不透明菜单 / 亚克力回退表面。
+  Color get menuSurface =>
+      builtin ? cardSurface : _surfaceFromBackground(0.055);
+
+  /// 正文色：先保留主题传统色，低对比时改取黑白中对比更高者。
+  Color get bodyText => _readableForegroundOnSurfaces(
+    _pick(AppColors.textOnPaper, AppColors.textOnInk),
+    <Color>[background, menuSurface, cardSurface],
+  );
 
   /// 发丝线：浅基底米棕，深基底炭灰。
   Color get hairline =>
       _pick(AppColors.hairlineOnPaper, AppColors.hairlineOnInk);
 
-  /// 弱化文字。
-  Color get mutedText => _pick(AppColors.mutedOnPaper, AppColors.mutedOnInk);
+  /// 弱化文字也以普通文字 4.5:1 为底线。
+  Color get mutedText => _readableForegroundOnSurfaces(
+    _pick(AppColors.mutedOnPaper, AppColors.mutedOnInk),
+    <Color>[background, menuSurface, cardSurface, hoverSurface],
+  );
+
+  /// 对背景与交互激活表面均可读的强调文字。
+  Color get accentText => _readableForegroundOnSurfaces(accent, <Color>[
+    background,
+    menuSurface,
+    activeSurface,
+  ]);
+
+  /// 语义文字（如删除）在菜单的普通、悬停和激活底色上保持可读。
+  Color readableMenuText(Color preferred) => _readableForegroundOnSurfaces(
+    preferred,
+    <Color>[menuSurface, hoverSurface, activeSurface],
+  );
+
+  /// 品牌强调填充上的文字色。
+  Color get accentForeground => _bestForegroundForSurfaces(<Color>[accent]);
+
+  /// 实体选区底色，与正文色维持普通文字对比。
+  Color get selectionColor => _legibleFill(
+    background,
+    accent,
+    brightness == Brightness.light ? 0.18 : 0.62,
+    bodyText,
+  );
+
+  /// 鼠标悬停表面。
+  Color get hoverSurface =>
+      _legibleFill(menuSurface, bodyText, 0.055, bodyText);
+
+  /// 当前激活表面；强调文字专门同时对它和内容底色保持可读。
+  Color get activeSurface => _legibleFill(menuSurface, accent, 0.14, bodyText);
 
   /// 强调色的柔化变体（保存中状态点等）。
   ///
@@ -94,35 +150,82 @@ class AppThemeData {
       : Color.lerp(accent, background, 0.25)!;
 }
 
+Color _readableForegroundOnSurfaces(Color preferred, List<Color> surfaces) {
+  bool readable(Color foreground) =>
+      surfaces.every((surface) => _contrastRatio(foreground, surface) >= 4.5);
+  if (readable(preferred)) return preferred;
+  final target = _bestForegroundForSurfaces(surfaces);
+  // Preserve the accent / muted hue, adjusting only as far as readability needs.
+  for (var step = 1; step <= 100; step++) {
+    final candidate = Color.lerp(preferred, target, step / 100)!;
+    if (readable(candidate)) return candidate;
+  }
+  return target;
+}
+
+Color _legibleFill(Color base, Color tint, double opacity, Color foreground) {
+  // Near middle-gray, a full-strength tint can cross the light/dark contrast
+  // boundary. Reduce only the tint, keeping all visible text at least 4.5:1.
+  for (var step = 16; step >= 0; step--) {
+    final candidate = Color.alphaBlend(
+      tint.withValues(alpha: opacity * step / 16),
+      base,
+    );
+    if (_contrastRatio(foreground, candidate) >= 4.5) return candidate;
+  }
+  return base;
+}
+
+Color _bestForegroundForSurfaces(List<Color> surfaces) {
+  // 黑白中用最差表面上的对比度更高的一侧。
+  double score(Color foreground) => surfaces
+      .map((surface) => _contrastRatio(foreground, surface))
+      .reduce(math.min);
+  return score(AppColors.ink) >= score(AppColors.paper)
+      ? AppColors.ink
+      : AppColors.paper;
+}
+
+double _contrastRatio(Color first, Color second) {
+  final double a = first.computeLuminance();
+  final double b = second.computeLuminance();
+  return (math.max(a, b) + 0.05) / (math.min(a, b) + 0.05);
+}
+
 /// 由主题模型构建 FluentThemeData：明暗、强调色板、脚手架底色。
 ///
-/// 菜单表面三字段（menuColor / acrylicBackgroundColor /
-/// acrylicFallbackColor）全部取主题背景：FlyoutContent 在 `color: null`
-/// 时把 `menuColor` 以 0.65 透明度叠在 acrylic 基底上，两层同色时合成
-/// 实心背景；更重要的是 fluent_ui 的 `MenuFlyoutSubItem.show()` 会把父级
-/// MenuFlyout 的显式 `color` 值捕获进闭包且之后不再刷新——只有让显式色
-/// 保持 null、由 FluentTheme 实时查表，子菜单表面才能随主题即时换色
-/// （配合 settings_menu.dart 的 DisableAcrylic 关掉亚克力混合）。
+/// 菜单表面三字段始终同色，避免 acrylic 合成透底以及子菜单捕获主题值。
 FluentThemeData buildFluentTheme(AppThemeData theme) {
   return FluentThemeData(
     brightness: theme.brightness,
     accentColor: _accentSwatch(theme.accent, builtin: theme.builtin),
-    // Fluent 深色默认黑字、浅色按下态半透明白字，都不适合深棕红。
-    // 内置主按钮各可用状态使用白字；自定义主题保留原资源推导。
-    resources: !theme.builtin
-        ? null
+    // 主按钮状态使用与当前强调色对比最高的黑/白文字。
+    resources: theme.builtin
+        ? (theme.brightness == Brightness.dark
+              ? const ResourceDictionary.dark(
+                  textOnAccentFillColorPrimary: Colors.white,
+                  textOnAccentFillColorSecondary: Colors.white,
+                )
+              : const ResourceDictionary.light(
+                  textOnAccentFillColorSecondary: Colors.white,
+                ))
         : theme.brightness == Brightness.dark
-        ? const ResourceDictionary.dark(
-            textOnAccentFillColorPrimary: Colors.white,
-            textOnAccentFillColorSecondary: Colors.white,
+        ? ResourceDictionary.dark(
+            textFillColorPrimary: theme.bodyText,
+            textFillColorSecondary: theme.mutedText,
+            textOnAccentFillColorPrimary: theme.accentForeground,
+            textOnAccentFillColorSecondary: theme.accentForeground,
           )
-        : const ResourceDictionary.light(
-            textOnAccentFillColorSecondary: Colors.white,
+        : ResourceDictionary.light(
+            textFillColorPrimary: theme.bodyText,
+            textFillColorSecondary: theme.mutedText,
+            textOnAccentFillColorPrimary: theme.accentForeground,
+            textOnAccentFillColorSecondary: theme.accentForeground,
           ),
     scaffoldBackgroundColor: theme.background,
-    menuColor: theme.background,
-    acrylicBackgroundColor: theme.background,
-    acrylicFallbackColor: theme.background,
+    menuColor: theme.menuSurface,
+    acrylicBackgroundColor: theme.menuSurface,
+    acrylicFallbackColor: theme.menuSurface,
   );
 }
 
