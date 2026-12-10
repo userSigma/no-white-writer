@@ -369,8 +369,8 @@ void main() {
         ),
       );
       await finishIo(tester, until: () => editorReady(tester));
-      if (width < 1000) {
-        await tester.tap(find.byKey(const ValueKey('open-chapter-pane')));
+      if (width < 1200) {
+        await tester.tap(find.byKey(const ValueKey('sidebar-edge-handle')));
         await tester.pumpAndSettle();
       }
       await tapWithMouse(tester, find.byKey(ValueKey('volume-menu-${v.id}')));
@@ -394,8 +394,8 @@ void main() {
       );
       expect(v.title, '未命名卷');
       Future<void> closePane() async {
-        if (width >= 1000) {
-          await tester.tap(find.byKey(const ValueKey('toggle-sidebar')));
+        if (width >= 1200) {
+          await tester.tap(find.byKey(const ValueKey('sidebar-edge-handle')));
         } else {
           // 点击左侧目录外的遮罩，触发关闭而不点到目录内容。
           final pane = tester.getRect(

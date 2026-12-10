@@ -146,7 +146,7 @@ void main() {
   });
 
   for (final width in [900.0, 1280.0]) {
-    testWidgets('写作顶栏仅保留导航，状态跟随目录且切换后不复制 ($width)', (tester) async {
+    testWidgets('写作顶栏使用标签页布局并取消旧侧栏按钮，状态跟随目录且切换后不复制 ($width)', (tester) async {
       final h = await widgetHarness(tester, width: width);
       final book = (await tester.runAsync(() async {
         final summary = await h.app.library.createBook('合并顶栏');
@@ -155,27 +155,34 @@ void main() {
       await tester.pumpWidget(
         NoWhiteWriterApp(
           app: h.app,
-          home: editorPage(app: h.app, book: book),
+          home: workspaceShell(app: h.app, initialBook: book),
         ),
       );
       await finishIo(tester, until: () => editorReady(tester));
       final bar = find.byKey(const ValueKey('window-title-bar'));
       expect(bar, findsOneWidget);
-      final toggle = find.byKey(
-        ValueKey(width >= 1000 ? 'toggle-sidebar' : 'open-chapter-pane'),
+      final homeTab = find.byKey(const ValueKey('tab-home'));
+      final bookTab = find.byKey(ValueKey('tab-book-${book.id}'));
+      expect(
+        tester.getCenter(homeTab).dx,
+        lessThan(tester.getCenter(bookTab).dx),
       );
-      final back = find.byKey(const ValueKey('back-to-shelf'));
-      expect(tester.getCenter(toggle).dx, lessThan(tester.getCenter(back).dx));
-      for (final target in [toggle, back]) {
+      for (final target in [homeTab, bookTab]) {
         expect(find.descendant(of: bar, matching: target), findsOneWidget);
       }
+      expect(find.byKey(const ValueKey('toggle-sidebar')), findsNothing);
+      expect(find.byKey(const ValueKey('open-chapter-pane')), findsNothing);
+      expect(find.byKey(const ValueKey('back-to-shelf')), findsNothing);
+      final handle = find.byKey(const ValueKey('sidebar-edge-handle'));
+      expect(handle, findsOneWidget);
+      expect(find.descendant(of: bar, matching: handle), findsNothing);
       final status = find.byKey(const ValueKey('editor-save-status'));
       expect(find.descendant(of: bar, matching: status), findsNothing);
-      expect(status, width >= 1000 ? findsOneWidget : findsNothing);
-      await tester.tap(toggle);
+      expect(status, width >= 1200 ? findsOneWidget : findsNothing);
+      await tester.tap(handle);
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('window-title-bar')), findsOneWidget);
-      expect(status, width >= 1000 ? findsNothing : findsOneWidget);
+      expect(status, width >= 1200 ? findsNothing : findsOneWidget);
       expect(
         find.byKey(const ValueKey('editor-save-status'), skipOffstage: false),
         findsOneWidget,

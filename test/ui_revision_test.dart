@@ -242,7 +242,8 @@ void main() {
     await flushEdits(tester, h);
     tester.view.physicalSize = const Size(900, 600);
     await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('close-chapter-pane')), findsOneWidget);
+    expect(find.byKey(const ValueKey('chapter-pane-frame')), findsOneWidget);
+    expect(find.byKey(const ValueKey('sidebar-edge-handle')), findsOneWidget);
     // 缩到窄窗时目录仍展开，并保留管理入口。
     expect(find.byKey(const ValueKey('add-volume')), findsOneWidget);
     expect(find.byKey(const ValueKey('book-menu-button')), findsOneWidget);
@@ -286,8 +287,8 @@ void main() {
       );
 
       Future<void> openPane() async {
-        if (width < 1000 && paneBarrier.evaluate().isEmpty) {
-          await tester.tap(find.byKey(const ValueKey('open-chapter-pane')));
+        if (width < 1200 && paneBarrier.evaluate().isEmpty) {
+          await tester.tap(find.byKey(const ValueKey('sidebar-edge-handle')));
           await tester.pumpAndSettle();
         }
       }
@@ -475,7 +476,7 @@ void main() {
     final BookSummary summary = (await tester.runAsync(
       () => h.app.library.createBook('记忆卷'),
     ))!;
-    await tester.pumpWidget(FluentApp(home: shelfPage(app: h.app)));
+    await tester.pumpWidget(FluentApp(home: workspaceShell(app: h.app)));
     await tester.tap(find.text(summary.title).first);
     await finishIo(tester, until: () => editorReady(tester));
     final String volumeId = h.app.editor.volume!.id;
@@ -487,13 +488,13 @@ void main() {
     );
     await tester.tap(find.byKey(ValueKey('toggle-volume-$volumeId')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('back-to-shelf')));
+    await tester.tap(find.byKey(const ValueKey('tab-home')));
     await finishIo(
       tester,
       until: () => find.byType(EditorPage).evaluate().isEmpty,
     );
     expect(find.byType(EditorPage), findsNothing);
-    await tester.tap(find.text(summary.title).first);
+    await tester.tap(find.text(summary.title).last);
     await finishIo(tester, until: () => editorReady(tester));
     expect(h.app.library.expandedVolumesOf(h.app.editor.book!), isEmpty);
     expect(

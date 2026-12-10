@@ -102,7 +102,7 @@ void main() {
     final h = await openWriting(tester, 'light');
     const compact = ValueKey('editor-compact-status');
     expect(find.byKey(compact), findsNothing);
-    await tester.tap(find.byKey(const ValueKey('toggle-sidebar')));
+    await tester.tap(find.byKey(const ValueKey('sidebar-edge-handle')));
     await tester.pumpAndSettle();
     expect(find.byKey(compact), findsOneWidget);
     expect(
@@ -118,7 +118,7 @@ void main() {
           .data,
       '4 字',
     );
-    await tester.tap(find.byKey(const ValueKey('toggle-sidebar')));
+    await tester.tap(find.byKey(const ValueKey('sidebar-edge-handle')));
     await tester.pumpAndSettle();
     expect(find.byKey(compact), findsNothing);
     expect(find.byKey(const ValueKey('editor-word-count')), findsOneWidget);

@@ -60,8 +60,8 @@ Future<AppHarness> _workspace(
     ),
   );
   await finishIo(tester, until: () => editorReady(tester));
-  if (width < 1000) {
-    await tester.tap(find.byKey(const ValueKey('open-chapter-pane')));
+  if (width < 1200) {
+    await tester.tap(find.byKey(const ValueKey('sidebar-edge-handle')));
     await tester.pumpAndSettle();
   }
   return h;
@@ -115,22 +115,14 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(tester.getRect(find.byKey(_status)), before);
-      await tester.tap(
-        find.byKey(
-          ValueKey(width < 1000 ? 'close-chapter-pane' : 'toggle-sidebar'),
-        ),
-      );
+      await tester.tap(find.byKey(const ValueKey('sidebar-edge-handle')));
       await tester.pumpAndSettle();
       expect(find.byKey(_status), findsNothing);
       expect(find.byKey(_words), findsNothing);
       expect(find.byKey(_status, skipOffstage: false), findsOneWidget);
       h.app.editor.text.text = '实时更新';
       await tester.pump();
-      await tester.tap(
-        find.byKey(
-          ValueKey(width < 1000 ? 'open-chapter-pane' : 'toggle-sidebar'),
-        ),
-      );
+      await tester.tap(find.byKey(const ValueKey('sidebar-edge-handle')));
       await tester.pumpAndSettle();
       _expectFooterStatus(tester);
       expect(tester.widget<Text>(find.byKey(_words)).data, '4 字');

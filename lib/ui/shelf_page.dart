@@ -13,6 +13,7 @@ import 'package:flutter/rendering.dart'
 import 'package:flutter/services.dart';
 
 import '../core/i18n/i18n.dart';
+import '../core/logging/app_logger.dart';
 import '../core/models.dart';
 import '../core/platform/platform_services.dart';
 import '../core/storage/app_paths.dart';
@@ -54,6 +55,9 @@ class ShelfPage extends StatefulWidget {
     required this.uiGuards,
     this.autoOpenSettings = false,
     this.recoveredChapterCount = 0,
+    this.showTitleBar = true,
+    this.initiallyOnstage = true,
+    this.onOpenBook,
   });
   final LibraryController library;
   final EditorController editor;
@@ -67,6 +71,15 @@ class ShelfPage extends StatefulWidget {
   /// Dev entry point: show the real settings menu on first frame.
   final bool autoOpenSettings;
   final int recoveredChapterCount;
+
+  /// 是否在书架页内部绘制顶栏；嵌入 [WorkspaceShell] 时由共享标签顶栏接管。
+  final bool showTitleBar;
+
+  /// 首帧是否处于前台可见状态；后台预挂载时不先显示搜索浮层。
+  final bool initiallyOnstage;
+
+  /// 嵌入外壳时交由标签管理器打开作品；为空时回退传统路由跳转。
+  final Future<void> Function(BookSummary summary)? onOpenBook;
   @override
   State<ShelfPage> createState() => _ShelfPageState();
 }
@@ -76,7 +89,9 @@ class _ShelfPageState extends State<ShelfPage> {
   final _searchButtonFocus = FocusNode(debugLabel: 'shelf-search-button');
   final _searchFocus = FocusNode(debugLabel: 'shelf-search');
   final _searchController = TextEditingController();
-  final _searchOverlay = OverlayPortalController()..show();
+  late final _searchOverlay = widget.initiallyOnstage
+      ? (OverlayPortalController()..show())
+      : OverlayPortalController();
   final _searchTapGroup = Object();
   bool _searchOpen = false;
   String _query = '';
@@ -134,11 +149,13 @@ class _ShelfPageState extends State<ShelfPage> {
     // 阶段调用，统一延迟到本帧结束。
     final onstage = TickerMode.valuesOf(context).enabled;
     if (onstage == _searchOverlayOnstage) return;
+    final wasOffstage = _searchOverlayOnstage == false;
     _searchOverlayOnstage = onstage;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || _searchOverlayOnstage != onstage) return;
       if (onstage) {
         _searchOverlay.show();
+        if (wasOffstage && !_searchOpen) _focus.requestFocus();
       } else {
         _searchOverlay.hide();
       }
@@ -166,6 +183,11 @@ class _ShelfPageState extends State<ShelfPage> {
     if (_opening || _managing || widget.exporter.busy) return;
     _opening = true;
     try {
+      if (widget.onOpenBook != null) {
+        _closeSearch();
+        await widget.onOpenBook!(summary);
+        return;
+      }
       final book = await widget.library.openBook(summary);
       if (!mounted) return;
       await Navigator.of(context).push<void>(
@@ -186,7 +208,13 @@ class _ShelfPageState extends State<ShelfPage> {
           reverseTransitionDuration: Duration.zero,
         ),
       );
-    } catch (error) {
+    } catch (error, stackTrace) {
+      AppLogger.instance.recordError(
+        'book.open.failed',
+        error,
+        stackTrace,
+        <String, Object?>{'bookId': summary.id},
+      );
       if (mounted) _notice('打开作品失败', '$error');
     } finally {
       _opening = false;
@@ -230,7 +258,13 @@ class _ShelfPageState extends State<ShelfPage> {
           },
         ),
       );
-    } catch (error) {
+    } catch (error, stackTrace) {
+      AppLogger.instance.recordError(
+        'book.edit.failed',
+        error,
+        stackTrace,
+        <String, Object?>{'bookId': summary.id},
+      );
       if (mounted) _notice('编辑信息失败', '$error');
     } finally {
       _managing = false;
@@ -259,7 +293,13 @@ class _ShelfPageState extends State<ShelfPage> {
         ),
       );
       if (ok == true) await widget.library.deleteBook(summary);
-    } catch (error) {
+    } catch (error, stackTrace) {
+      AppLogger.instance.recordError(
+        'book.delete.failed',
+        error,
+        stackTrace,
+        <String, Object?>{'bookId': summary.id},
+      );
       if (mounted) _notice('删除失败，作品已保留', '$error');
     } finally {
       _managing = false;
@@ -680,11 +720,12 @@ class _ShelfPageState extends State<ShelfPage> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            WindowTitleBar(
-              platform: widget.platform,
-              leading: const WindowBrand(),
-              draggableLeading: true,
-            ),
+            if (widget.showTitleBar)
+              WindowTitleBar(
+                platform: widget.platform,
+                leading: const WindowBrand(),
+                draggableLeading: true,
+              ),
             Padding(
               padding: const EdgeInsets.fromLTRB(28, 20, 28, 12),
               child: _shelfToolbar(context, library),

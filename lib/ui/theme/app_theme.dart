@@ -94,10 +94,15 @@ class AppThemeData {
   Color get menuSurface =>
       builtin ? cardSurface : _surfaceFromBackground(0.055);
 
+  /// 浏览器式标签顶栏底槽表面；内置轻对比暖灰/深炭，自定义主题随背景派生。
+  Color get tabBarSurface => builtin
+      ? _pick(const Color(0xFFF3EFE8), const Color(0xFF141518))
+      : _surfaceFromBackground(0.065);
+
   /// 正文色：先保留主题传统色，低对比时改取黑白中对比更高者。
   Color get bodyText => _readableForegroundOnSurfaces(
     _pick(AppColors.textOnPaper, AppColors.textOnInk),
-    <Color>[background, menuSurface, cardSurface],
+    <Color>[background, menuSurface, cardSurface, tabBarSurface],
   );
 
   /// 发丝线：浅基底米棕，深基底炭灰。
@@ -107,7 +112,14 @@ class AppThemeData {
   /// 弱化文字也以普通文字 4.5:1 为底线。
   Color get mutedText => _readableForegroundOnSurfaces(
     _pick(AppColors.mutedOnPaper, AppColors.mutedOnInk),
-    <Color>[background, menuSurface, cardSurface, hoverSurface],
+    <Color>[
+      background,
+      menuSurface,
+      cardSurface,
+      hoverSurface,
+      tabBarSurface,
+      tabHoverSurface,
+    ],
   );
 
   /// 对背景与交互激活表面均可读的强调文字。
@@ -137,6 +149,10 @@ class AppThemeData {
   /// 鼠标悬停表面。
   Color get hoverSurface =>
       _legibleFill(menuSurface, bodyText, 0.055, bodyText);
+
+  /// 非激活标签悬停表面。
+  Color get tabHoverSurface =>
+      _legibleFill(tabBarSurface, bodyText, 0.06, bodyText);
 
   /// 当前激活表面；强调文字专门同时对它和内容底色保持可读。
   Color get activeSurface => _legibleFill(menuSurface, accent, 0.14, bodyText);

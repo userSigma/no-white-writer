@@ -8,7 +8,7 @@ import 'support/widget_harness.dart';
 
 void main() {
   testWidgets(
-    'editor navigation is upper-left, collapse then back; no title label',
+    'editor uses top tab strip and right-edge sidebar handle; no legacy buttons',
     (tester) async {
       final h = await widgetHarness(tester);
       final book = (await tester.runAsync(() async {
@@ -17,24 +17,26 @@ void main() {
       }))!;
       await tester.pumpWidget(
         FluentApp(
-          home: editorPage(app: h.app, book: book),
+          home: workspaceShell(app: h.app, initialBook: book),
         ),
       );
       await finishIo(tester, until: () => editorReady(tester));
-      final collapse = find.byKey(const ValueKey('toggle-sidebar'));
-      final back = find.byKey(const ValueKey('back-to-shelf'));
-      expect(tester.getRect(back).top, lessThan(60));
+      final homeTab = find.byKey(const ValueKey('tab-home'));
+      final bookTab = find.byKey(ValueKey('tab-book-${book.id}'));
+      final handle = find.byKey(const ValueKey('sidebar-edge-handle'));
+      expect(tester.getRect(homeTab).top, lessThan(36));
       expect(
-        tester.getRect(collapse).right,
-        lessThanOrEqualTo(tester.getRect(back).left),
+        tester.getRect(homeTab).right,
+        lessThanOrEqualTo(tester.getRect(bookTab).left),
       );
-      expect(find.text('唯一书名'), findsOneWidget);
+      expect(find.byKey(const ValueKey('toggle-sidebar')), findsNothing);
+      expect(find.byKey(const ValueKey('back-to-shelf')), findsNothing);
       expect(find.text('章节标题'), findsNothing);
       expect(find.byKey(const ValueKey('editor-save-status')), findsOneWidget);
-      await tester.tap(collapse);
+      await tester.tap(handle);
       await tester.pumpAndSettle();
-      expect(back.hitTestable(), findsOneWidget);
-      expect(collapse.hitTestable(), findsOneWidget);
+      expect(homeTab.hitTestable(), findsOneWidget);
+      expect(handle.hitTestable(), findsOneWidget);
       await finishWidget(tester, h);
     },
   );
