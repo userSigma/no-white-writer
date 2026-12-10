@@ -13,9 +13,9 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
-  # 与本机开发环境一致：Flutter 3.47.7 stable / Dart 3.13.5。
+  # 与本机开发环境一致：Flutter 3.50.2 stable / Dart 3.14.2。
   # 升级 SDK 时在本地验证通过后再改这里。
-  FLUTTER_VERSION: 3.47.7
+  FLUTTER_VERSION: 3.50.2
 
 jobs:
   quality:
@@ -69,7 +69,7 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw "Inno Setup 安装失败：$LASTEXITCODE" }
           }
 
-      - name: 编译每用户安装包并计算 SHA-256
+      - name: 编译安装包并计算 SHA-256
         run: dart run tool/build_windows_installer.dart --skip-build
 
       # 产物仅用于排查构建问题，不是正式发布包（正式包走 release.yml）。
