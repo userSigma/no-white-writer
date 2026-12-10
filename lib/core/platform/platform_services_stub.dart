@@ -31,6 +31,15 @@ class StubPlatformServices implements PlatformServices {
   }) async {}
 
   @override
+  Future<Directory> configRoot() async => Directory.current;
+
+  @override
+  Future<Directory> defaultDataRoot() async => Directory.current;
+
+  @override
+  String? get dataRootOverride => null;
+
+  @override
   Future<Directory> dataRoot() async => Directory.current;
 
   @override

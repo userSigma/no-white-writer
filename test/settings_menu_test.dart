@@ -186,11 +186,13 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('settings-auto-indent')));
     await tester.pumpAndSettle();
     await _selectCategory(tester, 'files');
+    expect(find.byKey(const ValueKey('settings-data-path')), findsOneWidget);
     expect(find.byKey(const ValueKey('settings-export-path')), findsOneWidget);
     expect(find.text('系统目录'), findsOneWidget);
     expect(find.byKey(const ValueKey('settings-font-size')), findsNothing);
     await _selectCategory(tester, 'about');
     expect(find.byKey(const ValueKey('settings-app-version')), findsOneWidget);
+    expect(find.byKey(const ValueKey('settings-data-path')), findsNothing);
     expect(find.byKey(const ValueKey('settings-export-path')), findsNothing);
     await _selectCategory(tester, 'editor');
     expect(
@@ -633,7 +635,10 @@ void main() {
       (await tester.runAsync(h.app.settingsStore.load))!.exportDirectory,
       'D:/新目录',
     );
-    await tester.tap(find.text('恢复默认'));
+    await tester.ensureVisible(
+      find.byKey(const ValueKey('settings-export-reset')),
+    );
+    await tester.tap(find.byKey(const ValueKey('settings-export-reset')));
     await finishIo(tester);
     expect(h.app.settings.settings.exportDirectory, isNull);
     expect(

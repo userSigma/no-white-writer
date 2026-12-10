@@ -1,4 +1,4 @@
-<#
+﻿<#
 普通启动验收：release 构建成功不等于能正常启动（docs/env.md §6、§10：
 本机构建目录产物可能继承 Low 完整性标签，默认 AppData 写入被拒）。
 流程：打包 -> 解压到普通目录 -> 默认数据根启动 -> 窗口/完整性/退出/作品文件校验。
@@ -52,7 +52,11 @@ $env:NWW_DATA_ROOT = $null
 $env:NWW_DEV_PAGE = $null
 $env:NWW_DEV_TYPE = $null
 $appFolder = [string]::Join('', [char[]]@(0x4e0d,0x767d,0x5199,0x4f5c))
-$dataRoot = Join-Path $env:APPDATA $appFolder
+$documentsRoot = [Environment]::GetFolderPath('MyDocuments')
+if ([string]::IsNullOrWhiteSpace($documentsRoot)) {
+  $documentsRoot = Join-Path $env:USERPROFILE 'Documents'
+}
+$dataRoot = Join-Path $documentsRoot 'No White Writer'
 $booksDir = Join-Path $dataRoot 'books'
 $booksBefore = Get-FileManifest $booksDir
 $booksBefore | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $proof 'books-before.json') -Encoding UTF8

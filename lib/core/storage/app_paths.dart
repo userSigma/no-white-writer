@@ -1,15 +1,26 @@
 import 'dart:io';
 
 import '../platform/path_utils.dart';
+import 'data_directory_config.dart' as data_dir;
 
 /// 磁盘布局的唯一来源（PLAN.md §4.1）。
 class AppPaths {
-  AppPaths({required this.dataRoot, required this.documentsRoot});
+  AppPaths({
+    required this.dataRoot,
+    required this.documentsRoot,
+    Directory? defaultDataRoot,
+  }) : defaultDataRoot =
+           defaultDataRoot ??
+           Directory(pathJoin(documentsRoot.path, defaultDataFolderName));
+
+  static const String defaultDataFolderName = data_dir.defaultDataFolderName;
 
   final Directory dataRoot;
   final Directory documentsRoot;
+  final Directory defaultDataRoot;
 
   String get dataRootPath => dataRoot.path;
+  String get defaultDataRootPath => defaultDataRoot.path;
 
   File get libraryFile => File(pathJoin(dataRoot.path, 'library.json'));
   File get settingsFile => File(pathJoin(dataRoot.path, 'settings.json'));

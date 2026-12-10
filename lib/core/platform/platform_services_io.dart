@@ -8,13 +8,14 @@ import 'package:path_provider/path_provider.dart';
 import 'package:screen_retriever/screen_retriever.dart';
 import 'package:window_manager/window_manager.dart';
 
+import '../storage/data_directory_config.dart';
 import 'path_utils.dart';
 import 'platform_services.dart';
 
 /// 桌面与移动端实现（PLAN.md §5.5）。窗口 API 只在 `_isDesktop` 分支调用，
 /// 移动端构建时不会执行任何 window_manager 逻辑。
 class IoPlatformServices with WindowListener implements PlatformServices {
-  static const String appFolderName = '不白写作';
+  static const String appFolderName = defaultDataFolderName;
   static const Size minWindowSize = Size(800, 600);
   static const Size defaultWindowSize = Size(800, 600);
 
@@ -185,12 +186,16 @@ class IoPlatformServices with WindowListener implements PlatformServices {
   }
 
   @override
-  Future<Directory> dataRoot() async {
-    // 便携/调试覆盖：NWW_DATA_ROOT 指定数据根（正式使用不设置，走系统目录）。
+  String? get dataRootOverride {
     final String? override = Platform.environment['NWW_DATA_ROOT'];
     if (override != null && override.trim().isNotEmpty) {
-      return Directory(override.trim());
+      return override.trim();
     }
+    return null;
+  }
+
+  @override
+  Future<Directory> configRoot() async {
     if (Platform.isWindows) {
       final String? appData = Platform.environment['APPDATA'];
       final String base = (appData != null && appData.isNotEmpty)
@@ -215,32 +220,55 @@ class IoPlatformServices with WindowListener implements PlatformServices {
       );
     }
     if (Platform.isLinux) {
-      final String? xdg = Platform.environment['XDG_DATA_HOME'];
+      final String? xdg = Platform.environment['XDG_CONFIG_HOME'];
       final String home =
           Platform.environment['HOME'] ?? Directory.current.path;
       final String base = (xdg != null && xdg.isNotEmpty)
           ? xdg
-          : pathJoin(home, '.local/share');
+          : pathJoin(home, '.config');
       return Directory(pathJoin(base, appFolderName));
     }
-    // Android / iOS：app 沙箱私有目录（系统负责路径）。
     return getApplicationSupportDirectory();
   }
 
   @override
-  Future<Directory> documentsRoot() async {
-    if (Platform.isWindows) {
-      final String? home = Platform.environment['USERPROFILE'];
-      if (home != null && home.isNotEmpty) {
-        return Directory(pathJoin(home, 'Documents'));
-      }
-    } else if (Platform.isMacOS || Platform.isLinux) {
-      final String? home = Platform.environment['HOME'];
-      if (home != null && home.isNotEmpty) {
-        return Directory(pathJoin(home, 'Documents'));
-      }
+  Future<Directory> defaultDataRoot() async =>
+      Directory(pathJoin((await documentsRoot()).path, appFolderName));
+
+  @override
+  Future<Directory> dataRoot() async {
+    // 便携/调试覆盖：NWW_DATA_ROOT 指定数据根（正式使用不设置，走配置或系统文档目录）。
+    final String? override = dataRootOverride;
+    if (override != null) {
+      return Directory(override);
     }
-    return getApplicationDocumentsDirectory();
+    final String? custom = await DataDirectoryStore(await configRoot())
+        .loadCustomDirectory();
+    if (custom != null) {
+      return Directory(custom);
+    }
+    return defaultDataRoot();
+  }
+
+  @override
+  Future<Directory> documentsRoot() async {
+    try {
+      return await getApplicationDocumentsDirectory();
+    } catch (_) {
+      // 插件未注册（例如纯单元测试环境）或系统查询失败时回退到用户主目录下的 Documents。
+      if (Platform.isWindows) {
+        final String? home = Platform.environment['USERPROFILE'];
+        if (home != null && home.isNotEmpty) {
+          return Directory(pathJoin(home, 'Documents'));
+        }
+      } else if (Platform.isMacOS || Platform.isLinux) {
+        final String? home = Platform.environment['HOME'];
+        if (home != null && home.isNotEmpty) {
+          return Directory(pathJoin(home, 'Documents'));
+        }
+      }
+      return Directory(pathJoin(Directory.current.path, 'Documents'));
+    }
   }
 
   @override

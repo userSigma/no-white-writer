@@ -4,7 +4,7 @@ import 'installer_checksum.dart';
 import 'installer_config.dart';
 
 const _usage = '''
-Build the per-user No White Writer Windows x64 installer.
+Build the No White Writer Windows x64 installer.
 
   dart run tool/build_windows_installer.dart [options]
 
@@ -16,7 +16,7 @@ Build the per-user No White Writer Windows x64 installer.
   --help                Show this help without building or changing files.
 
 Without --skip-build, flutter build windows --release runs first.
-Existing setup/hash files are never overwritten. No elevation is requested.
+Existing setup/hash files are never overwritten.
 ''';
 
 Future<void> main(List<String> arguments) async {

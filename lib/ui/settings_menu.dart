@@ -15,6 +15,7 @@ import 'settings/about_section.dart';
 import 'settings/appearance_preview.dart';
 import 'breakpoints.dart';
 import 'settings/custom_theme_section.dart';
+import 'settings/data_directory_section.dart';
 import 'settings/export_directory_section.dart';
 import 'settings/settings_row.dart';
 import 'settings/settings_categories.dart';
@@ -130,6 +131,7 @@ class _SettingsDialog extends StatefulWidget {
 }
 
 class _SettingsDialogState extends State<_SettingsDialog> {
+  late final DataDirectoryDraft _dataDirectory;
   late final ExportDirectoryDraft _directory;
   late final Object _guard;
   SettingsCategory _category = SettingsCategory.appearance;
@@ -137,7 +139,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
   bool _confirming = false;
   String? _message;
   bool _messageError = false;
-  bool get _working => _directory.working;
+  bool get _working => _directory.working || _dataDirectory.working;
 
   /// 目录选择进行中或子对话框打开时不允许关闭。
   bool get _blocked => _working || _confirming;
@@ -145,6 +147,18 @@ class _SettingsDialogState extends State<_SettingsDialog> {
   @override
   void initState() {
     super.initState();
+    _dataDirectory = DataDirectoryDraft(
+      settings: widget.settings,
+      paths: widget.paths,
+      configRoot: widget.platform.configRoot,
+      selectDirectory: widget.platform.selectDirectory,
+      revealDirectory: widget.platform.revealInFileManager,
+      onModalChanged: (value) {
+        if (mounted) setState(() => _confirming = value);
+      },
+      notice: (text, error) => _notice(text, error: error),
+      dataRootOverride: widget.platform.dataRootOverride,
+    )..addListener(_refresh);
     _directory = ExportDirectoryDraft(
       settings: widget.settings,
       paths: widget.paths,
@@ -181,7 +195,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
   }
 
   Future<bool> _prepareClose() async {
-    if (_confirming) return false;
+    if (_confirming || !_dataDirectory.canClose) return false;
     return _directory.prepareClose(context);
   }
 
@@ -417,6 +431,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
       ),
     ],
     SettingsCategory.files => <Widget>[
+      DataDirectorySection(draft: _dataDirectory, paths: widget.paths),
       ExportDirectorySection(draft: _directory, paths: widget.paths),
     ],
     SettingsCategory.about => <Widget>[AboutSection(platform: widget.platform)],
@@ -462,6 +477,8 @@ class _SettingsDialogState extends State<_SettingsDialog> {
   void dispose() {
     widget.uiGuards.remove(_guard);
     widget.settings.removeListener(_refresh);
+    _dataDirectory.removeListener(_refresh);
+    _dataDirectory.dispose();
     _directory.removeListener(_refresh);
     _directory.dispose();
     super.dispose();
