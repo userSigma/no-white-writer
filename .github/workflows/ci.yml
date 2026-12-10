@@ -69,7 +69,7 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw "Inno Setup 安装失败：$LASTEXITCODE" }
           }
 
-      - name: 编译每用户安装包并计算 SHA-256
+      - name: 编译安装包并计算 SHA-256
         run: dart run tool/build_windows_installer.dart --skip-build
 
       # 产物仅用于排查构建问题，不是正式发布包（正式包走 release.yml）。

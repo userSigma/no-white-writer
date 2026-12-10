@@ -38,17 +38,17 @@ dart run tool/build_windows_installer.dart --skip-build --iscc "C:\Tools\Inno Se
 dart run tool/build_windows_installer.dart --help
 ```
 
-`--source-dir` 用于显式复用其他 Release 目录，必须同时使用 `--skip-build`。只支持预先构建好的 Release，不支持 Profile。缺少资产/AOT 的 Debug、ARM64 或损坏输入会被拒绝；显式复用输入时仍须由调用者保证它来自 Release 构建。现有 ZIP 分发方式保留；安装包内额外包含本地 VC++ 运行库。
+`--source-dir` 用于显式复用其他 Release 目录，必须同时使用 `--skip-build`。只支持预先构建好的 Release，不支持 Profile。缺少资产/AOT 的 Debug、ARM64 或损坏输入会被拒绝；显式复用输入时仍须由调用者保证它来自 Release 构建。后续正式版本仅分发安装包（不再提供便携 ZIP），安装包内包含本地 VC++ 运行库。
 
 ## 安装、升级与卸载
 
-- 安装向导提供三种安装目录选项：
+- 全新安装向导提供三种安装目录选项：
   - **默认安装（管理员权限）**：`C:\Program Files\No White Writer`（`PrivilegesRequired=admin`，配合 `PrivilegesRequiredOverridesAllowed=dialog commandline` 支持在安装前或命令行按需切换）。
   - **用户安装（当前用户）**：`C:\Users\<用户名>\AppData\Local\Programs\No White Writer`（无需管理员权限，可经安装模式对话或 `/CURRENTUSER` 选择）。
   - **自定义安装**：用户手动选择目标文件夹后，自动安装至该文件夹下的 `No White Writer` 子文件夹（若不存在则自动创建）。
+- **升级流程**：通过固定 AppId（`ce99ca45-fdcf-4d6f-8f1c-74f7dd3b086b`）与 `UsePreviousPrivileges=yes` 自动探测已安装版本位置；更新时先静默调用旧版卸载程序移除旧程序文件，再于原安装目录安装新版本，不残留旧版本程序文件。
 - 按安装模式创建开始菜单入口；桌面快捷方式默认不勾选。安装后启动也需用户显式选择，静默安装绝不自动启动写作程序。
-- 固定 AppId：`ce99ca45-fdcf-4d6f-8f1c-74f7dd3b086b`。后续版本复用原安装位置及同一卸载记录，不要更换此标识。
-- 覆盖安装或卸载时，若已安装程序正运行或不可替换，安装器停止并要求用户**先保存、正常退出后重试**。不强杀进程，不自动重启应用，不干预运行期实例锁。
+- 升级或卸载时，若已安装程序正运行或不可替换，安装器在执行卸载或写入前即停止并要求用户**先保存、正常退出后重试**。不强杀进程，不自动重启应用，不干预运行期实例锁。
 - 卸载只移除安装器登记的程序文件、快捷方式和卸载登记。**始终保留作品、设置、备份及导出文件，没有“删除我的作品”选项。** 数据默认位于 `<系统文档文件夹>\No White Writer`，自定义数据/导出目录同样不属于安装器清理范围。
 - 文件保留不替代备份：升级前仍建议另行备份重要作品。
 
@@ -65,7 +65,7 @@ Get-Content .\no-white-writer-0.4.1-windows-x64-setup.exe.sha256
 
 ## CI 与验证边界
 
-[CI](<../.github/workflows/ci.yml>) 的 Windows job 编译安装器并保存 setup/hash 供排查；[Release](<../.github/workflows/release.yml>) 在既有 `v*` 标签发布中额外上传安装器和校验文件，保留 ZIP。托管 runner 缺少编译器时用 Chocolatey 安装 Inno Setup。
+[CI](<../.github/workflows/ci.yml>) 的 Windows job 编译安装器并保存 setup/hash 供排查；[Release](<../.github/workflows/release.yml>) 在 `v*` 标签发布中仅上传安装器和同名 `.sha256` 校验文件（不再发布便携 ZIP）。托管 runner 缺少编译器时用 Chocolatey 安装 Inno Setup。
 
 本地配置/保留策略回归测试不依赖 Windows 编译器；真实安装测试必须使用另一个测试 AppId、临时安装目录并禁用快捷方式和自动启动，不得卸载已有正式安装。测试 AppId 的预处理器覆盖仅用于这种隔离验收；正常打包入口固定使用正式 AppId。
 

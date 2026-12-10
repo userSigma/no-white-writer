@@ -32,6 +32,7 @@ void main() {
     expect(source, contains(r'DefaultDirName={autopf}\{#AppDirName}'));
     expect(source, contains('AppendDefaultDirName=yes'));
     expect(source, contains('UsePreviousAppDir=yes'));
+    expect(source, contains('UsePreviousPrivileges=yes'));
     expect(source, contains('ArchitecturesAllowed=x64compatible'));
     expect(source, contains(r"ExpandConstant('{commonpf}\{#AppDirName}')"));
     expect(
@@ -63,6 +64,12 @@ void main() {
     expect(zhHant.existsSync(), isTrue);
     expect(zhHans.readAsStringSync(), contains(r'LanguageID=$0804'));
     expect(zhHant.readAsStringSync(), contains(r'LanguageID=$0404'));
+    expect(source, contains('procedure DetectPreviousInstall()'));
+    expect(source, contains('function UninstallPreviousVersion('));
+    expect(source, contains('function ExtractUninstallExe('));
+    expect(source, contains('/VERYSILENT /NORESTART /SUPPRESSMSGBOXES'));
+    expect(source, contains('chinesesimplified.UpgradePageTitle='));
+    expect(source, contains('chinesetraditional.UpgradePageTitle='));
   });
 
   test(
@@ -115,15 +122,16 @@ void main() {
     expect(ci, contains('innosetup'));
   });
 
-  test('tagged release keeps ZIP and adds setup plus SHA-256', () {
+  test('tagged release publishes installer setup and SHA-256 only', () {
     final release = File('.github/workflows/release.yml').readAsStringSync();
     expect(
       release,
       contains('dart run tool/build_windows_installer.dart --skip-build'),
     );
-    expect(release, contains('build/packages/*.zip'));
+    expect(release, isNot(contains('build/packages/*.zip')));
+    expect(release, isNot(contains('Compress-Archive')));
     expect(release, contains('build/packages/*-setup.exe'));
-    expect(release, contains('build/packages/*.sha256'));
+    expect(release, contains('build/packages/*-setup.exe.sha256'));
     expect(release, contains('contents: write'));
     expect(release, contains('softprops/action-gh-release@v2'));
     expect(release, contains('innosetup'));

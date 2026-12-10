@@ -38,6 +38,7 @@ DefaultDirName={autopf}\{#AppDirName}
 AppendDefaultDirName=yes
 DefaultGroupName=不白写作
 UsePreviousAppDir=yes
+UsePreviousPrivileges=yes
 PrivilegesRequired=admin
 PrivilegesRequiredOverridesAllowed=dialog commandline
 ArchitecturesAllowed=x64compatible
@@ -182,6 +183,18 @@ InstallDirTargetEmpty=Please select a valid folder.
 InstallDirCustomInvalid=Please select a valid absolute folder path.
 AdminElevationPrompt=Installing to Program Files requires administrator privileges. Restart Setup as administrator now?
 AdminElevationFailed=Could not restart Setup with administrator privileges. Please run Setup as administrator, or choose User install / Custom folder.
+UpgradePageTitle=Update Existing Installation
+UpgradePageDesc=An existing installation of No White Writer was detected.
+UpgradeDetectedLabel=Detected installation:
+UpgradeVersionUnknown=Installed version
+UpgradeLocationLabel=Original installation folder:
+UpgradePolicyNote=Setup will uninstall the previous version first and then install the new version into the original folder. Your works, settings, and data directory will be preserved.
+UpgradeAdminNote=The existing installation requires administrator privileges to update. Clicking Next will prompt to restart Setup as administrator.
+UpgradeElevationPrompt=The existing installation requires administrator privileges to uninstall and update. Restart Setup as administrator now?
+UpgradeNeedsAdmin=The existing installation requires administrator privileges to uninstall and update. Please run Setup as administrator.
+UninstallOldFailed=Could not uninstall the previous version. Please close No White Writer and try again.
+UpgradeReadyMemoHeader=Upgrade mode:
+UpgradeReadyMemoBody=Uninstall previous version, then install new version in the original folder (user data preserved)
 
 ; Simplified Chinese
 chinesesimplified.LaunchApp=运行 不白写作
@@ -200,6 +213,18 @@ chinesesimplified.InstallDirTargetEmpty=请选择一个有效的安装文件夹�
 chinesesimplified.InstallDirCustomInvalid=请选择有效的绝对路径文件夹。
 chinesesimplified.AdminElevationPrompt=默认安装目录位于 Program Files，需要管理员权限。是否立即以管理员权限重新启动安装程序？
 chinesesimplified.AdminElevationFailed=未能以管理员权限启动安装程序。请右键安装程序选择“以管理员身份运行”，或改选用户安装／自定义安装。
+chinesesimplified.UpgradePageTitle=更新已安装版本
+chinesesimplified.UpgradePageDesc=检测到当前系统已安装不白写作。
+chinesesimplified.UpgradeDetectedLabel=已安装版本：
+chinesesimplified.UpgradeVersionUnknown=当前已安装版本
+chinesesimplified.UpgradeLocationLabel=原安装位置：
+chinesesimplified.UpgradePolicyNote=更新时将先卸载旧版本，再在原目录安装新版本。你的作品、设置与数据目录将被完整保留。
+chinesesimplified.UpgradeAdminNote=当前已安装版本需要管理员权限才能卸载并更新。点击“下一步”将提示以管理员权限重新启动安装程序。
+chinesesimplified.UpgradeElevationPrompt=当前已安装版本需要管理员权限才能卸载并更新。是否立即以管理员权限重新启动安装程序？
+chinesesimplified.UpgradeNeedsAdmin=当前已安装版本需要管理员权限才能卸载并更新，请以管理员身份重新运行安装程序。
+chinesesimplified.UninstallOldFailed=未能卸载旧版本。请确认不白写作已保存并完全退出后重试。
+chinesesimplified.UpgradeReadyMemoHeader=更新方式：
+chinesesimplified.UpgradeReadyMemoBody=先卸载旧版本，再于原目录安装新版本（保留数据目录）
 
 ; Traditional Chinese
 chinesetraditional.LaunchApp=執行 不白寫作
@@ -218,12 +243,31 @@ chinesetraditional.InstallDirTargetEmpty=請選擇有效的安裝資料夾。
 chinesetraditional.InstallDirCustomInvalid=請選擇有效的絕對路徑資料夾。
 chinesetraditional.AdminElevationPrompt=預設安裝目錄位於 Program Files，需要系統管理員權限。是否立即以系統管理員權限重新啟動安裝程式？
 chinesetraditional.AdminElevationFailed=未能以系統管理員權限啟動安裝程式。請右鍵安裝程式選擇「以系統管理員身分執行」，或改選使用者安裝／自訂安裝。
+chinesetraditional.UpgradePageTitle=更新已安裝版本
+chinesetraditional.UpgradePageDesc=偵測到目前系統已安裝不白寫作。
+chinesetraditional.UpgradeDetectedLabel=已安裝版本：
+chinesetraditional.UpgradeVersionUnknown=目前已安裝版本
+chinesetraditional.UpgradeLocationLabel=原安裝位置：
+chinesetraditional.UpgradePolicyNote=更新時將先解除安裝舊版本，再於原目錄安裝新版本。你的作品、設定與資料目錄將被完整保留。
+chinesetraditional.UpgradeAdminNote=目前已安裝版本需要系統管理員權限才能解除安裝並更新。按一下「下一步」將提示以系統管理員權限重新啟動安裝程式。
+chinesetraditional.UpgradeElevationPrompt=目前已安裝版本需要系統管理員權限才能解除安裝並更新。是否立即以系統管理員權限重新啟動安裝程式？
+chinesetraditional.UpgradeNeedsAdmin=目前已安裝版本需要系統管理員權限才能解除安裝並更新，請以系統管理員身分重新執行安裝程式。
+chinesetraditional.UninstallOldFailed=未能解除安裝舊版本。請確認不白寫作已儲存並完全退出後重試。
+chinesetraditional.UpgradeReadyMemoHeader=更新方式：
+chinesetraditional.UpgradeReadyMemoBody=先解除安裝舊版本，再於原目錄安裝新版本（保留資料目錄）
 
 [Code]
 const
   WM_CLOSE = $0010;
 
 var
+  UpgradeInfoPage: TWizardPage;
+  UpgradeVersionTitleLabel: TNewStaticText;
+  UpgradeVersionValueLabel: TNewStaticText;
+  UpgradeLocationTitleLabel: TNewStaticText;
+  UpgradeLocationValueLabel: TNewStaticText;
+  UpgradePolicyLabel: TNewStaticText;
+  UpgradeAdminNoteLabel: TNewStaticText;
   InstallDirPage: TWizardPage;
   AdminDirRadio: TNewRadioButton;
   AdminPathLabel: TNewStaticText;
@@ -236,6 +280,13 @@ var
   CustomDirBrowseButton: TNewButton;
   CustomResolvedLabel: TNewStaticText;
   RestartingElevated: Boolean;
+  PrevInstallChecked: Boolean;
+  PrevInstallFound: Boolean;
+  PrevInstallRootKey: Integer;
+  PrevInstallIsAdmin: Boolean;
+  PrevInstallDir: String;
+  PrevUninstallExe: String;
+  PrevInstallVersion: String;
 
 function GetAdminInstallDir(): String;
 begin
@@ -245,6 +296,126 @@ end;
 function GetUserInstallDir(): String;
 begin
   Result := ExpandConstant('{localappdata}\Programs\{#AppDirName}');
+end;
+
+function GetUninstallRegKey(): String;
+begin
+  Result := 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{' + '{#InstallerAppId}' + '}_is1';
+end;
+
+function HasCommandLineDirOverride(): Boolean;
+var
+  I: Integer;
+  Arg: String;
+begin
+  Result := False;
+  for I := 1 to ParamCount do
+  begin
+    Arg := Uppercase(Trim(ParamStr(I)));
+    if Pos('/DIR=', Arg) = 1 then
+    begin
+      Result := True;
+      Exit;
+    end;
+  end;
+end;
+
+function ExtractUninstallExe(const RawCmd: String): String;
+var
+  S: String;
+  P: Integer;
+begin
+  S := Trim(RawCmd);
+  if S = '' then
+  begin
+    Result := '';
+    Exit;
+  end;
+  if S[1] = '"' then
+  begin
+    Delete(S, 1, 1);
+    P := Pos('"', S);
+    if P > 0 then
+      Result := Copy(S, 1, P - 1)
+    else
+      Result := S;
+  end
+  else
+  begin
+    P := Pos('.exe', Lowercase(S));
+    if P > 0 then
+      Result := Copy(S, 1, P + 3)
+    else
+      Result := S;
+  end;
+  Result := Trim(Result);
+end;
+
+function TryReadInstallFromRoot(RootKey: Integer; IsAdminRoot: Boolean): Boolean;
+var
+  Key: String;
+  AppPath: String;
+  UninstCmd: String;
+  Ver: String;
+begin
+  Result := False;
+  Key := GetUninstallRegKey();
+  if not RegKeyExists(RootKey, Key) then
+    Exit;
+
+  AppPath := '';
+  if not RegQueryStringValue(RootKey, Key, 'Inno Setup: App Path', AppPath) then
+    RegQueryStringValue(RootKey, Key, 'InstallLocation', AppPath);
+  AppPath := RemoveBackslashUnlessRoot(Trim(AppPath));
+
+  UninstCmd := '';
+  if not RegQueryStringValue(RootKey, Key, 'UninstallString', UninstCmd) then
+    RegQueryStringValue(RootKey, Key, 'QuietUninstallString', UninstCmd);
+
+  Ver := '';
+  RegQueryStringValue(RootKey, Key, 'DisplayVersion', Ver);
+
+  if (AppPath = '') and (UninstCmd <> '') then
+    AppPath := RemoveBackslashUnlessRoot(ExtractFileDir(ExtractUninstallExe(UninstCmd)));
+
+  if AppPath = '' then
+    Exit;
+
+  PrevInstallFound := True;
+  PrevInstallRootKey := RootKey;
+  PrevInstallIsAdmin := IsAdminRoot;
+  PrevInstallDir := AppPath;
+  PrevUninstallExe := ExtractUninstallExe(UninstCmd);
+  PrevInstallVersion := Trim(Ver);
+  Result := True;
+end;
+
+procedure DetectPreviousInstall();
+begin
+  if PrevInstallChecked then
+    Exit;
+  PrevInstallChecked := True;
+  PrevInstallFound := False;
+  PrevInstallRootKey := 0;
+  PrevInstallIsAdmin := False;
+  PrevInstallDir := '';
+  PrevUninstallExe := '';
+  PrevInstallVersion := '';
+
+  if IsAdminInstallMode then
+  begin
+    if TryReadInstallFromRoot(HKLM64, True) then Exit;
+    if TryReadInstallFromRoot(HKCU64, False) then Exit;
+    if TryReadInstallFromRoot(HKLM32, True) then Exit;
+    if TryReadInstallFromRoot(HKCU32, False) then Exit;
+  end
+  else
+  begin
+    if TryReadInstallFromRoot(HKCU64, False) then Exit;
+    if TryReadInstallFromRoot(HKLM64, True) then Exit;
+    if TryReadInstallFromRoot(HKCU32, False) then Exit;
+    if TryReadInstallFromRoot(HKLM32, True) then Exit;
+  end;
 end;
 
 function IsAbsolutePath(const Path: String): Boolean;
@@ -316,13 +487,80 @@ var
   InitialDir: String;
   AdminDir: String;
   UserDir: String;
+  VersionText: String;
 begin
   RestartingElevated := False;
+  DetectPreviousInstall();
+
+  if PrevInstallFound and (not HasCommandLineDirOverride()) then
+    WizardForm.DirEdit.Text := PrevInstallDir;
+
   AdminDir := GetAdminInstallDir();
   UserDir := GetUserInstallDir();
 
-  InstallDirPage := CreateCustomPage(
+  UpgradeInfoPage := CreateCustomPage(
     wpLicense,
+    CustomMessage('UpgradePageTitle'),
+    CustomMessage('UpgradePageDesc')
+  );
+
+  UpgradeVersionTitleLabel := TNewStaticText.Create(UpgradeInfoPage);
+  UpgradeVersionTitleLabel.Parent := UpgradeInfoPage.Surface;
+  UpgradeVersionTitleLabel.Left := 0;
+  UpgradeVersionTitleLabel.Top := ScaleY(4);
+  UpgradeVersionTitleLabel.Width := UpgradeInfoPage.SurfaceWidth;
+  UpgradeVersionTitleLabel.Caption := CustomMessage('UpgradeDetectedLabel');
+
+  VersionText := PrevInstallVersion;
+  if VersionText = '' then
+    VersionText := CustomMessage('UpgradeVersionUnknown');
+
+  UpgradeVersionValueLabel := TNewStaticText.Create(UpgradeInfoPage);
+  UpgradeVersionValueLabel.Parent := UpgradeInfoPage.Surface;
+  UpgradeVersionValueLabel.Left := ScaleX(16);
+  UpgradeVersionValueLabel.Top := UpgradeVersionTitleLabel.Top + UpgradeVersionTitleLabel.Height + ScaleY(4);
+  UpgradeVersionValueLabel.Width := UpgradeInfoPage.SurfaceWidth - ScaleX(16);
+  UpgradeVersionValueLabel.Caption := '{#AppName} ' + VersionText;
+
+  UpgradeLocationTitleLabel := TNewStaticText.Create(UpgradeInfoPage);
+  UpgradeLocationTitleLabel.Parent := UpgradeInfoPage.Surface;
+  UpgradeLocationTitleLabel.Left := 0;
+  UpgradeLocationTitleLabel.Top := UpgradeVersionValueLabel.Top + UpgradeVersionValueLabel.Height + ScaleY(12);
+  UpgradeLocationTitleLabel.Width := UpgradeInfoPage.SurfaceWidth;
+  UpgradeLocationTitleLabel.Caption := CustomMessage('UpgradeLocationLabel');
+
+  UpgradeLocationValueLabel := TNewStaticText.Create(UpgradeInfoPage);
+  UpgradeLocationValueLabel.Parent := UpgradeInfoPage.Surface;
+  UpgradeLocationValueLabel.Left := ScaleX(16);
+  UpgradeLocationValueLabel.Top := UpgradeLocationTitleLabel.Top + UpgradeLocationTitleLabel.Height + ScaleY(4);
+  UpgradeLocationValueLabel.Width := UpgradeInfoPage.SurfaceWidth - ScaleX(16);
+  UpgradeLocationValueLabel.WordWrap := True;
+  UpgradeLocationValueLabel.AutoSize := True;
+  UpgradeLocationValueLabel.Caption := PrevInstallDir;
+
+  UpgradePolicyLabel := TNewStaticText.Create(UpgradeInfoPage);
+  UpgradePolicyLabel.Parent := UpgradeInfoPage.Surface;
+  UpgradePolicyLabel.Left := 0;
+  UpgradePolicyLabel.Top := UpgradeLocationValueLabel.Top + UpgradeLocationValueLabel.Height + ScaleY(14);
+  UpgradePolicyLabel.Width := UpgradeInfoPage.SurfaceWidth;
+  UpgradePolicyLabel.WordWrap := True;
+  UpgradePolicyLabel.AutoSize := True;
+  UpgradePolicyLabel.Caption := CustomMessage('UpgradePolicyNote');
+
+  if PrevInstallFound and PrevInstallIsAdmin and (not IsAdminInstallMode) then
+  begin
+    UpgradeAdminNoteLabel := TNewStaticText.Create(UpgradeInfoPage);
+    UpgradeAdminNoteLabel.Parent := UpgradeInfoPage.Surface;
+    UpgradeAdminNoteLabel.Left := 0;
+    UpgradeAdminNoteLabel.Top := UpgradePolicyLabel.Top + UpgradePolicyLabel.Height + ScaleY(12);
+    UpgradeAdminNoteLabel.Width := UpgradeInfoPage.SurfaceWidth;
+    UpgradeAdminNoteLabel.WordWrap := True;
+    UpgradeAdminNoteLabel.AutoSize := True;
+    UpgradeAdminNoteLabel.Caption := CustomMessage('UpgradeAdminNote');
+  end;
+
+  InstallDirPage := CreateCustomPage(
+    UpgradeInfoPage.ID,
     CustomMessage('InstallDirPageTitle'),
     CustomMessage('InstallDirPageDesc')
   );
@@ -431,7 +669,14 @@ end;
 
 function ShouldSkipPage(PageID: Integer): Boolean;
 begin
-  Result := (PageID = wpSelectDir);
+  if PageID = wpSelectDir then
+    Result := True
+  else if PageID = UpgradeInfoPage.ID then
+    Result := not PrevInstallFound
+  else if PageID = InstallDirPage.ID then
+    Result := PrevInstallFound
+  else
+    Result := False;
 end;
 
 function NextButtonClick(CurPageID: Integer): Boolean;
@@ -440,6 +685,29 @@ var
   ErrorCode: Integer;
 begin
   Result := True;
+
+  if CurPageID = UpgradeInfoPage.ID then
+  begin
+    if PrevInstallFound and PrevInstallIsAdmin and (not IsAdminInstallMode) then
+    begin
+      if MsgBox(CustomMessage('UpgradeElevationPrompt'), mbConfirmation, MB_YESNO) = IDYES then
+      begin
+        if ShellExec('runas', ExpandConstant('{srcexe}'), '/ALLUSERS', '', SW_SHOWNORMAL, ewNoWait, ErrorCode) then
+        begin
+          RestartingElevated := True;
+          PostMessage(WizardForm.Handle, WM_CLOSE, 0, 0);
+        end
+        else
+          MsgBox(CustomMessage('AdminElevationFailed'), mbError, MB_OK);
+      end;
+      Result := False;
+      Exit;
+    end;
+    if PrevInstallFound and (not HasCommandLineDirOverride()) then
+      WizardForm.DirEdit.Text := PrevInstallDir;
+    Exit;
+  end;
+
   if CurPageID <> InstallDirPage.ID then
     Exit;
 
@@ -479,19 +747,47 @@ begin
   end;
 end;
 
+function UpdateReadyMemo(Space, NewLine, MemoUserInfoInfo, MemoDirInfo, MemoTypeInfo,
+  MemoComponentsInfo, MemoGroupInfo, MemoTasksInfo: String): String;
+var
+  S: String;
+begin
+  S := '';
+  if PrevInstallFound then
+  begin
+    S := S + CustomMessage('UpgradeReadyMemoHeader') + NewLine;
+    S := S + Space + CustomMessage('UpgradeReadyMemoBody') + NewLine + NewLine;
+  end;
+  if MemoUserInfoInfo <> '' then
+    S := S + MemoUserInfoInfo + NewLine + NewLine;
+  if MemoDirInfo <> '' then
+    S := S + MemoDirInfo + NewLine + NewLine;
+  if MemoTypeInfo <> '' then
+    S := S + MemoTypeInfo + NewLine + NewLine;
+  if MemoComponentsInfo <> '' then
+    S := S + MemoComponentsInfo + NewLine + NewLine;
+  if MemoGroupInfo <> '' then
+    S := S + MemoGroupInfo + NewLine + NewLine;
+  if MemoTasksInfo <> '' then
+    S := S + MemoTasksInfo + NewLine + NewLine;
+  Result := TrimRight(S);
+end;
+
 procedure CancelButtonClick(CurPageID: Integer; var Cancel, Confirm: Boolean);
 begin
   if RestartingElevated then
     Confirm := False;
 end;
 
-function CanReplaceApp(): Boolean;
+function CanReplaceAppInDir(const Dir: String): Boolean;
 var
   Stream: TFileStream;
   AppPath: String;
 begin
-  AppPath := ExpandConstant('{app}\{#AppExeName}');
   Result := True;
+  if Trim(Dir) = '' then
+    Exit;
+  AppPath := AddBackslash(Dir) + '{#AppExeName}';
   if FileExists(AppPath) then
   begin
     try
@@ -503,11 +799,75 @@ begin
   end;
 end;
 
+function CanReplaceApp(): Boolean;
+begin
+  Result := CanReplaceAppInDir(ExpandConstant('{app}'));
+end;
+
+function UninstallPreviousVersion(var ErrorMsg: String): Boolean;
+var
+  ResultCode: Integer;
+  WaitCount: Integer;
+  Key: String;
+begin
+  Result := True;
+  ErrorMsg := '';
+  if (not PrevInstallFound) or (PrevUninstallExe = '') then
+    Exit;
+  if not FileExists(PrevUninstallExe) then
+    Exit;
+
+  Log('Uninstalling previous version via: ' + PrevUninstallExe);
+  if (not Exec(PrevUninstallExe, '/VERYSILENT /NORESTART /SUPPRESSMSGBOXES', '', SW_HIDE, ewWaitUntilTerminated, ResultCode)) or
+     (ResultCode <> 0) then
+  begin
+    ErrorMsg := CustomMessage('UninstallOldFailed');
+    Result := False;
+    Exit;
+  end;
+
+  Key := GetUninstallRegKey();
+  WaitCount := 0;
+  while (WaitCount < 50) and (FileExists(PrevUninstallExe) or RegKeyExists(PrevInstallRootKey, Key)) do
+  begin
+    Sleep(100);
+    WaitCount := WaitCount + 1;
+  end;
+end;
+
 function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  UninstallError: String;
 begin
   Result := '';
+  DetectPreviousInstall();
+
   if not CanReplaceApp() then
+  begin
     Result := CustomMessage('CloseAppFirst');
+    Exit;
+  end;
+
+  if PrevInstallFound then
+  begin
+    if not CanReplaceAppInDir(PrevInstallDir) then
+    begin
+      Result := CustomMessage('CloseAppFirst');
+      Exit;
+    end;
+
+    if PrevInstallIsAdmin and (not IsAdminInstallMode) then
+    begin
+      Result := CustomMessage('UpgradeNeedsAdmin');
+      Exit;
+    end;
+
+    if not UninstallPreviousVersion(UninstallError) then
+    begin
+      Result := UninstallError;
+      Exit;
+    end;
+  end;
 end;
 
 function InitializeUninstall(): Boolean;
