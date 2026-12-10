@@ -8,7 +8,6 @@ import 'package:no_white_writer/ui/editor_page.dart';
 import 'package:no_white_writer/ui/theme/tokens.dart';
 
 import 'support/widget_harness.dart';
-import 'support/fake_platform.dart';
 
 void main() {
   test('纯白纯黑内容底色及既有 Fluent 配置保持，品牌色统一暖棕红', () {
@@ -107,16 +106,12 @@ void main() {
       await finishIo(tester);
       await tester.tap(find.byKey(const ValueKey('settings-category-files')));
       await tester.pumpAndSettle();
-      (h.app.platform as FakePlatformServices).directoryToSelect =
-          '${h.root.path}/exports';
-      await tester.tap(
-        find.byKey(const ValueKey('settings-change-export-path')),
-      );
+      await tester.tap(find.byKey(const ValueKey('settings-open-data-path')));
       await finishIo(
         tester,
-        until: () => find.text('导出目录已保存').evaluate().isNotEmpty,
+        until: () => find.text('目录已打开').evaluate().isNotEmpty,
       );
-      expect(find.text('导出目录已保存'), findsOneWidget);
+      expect(find.text('目录已打开'), findsOneWidget);
       expect(
         find.byType(InfoBar),
         findsOneWidget,

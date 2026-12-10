@@ -301,14 +301,15 @@ void main() {
       bookTitle: '书/名',
       volumeTitle: '卷:二',
       chapters: chapters,
-      customDir: out,
+      outputDir: out,
     );
     final second = await service.exportVolume(
       bookTitle: '书/名',
       volumeTitle: '卷:二',
       chapters: chapters,
-      customDir: out,
+      outputDir: out,
     );
+    expect(first.parent.path, Directory(out).path);
     expect(first.path, endsWith('卷_二.txt'));
     expect(second.path, endsWith('卷_二 (2).txt'));
     const expected =
@@ -330,7 +331,7 @@ void main() {
     await pending.writeAsBytes([7, 8, 9]);
     final file = await service.exportBook(
       bookTitle: '',
-      customDir: out,
+      outputDir: out,
       volumes: [
         (volumeTitle: '空卷', chapters: []),
         (volumeTitle: '卷二', chapters: [(title: '章', text: '正文')]),
@@ -354,14 +355,14 @@ void main() {
                 bookTitle: '书',
                 volumeTitle: '卷',
                 chapters: [(title: '章', text: '正文')],
-                customDir: out,
+                outputDir: out,
               )
             : service.exportBook(
                 bookTitle: '书',
                 volumes: [
                   (volumeTitle: '卷', chapters: [(title: '章', text: '正文')]),
                 ],
-                customDir: out,
+                outputDir: out,
               );
       }
 
@@ -387,7 +388,7 @@ void main() {
   }
 
   test('导出原子写失败清理本次临时物而不改变既有导出', () async {
-    final existing = File('$out/书/卷/章.txt');
+    final existing = File('$out/章.txt');
     await existing.parent.create(recursive: true);
     await existing.writeAsBytes([1, 2, 3, 4], flush: true);
     final service = ExportService(paths, _PartialExportWriter());
@@ -397,7 +398,7 @@ void main() {
         volumeTitle: '卷',
         chapterTitle: '章',
         text: '新正文',
-        customDir: out,
+        outputDir: out,
       ),
       throwsA(isA<FileSystemException>()),
     );
@@ -415,7 +416,7 @@ void main() {
       volumeTitle: '卷',
       chapterTitle: '章',
       text: '已完整提交',
-      customDir: out,
+      outputDir: out,
     );
     expect(await file.readAsString(), '已完整提交\n');
     expect(await File('${file.path}.tmp').exists(), isFalse);
@@ -429,15 +430,15 @@ void main() {
         volumeTitle: '卷',
         chapterTitle: '章',
         text: '应完整写入',
-        customDir: out,
+        outputDir: out,
       ),
       throwsA(isA<FileSystemException>()),
     );
-    expect(await Directory('$out/书/卷').list().toList(), isEmpty);
+    expect(await Directory(out).list().toList(), isEmpty);
   });
 
   test('预先存在的导出临时物不被覆盖或清理', () async {
-    final pending = File('$out/书/卷/章.txt.tmp');
+    final pending = File('$out/章.txt.tmp');
     await pending.parent.create(recursive: true);
     await pending.writeAsBytes([9, 8, 7], flush: true);
     final service = ExportService(paths, const AtomicFileWriter());
@@ -446,7 +447,7 @@ void main() {
       volumeTitle: '卷',
       chapterTitle: '章',
       text: '新正文',
-      customDir: out,
+      outputDir: out,
     );
     expect(file.path, endsWith('章 (2).txt'));
     expect(await file.readAsString(), '新正文\n');

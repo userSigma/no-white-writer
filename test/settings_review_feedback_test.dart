@@ -75,10 +75,10 @@ void main() {
     await finishWidget(tester, h);
   });
 
-  testWidgets('只读导出路径使用统一菜单且没有撤销语义', (tester) async {
+  testWidgets('只读数据路径使用统一菜单且没有撤销语义', (tester) async {
     final h = await openReviewSettings(tester);
     await selectReviewCategory(tester, 'files');
-    final path = find.byKey(const ValueKey('settings-export-path'));
+    final path = find.byKey(const ValueKey('settings-data-path'));
     final box = tester.widget<TextBox>(path);
     expect(box.readOnly, isTrue);
     await tester.tap(path);
@@ -111,7 +111,7 @@ void main() {
     await finishWidget(tester, h);
   });
 
-  testWidgets('导出路径可以一键完整复制', (tester) async {
+  testWidgets('数据路径可以一键完整复制', (tester) async {
     String? clipboard;
     final messenger =
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
@@ -127,10 +127,10 @@ void main() {
     final h = await openReviewSettings(tester, width: 900);
     await selectReviewCategory(tester, 'files');
     final path = tester
-        .widget<TextBox>(find.byKey(const ValueKey('settings-export-path')))
+        .widget<TextBox>(find.byKey(const ValueKey('settings-data-path')))
         .controller!
         .text;
-    final copy = find.byKey(const ValueKey('settings-copy-export-path'));
+    final copy = find.byKey(const ValueKey('settings-copy-data-path'));
     expect(copy, findsOneWidget);
     await tester.ensureVisible(copy);
     await tester.tap(copy);

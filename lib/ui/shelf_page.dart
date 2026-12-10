@@ -27,7 +27,7 @@ import 'context_menu.dart';
 import 'motion.dart';
 import 'text_context_menu.dart';
 import 'editor_page.dart';
-import 'export_notice.dart';
+import 'export_actions.dart';
 import 'format.dart';
 import 'hover_actions.dart';
 import 'menu_surface.dart';
@@ -306,47 +306,17 @@ class _ShelfPageState extends State<ShelfPage> {
     }
   }
 
-  Future<void> _exportBook(String bookId) async {
-    final exporter = widget.exporter;
-    if (exporter.busy) {
-      _notice('正在导出', '请等当前导出完成后再试。');
-      return;
-    }
-    try {
-      final file = await exporter.export(ExportTarget.book(bookId));
-      if (!mounted) return;
-      if (file == null) {
-        await showExportNotice(
-          context,
-          title: '导出本书',
-          message: exporter.message ?? '暂无章节可导出',
-        );
-        return;
-      }
-      final dir = file.parent.path;
-      await showExportNotice(
-        context,
-        title: '导出本书完成',
-        message: '已导出为纯文本文件。',
-        filePath: file.path,
-        openDirectory: (_) async {
-          if (!await widget.platform.revealInFileManager(dir)) {
-            throw StateError('系统没有打开该文件夹');
-          }
-        },
+  Future<void> _exportBook(String bookId, ExportFormat format) =>
+      runInteractiveExport(
+        context: context,
+        exporter: widget.exporter,
+        buildTarget: () => ExportTarget.book(bookId, format: format),
+        label: t(context, 'book.export'),
+        format: format,
+        selectDirectory: widget.platform.selectDirectory,
+        fallbackDirectory: widget.paths.documentsRoot.path,
+        revealPath: widget.platform.revealInFileManager,
       );
-    } catch (error) {
-      if (!mounted) return;
-      await showExportNotice(
-        context,
-        title: '导出本书失败',
-        message: '$error',
-        onRetry: () {
-          if (mounted) _exportBook(bookId);
-        },
-      );
-    }
-  }
 
   Future<void> _menu(
     BookSummary summary,
@@ -355,20 +325,23 @@ class _ShelfPageState extends State<ShelfPage> {
   }) async {
     if (_opening || _creating || _managing || widget.exporter.busy) return;
     final bookId = summary.id;
-    final action = await showContextMenu(context, position, const [
-      MenuAction('open', '打开'),
-      MenuAction('edit', '编辑信息'),
-      MenuAction('export', '导出本书'),
-      MenuAction('delete', '删除', destructive: true),
+    final action = await showContextMenu(context, position, [
+      const MenuAction('open', '打开'),
+      const MenuAction('edit', '编辑信息'),
+      buildExportMenuAction(context, label: t(context, 'book.export')),
+      const MenuAction('delete', '删除', destructive: true),
     ], keyboardInvoked: keyboardInvoked);
     if (!mounted) return;
+    final exportFormat = parseExportMenuAction(action);
+    if (exportFormat != null) {
+      await _exportBook(bookId, exportFormat);
+      return;
+    }
     switch (action) {
       case 'open':
         await _openBook(summary);
       case 'edit':
         await _editBook(summary);
-      case 'export':
-        await _exportBook(bookId);
       case 'delete':
         await _deleteBook(summary);
     }

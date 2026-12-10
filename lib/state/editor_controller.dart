@@ -432,7 +432,7 @@ class EditorController extends ChangeNotifier {
         rawTitle: _title.text,
       ),
       text: _text.text,
-      customDir: settings.settings.exportDirectory,
+      outputDir: settings.settings.exportDirectory,
     );
   }
 

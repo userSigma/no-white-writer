@@ -70,10 +70,12 @@ class FakePlatformServices implements PlatformServices {
   String? directoryToSelect;
   Object? directoryError;
   String? directoryInitialPath;
+  int selectDirectoryCalls = 0;
   Completer<String?>? directorySelection;
 
   @override
   Future<String?> selectDirectory({String? initialDirectory}) async {
+    selectDirectoryCalls++;
     directoryInitialPath = initialDirectory;
     if (directoryError != null) throw directoryError!;
     return directorySelection == null
