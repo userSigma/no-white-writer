@@ -167,19 +167,16 @@ void main() {
       exports = ExportService(paths, const AtomicFileWriter());
     });
 
-    test('单章导出：书名/卷名/章名三级目录 + 末尾补换行', () async {
+    test('单章导出：直接输出至所选目录根目录 + 末尾补换行', () async {
       final File out = await exports.exportChapter(
         bookTitle: '测试书',
         volumeTitle: '第一卷',
         chapterTitle: '第一章',
         text: '　　正文',
-        customDir: '${temp.path}/out',
+        outputDir: '${temp.path}/out',
       );
+      expect(out.parent.path, Directory('${temp.path}/out').path);
       expect(out.path, endsWith('${Platform.pathSeparator}第一章.txt'));
-      expect(
-        out.path,
-        contains('${Platform.pathSeparator}测试书${Platform.pathSeparator}第一卷'),
-      );
       expect(await out.readAsString(), '　　正文\n');
     });
 
@@ -190,10 +187,10 @@ void main() {
           volumeTitle: '第一卷',
           chapterTitle: '第一章',
           text: '正文$i',
-          customDir: '${temp.path}/out',
+          outputDir: '${temp.path}/out',
         );
       }
-      final File second = File('${temp.path}/out/测试书/第一卷/第一章 (2).txt');
+      final File second = File('${temp.path}/out/第一章 (2).txt');
       expect(await second.exists(), isTrue);
       expect(await second.readAsString(), '正文1\n');
     });

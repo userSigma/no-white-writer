@@ -159,12 +159,13 @@ void main() {
       tester.getRect(navigation).right,
       lessThan(tester.getRect(content).left),
     );
-    for (final label in ['外观', '编辑器', '文件与导出', '关于']) {
+    for (final label in ['外观', '编辑器', '文件', '关于']) {
       expect(find.text(label), findsOneWidget);
     }
     expect(find.byKey(const ValueKey('settings-language')), findsOneWidget);
     expect(find.byKey(const ValueKey('settings-theme')), findsOneWidget);
     expect(find.byKey(const ValueKey('settings-font-size')), findsNothing);
+    expect(find.byKey(const ValueKey('settings-data-path')), findsNothing);
     expect(find.byKey(const ValueKey('settings-export-path')), findsNothing);
     final navPosition = tester.getTopLeft(navigation);
     final theme = tester.getRect(find.byKey(const ValueKey('settings-theme')));
@@ -186,12 +187,21 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('settings-auto-indent')));
     await tester.pumpAndSettle();
     await _selectCategory(tester, 'files');
-    expect(find.byKey(const ValueKey('settings-export-path')), findsOneWidget);
+    expect(find.byKey(const ValueKey('settings-data-path')), findsOneWidget);
+    expect(find.byKey(const ValueKey('settings-export-path')), findsNothing);
     expect(find.text('系统目录'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('settings-system-data-dir')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey('settings-system-logs-dir')),
+      findsOneWidget,
+    );
     expect(find.byKey(const ValueKey('settings-font-size')), findsNothing);
     await _selectCategory(tester, 'about');
     expect(find.byKey(const ValueKey('settings-app-version')), findsOneWidget);
-    expect(find.byKey(const ValueKey('settings-export-path')), findsNothing);
+    expect(find.byKey(const ValueKey('settings-data-path')), findsNothing);
     await _selectCategory(tester, 'editor');
     expect(
       tester
@@ -320,7 +330,7 @@ void main() {
     await finishIo(tester);
     expect(find.text('Appearance'), findsOneWidget);
     expect(find.text('Editor'), findsOneWidget);
-    expect(find.text('Files & export'), findsOneWidget);
+    expect(find.text('Files'), findsOneWidget);
     await _selectCategory(tester, 'editor');
     final selected = find
         .ancestor(
@@ -530,51 +540,42 @@ void main() {
     await finishWidget(tester, h);
   });
 
-  testWidgets('导出目录只读，使用更改按钮且取消选择保持设置', (tester) async {
+  testWidgets('文件分类仅展示数据目录与系统目录，不再提供固定导出目录设置', (tester) async {
     final h = await widgetHarness(tester);
     final platform = h.app.platform as FakePlatformServices;
     await tester.pumpWidget(FluentApp(home: shelfPage(app: h.app)));
     await _openSettings(tester);
     await _selectCategory(tester, 'files');
+    expect(find.byKey(const ValueKey('settings-export-path')), findsNothing);
+    expect(find.text('导出目录'), findsNothing);
     final box = tester.widget<TextBox>(
-      find.byKey(const ValueKey('settings-export-path')),
+      find.byKey(const ValueKey('settings-data-path')),
     );
     expect(box.readOnly, isTrue);
-    expect(box.controller!.text, h.app.paths.exportRoot(null));
-    expect(find.text('保存'), findsNothing);
     expect(find.text('系统目录'), findsOneWidget);
-    for (final (label, control) in [('导出目录', 'settings-export-path')]) {
-      expect(
-        (tester.getTopLeft(find.text(label)).dy -
-                tester.getTopLeft(find.byKey(ValueKey(control))).dy)
-            .abs(),
-        lessThan(1),
-        reason:
-            '$label label must align with the first control, not its whole group',
-      );
-    }
-    await tester.ensureVisible(
-      find.byKey(const ValueKey('settings-change-export-path')),
+    expect(
+      (tester.getTopLeft(find.text('数据目录')).dy -
+              tester
+                  .getTopLeft(find.byKey(const ValueKey('settings-data-path')))
+                  .dy)
+          .abs(),
+      lessThan(1),
+      reason: '数据目录标签应与首行输入框对齐',
     );
-    await tester.tap(find.byKey(const ValueKey('settings-change-export-path')));
+    await tester.tap(find.byKey(const ValueKey('settings-system-logs-dir')));
     await finishIo(tester);
-    expect(platform.directoryInitialPath, h.app.paths.exportRoot(null));
-    expect(h.app.settings.settings.exportDirectory, isNull);
+    expect(platform.revealedPaths, contains(h.app.paths.logsDir));
     await finishWidget(tester, h);
   });
 
-  testWidgets('设置保存失败时浮窗保留草稿并显示重试，重试成功后清除错误', (tester) async {
+  testWidgets('设置保存失败时浮窗保留修改并显示重试，重试成功后清除错误', (tester) async {
     final writer = _SettingsWriter();
     final h = await widgetHarness(tester, writer: writer);
     await tester.pumpWidget(FluentApp(home: shelfPage(app: h.app)));
     await _openSettings(tester);
-    await _selectCategory(tester, 'files');
-    (h.app.platform as FakePlatformServices).directoryToSelect = 'E:/保存失败';
     writer.fail = true;
-    await tester.ensureVisible(
-      find.byKey(const ValueKey('settings-change-export-path')),
-    );
-    await tester.tap(find.byKey(const ValueKey('settings-change-export-path')));
+    h.app.settings.setFontSize(22);
+    await tester.tap(find.byKey(const ValueKey('settings-done')));
     await finishIo(
       tester,
       until: () =>
@@ -584,15 +585,8 @@ void main() {
               .isNotEmpty ||
           find.textContaining('设置保存失败').evaluate().isNotEmpty,
     );
+    expect(find.byKey(const ValueKey('settings-menu')), findsOneWidget);
     expect(find.textContaining('设置保存失败'), findsWidgets);
-    expect(
-      tester
-          .widget<TextBox>(find.byKey(const ValueKey('settings-export-path')))
-          .controller!
-          .text,
-      'E:/保存失败',
-    );
-    expect(h.app.settings.settings.exportDirectory, 'E:/保存失败');
     await _selectCategory(tester, 'about');
     expect(find.textContaining('设置保存失败'), findsWidgets);
     writer.fail = false;
@@ -601,59 +595,19 @@ void main() {
     await tester.tap(find.text('重试保存'));
     await finishIo(tester);
     expect(find.textContaining('设置保存失败'), findsNothing);
-    expect(h.app.settings.settings.exportDirectory, 'E:/保存失败');
-    final persisted = await tester.runAsync(h.app.settingsStore.load);
-    expect(persisted!.exportDirectory, 'E:/保存失败');
+    expect((await tester.runAsync(h.app.settingsStore.load))!.fontSize, 22);
     expect(find.text('设置已保存'), findsOneWidget);
-    await _selectCategory(tester, 'files');
-    expect(
-      tester
-          .widget<TextBox>(find.byKey(const ValueKey('settings-export-path')))
-          .controller!
-          .text,
-      'E:/保存失败',
-    );
     await finishWidget(tester, h);
   });
 
-  testWidgets('选择目录后立即保存且可恢复默认目录', (tester) async {
-    final writer = _SettingsWriter();
-    final h = await widgetHarness(tester, writer: writer);
-    await tester.pumpWidget(FluentApp(home: shelfPage(app: h.app)));
-    await _openSettings(tester);
-    await _selectCategory(tester, 'files');
-    (h.app.platform as FakePlatformServices).directoryToSelect = 'D:/新目录';
-    await tester.ensureVisible(
-      find.byKey(const ValueKey('settings-change-export-path')),
-    );
-    await tester.tap(find.byKey(const ValueKey('settings-change-export-path')));
-    await finishIo(tester);
-    expect(h.app.settings.settings.exportDirectory, 'D:/新目录');
-    expect(
-      (await tester.runAsync(h.app.settingsStore.load))!.exportDirectory,
-      'D:/新目录',
-    );
-    await tester.tap(find.text('恢复默认'));
-    await finishIo(tester);
-    expect(h.app.settings.settings.exportDirectory, isNull);
-    expect(
-      tester
-          .widget<TextBox>(find.byKey(const ValueKey('settings-export-path')))
-          .controller!
-          .text,
-      h.app.paths.exportRoot(null),
-    );
-    await finishWidget(tester, h);
-  });
-
-  testWidgets('目录选择期间阻止关闭，选择器异常保留原目录并显示错误', (tester) async {
+  testWidgets('数据目录选择期间阻止关闭，选择器异常保留原目录并显示错误', (tester) async {
     final h = await widgetHarness(tester);
     final platform = h.app.platform as FakePlatformServices;
     platform.directorySelection = Completer<String?>();
     await tester.pumpWidget(FluentApp(home: shelfPage(app: h.app)));
     await _openSettings(tester);
     await _selectCategory(tester, 'files');
-    final change = find.byKey(const ValueKey('settings-change-export-path'));
+    final change = find.byKey(const ValueKey('settings-change-data-path'));
     await tester.ensureVisible(change);
     await tester.tap(change);
     await tester.pump();
@@ -674,11 +628,11 @@ void main() {
     expect(find.byKey(const ValueKey('settings-menu')), findsOneWidget);
     platform.directorySelection!.complete(null);
     await finishIo(tester);
+    platform.directorySelection = null;
     platform.directoryError = StateError('picker fault');
     await tester.tap(change);
     await finishIo(tester);
     expect(find.textContaining('picker fault'), findsOneWidget);
-    expect(h.app.settings.settings.exportDirectory, isNull);
     await finishWidget(tester, h);
   });
 

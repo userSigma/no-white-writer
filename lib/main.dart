@@ -50,11 +50,13 @@ Future<void> _bootstrap() async {
   }
 
   final PlatformServices platform = createPlatformServices();
-  final Directory dataRoot = await platform.dataRoot();
   final Directory documentsRoot = await platform.documentsRoot();
+  final Directory defaultDataRoot = await platform.defaultDataRoot();
+  final Directory dataRoot = await platform.dataRoot();
   final AppPaths paths = AppPaths(
     dataRoot: dataRoot,
     documentsRoot: documentsRoot,
+    defaultDataRoot: defaultDataRoot,
   );
   await paths.ensureLayout();
   await AppLogger.instance.init(Directory(paths.logsDir));

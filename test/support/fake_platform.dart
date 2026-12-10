@@ -4,14 +4,27 @@ import 'dart:ui' show Size;
 
 import 'package:flutter/foundation.dart';
 
+import 'package:no_white_writer/core/platform/path_utils.dart';
 import 'package:no_white_writer/core/platform/platform_services.dart';
 
 /// 测试用平台替身：不碰 window_manager，只记录调用。
 class FakePlatformServices implements PlatformServices {
-  FakePlatformServices({required this.root, required this.documents});
+  FakePlatformServices({
+    required this.root,
+    required this.documents,
+    Directory? configDir,
+    Directory? defaultDataDir,
+    this.dataRootOverride,
+  }) : _configDir = configDir ?? Directory(pathJoin(root.path, '.config')),
+       _defaultDataDir = defaultDataDir ?? root;
 
   final Directory root;
   final Directory documents;
+  final Directory _configDir;
+  final Directory _defaultDataDir;
+
+  @override
+  String? dataRootOverride;
 
   WindowGeometry? lastGeometry;
   String? lastTitle;
@@ -57,10 +70,12 @@ class FakePlatformServices implements PlatformServices {
   String? directoryToSelect;
   Object? directoryError;
   String? directoryInitialPath;
+  int selectDirectoryCalls = 0;
   Completer<String?>? directorySelection;
 
   @override
   Future<String?> selectDirectory({String? initialDirectory}) async {
+    selectDirectoryCalls++;
     directoryInitialPath = initialDirectory;
     if (directoryError != null) throw directoryError!;
     return directorySelection == null
@@ -78,6 +93,12 @@ class FakePlatformServices implements PlatformServices {
   }) async {
     lastGeometry = geometry;
   }
+
+  @override
+  Future<Directory> configRoot() async => _configDir;
+
+  @override
+  Future<Directory> defaultDataRoot() async => _defaultDataDir;
 
   @override
   Future<Directory> dataRoot() async => root;

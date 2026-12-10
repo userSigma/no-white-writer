@@ -20,18 +20,57 @@ void main() {
     expect(builder, isNot(contains('powershell.exe')));
   });
 
-  test(
-    'installer has a stable AppId and an unelevated per-user destination',
-    () {
-      final source = installerSource();
-      expect(source, contains('ce99ca45-fdcf-4d6f-8f1c-74f7dd3b086b'));
-      expect(source, contains('PrivilegesRequired=lowest'));
-      expect(source, contains(r'DefaultDirName={localappdata}\Programs\不白写作'));
-      expect(source, contains('UsePreviousAppDir=yes'));
-      expect(source, contains('ArchitecturesAllowed=x64compatible'));
-      expect(source, isNot(contains('PrivilegesRequiredOverridesAllowed')));
-    },
-  );
+  test('installer has a stable AppId and supports admin, user, and custom directories', () {
+    final source = installerSource();
+    expect(source, contains('ce99ca45-fdcf-4d6f-8f1c-74f7dd3b086b'));
+    expect(source, contains('#define AppDirName "No White Writer"'));
+    expect(source, contains('PrivilegesRequired=admin'));
+    expect(
+      source,
+      contains('PrivilegesRequiredOverridesAllowed=dialog commandline'),
+    );
+    expect(source, contains(r'DefaultDirName={autopf}\{#AppDirName}'));
+    expect(source, contains('AppendDefaultDirName=yes'));
+    expect(source, contains('UsePreviousAppDir=yes'));
+    expect(source, contains('UsePreviousPrivileges=yes'));
+    expect(source, contains('ArchitecturesAllowed=x64compatible'));
+    expect(source, contains(r"ExpandConstant('{commonpf}\{#AppDirName}')"));
+    expect(
+      source,
+      contains(r"ExpandConstant('{localappdata}\Programs\{#AppDirName}')"),
+    );
+    expect(source, contains('function ResolveCustomInstallDir('));
+    expect(source, contains('BrowseForFolder('));
+    expect(source, contains(r'{autodesktop}\不白写作'));
+    expect(source, contains('LanguageDetectionMethod=uilanguage'));
+    expect(source, contains('ShowLanguageDialog=no'));
+    expect(
+      source,
+      contains(
+        r'Name: "chinesesimplified"; MessagesFile: "languages\ChineseSimplified.isl"',
+      ),
+    );
+    expect(
+      source,
+      contains(
+        r'Name: "chinesetraditional"; MessagesFile: "languages\ChineseTraditional.isl"',
+      ),
+    );
+    expect(source, contains('chinesesimplified.InstallDirPageTitle='));
+    expect(source, contains('chinesetraditional.InstallDirPageTitle='));
+    final zhHans = File('installer/languages/ChineseSimplified.isl');
+    final zhHant = File('installer/languages/ChineseTraditional.isl');
+    expect(zhHans.existsSync(), isTrue);
+    expect(zhHant.existsSync(), isTrue);
+    expect(zhHans.readAsStringSync(), contains(r'LanguageID=$0804'));
+    expect(zhHant.readAsStringSync(), contains(r'LanguageID=$0404'));
+    expect(source, contains('procedure DetectPreviousInstall()'));
+    expect(source, contains('function UninstallPreviousVersion('));
+    expect(source, contains('function ExtractUninstallExe('));
+    expect(source, contains('/VERYSILENT /NORESTART /SUPPRESSMSGBOXES'));
+    expect(source, contains('chinesesimplified.UpgradePageTitle='));
+    expect(source, contains('chinesetraditional.UpgradePageTitle='));
+  });
 
   test(
     'installer includes complete staged files and optional desktop shortcut',
@@ -44,6 +83,11 @@ void main() {
       expect(source, contains('Flags: unchecked'));
       expect(source, contains('skipifsilent'));
       expect(source, contains('VersionInfoVersion={#WindowsVersion}'));
+      expect(source, contains('UninstallDisplayName={#AppName}'));
+      expect(
+        source,
+        isNot(contains('UninstallDisplayName={#AppName} {#AppVersion}')),
+      );
       expect(source, contains('GetVersionNumbersString'));
     },
   );
@@ -64,6 +108,7 @@ void main() {
       'taskkill',
       'instance.lock',
       '{userappdata}',
+      '{userdocs}',
       'NWW_DATA_ROOT',
     ]) {
       expect(source, isNot(contains(forbidden)), reason: forbidden);
@@ -82,15 +127,16 @@ void main() {
     expect(ci, contains('innosetup'));
   });
 
-  test('tagged release keeps ZIP and adds setup plus SHA-256', () {
+  test('tagged release publishes installer setup and SHA-256 only', () {
     final release = File('.github/workflows/release.yml').readAsStringSync();
     expect(
       release,
       contains('dart run tool/build_windows_installer.dart --skip-build'),
     );
-    expect(release, contains('build/packages/*.zip'));
+    expect(release, isNot(contains('build/packages/*.zip')));
+    expect(release, isNot(contains('Compress-Archive')));
     expect(release, contains('build/packages/*-setup.exe'));
-    expect(release, contains('build/packages/*.sha256'));
+    expect(release, contains('build/packages/*-setup.exe.sha256'));
     expect(release, contains('contents: write'));
     expect(release, contains('softprops/action-gh-release@v2'));
     expect(release, contains('innosetup'));

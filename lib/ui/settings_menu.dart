@@ -15,7 +15,8 @@ import 'settings/about_section.dart';
 import 'settings/appearance_preview.dart';
 import 'breakpoints.dart';
 import 'settings/custom_theme_section.dart';
-import 'settings/export_directory_section.dart';
+import 'settings/data_directory_section.dart';
+import 'settings/system_directories_section.dart';
 import 'settings/settings_row.dart';
 import 'settings/settings_categories.dart';
 import 'spacing.dart';
@@ -130,14 +131,16 @@ class _SettingsDialog extends StatefulWidget {
 }
 
 class _SettingsDialogState extends State<_SettingsDialog> {
-  late final ExportDirectoryDraft _directory;
+  late final DataDirectoryDraft _dataDirectory;
   late final Object _guard;
   SettingsCategory _category = SettingsCategory.appearance;
   bool _closing = false;
   bool _confirming = false;
+  bool _flushing = false;
+  bool _openingSystemDir = false;
   String? _message;
   bool _messageError = false;
-  bool get _working => _directory.working;
+  bool get _working => _dataDirectory.working || _openingSystemDir || _flushing;
 
   /// 目录选择进行中或子对话框打开时不允许关闭。
   bool get _blocked => _working || _confirming;
@@ -145,12 +148,17 @@ class _SettingsDialogState extends State<_SettingsDialog> {
   @override
   void initState() {
     super.initState();
-    _directory = ExportDirectoryDraft(
+    _dataDirectory = DataDirectoryDraft(
       settings: widget.settings,
       paths: widget.paths,
+      configRoot: widget.platform.configRoot,
       selectDirectory: widget.platform.selectDirectory,
       revealDirectory: widget.platform.revealInFileManager,
+      onModalChanged: (value) {
+        if (mounted) setState(() => _confirming = value);
+      },
       notice: (text, error) => _notice(text, error: error),
+      dataRootOverride: widget.platform.dataRootOverride,
     )..addListener(_refresh);
     widget.settings.addListener(_refresh);
     _guard = widget.uiGuards.register(_prepareClose);
@@ -181,8 +189,72 @@ class _SettingsDialogState extends State<_SettingsDialog> {
   }
 
   Future<bool> _prepareClose() async {
-    if (_confirming) return false;
-    return _directory.prepareClose(context);
+    if (_confirming ||
+        !_dataDirectory.canClose ||
+        _openingSystemDir ||
+        _flushing) {
+      return false;
+    }
+    _flushing = true;
+    _refresh();
+    try {
+      await widget.settings.flush();
+      return true;
+    } catch (error) {
+      if (mounted) {
+        _notice(
+          t(context, 'settings.saveError', {'error': '$error'}),
+          error: true,
+        );
+      }
+      return false;
+    } finally {
+      _flushing = false;
+      _refresh();
+    }
+  }
+
+  Future<void> _retrySave() async {
+    if (_working) return;
+    _flushing = true;
+    _refresh();
+    try {
+      await widget.settings.flush();
+      if (mounted) _notice(t(context, 'settings.saved'));
+    } catch (error) {
+      if (mounted) {
+        _notice(
+          t(context, 'settings.saveError', {'error': '$error'}),
+          error: true,
+        );
+      }
+    } finally {
+      _flushing = false;
+      _refresh();
+    }
+  }
+
+  Future<void> _openSystemDirectory(String directory) async {
+    if (_working) return;
+    _openingSystemDir = true;
+    _refresh();
+    try {
+      final bool opened = await widget.platform.revealInFileManager(directory);
+      if (mounted) {
+        _notice(
+          t(
+            context,
+            opened ? 'settings.openDir.opened' : 'settings.openDir.failed',
+          ),
+          error: !opened,
+        );
+      }
+    } catch (error) {
+      if (mounted) _notice('$error', error: true);
+    } finally {
+      _openingSystemDir = false;
+      _refresh();
+    }
   }
 
   Future<bool> requestClose() async {
@@ -417,7 +489,12 @@ class _SettingsDialogState extends State<_SettingsDialog> {
       ),
     ],
     SettingsCategory.files => <Widget>[
-      ExportDirectorySection(draft: _directory, paths: widget.paths),
+      DataDirectorySection(draft: _dataDirectory, paths: widget.paths),
+      SystemDirectoriesSection(
+        paths: widget.paths,
+        disabled: _working,
+        onOpenDirectory: _openSystemDirectory,
+      ),
     ],
     SettingsCategory.about => <Widget>[AboutSection(platform: widget.platform)],
   };
@@ -453,7 +530,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
     ),
     const SizedBox(height: 4),
     Button(
-      onPressed: _working ? null : () => _directory.retry(context),
+      onPressed: _working ? null : () => unawaited(_retrySave()),
       child: Text(t(context, 'settings.retrySave')),
     ),
   ];
@@ -462,8 +539,8 @@ class _SettingsDialogState extends State<_SettingsDialog> {
   void dispose() {
     widget.uiGuards.remove(_guard);
     widget.settings.removeListener(_refresh);
-    _directory.removeListener(_refresh);
-    _directory.dispose();
+    _dataDirectory.removeListener(_refresh);
+    _dataDirectory.dispose();
     super.dispose();
   }
 }

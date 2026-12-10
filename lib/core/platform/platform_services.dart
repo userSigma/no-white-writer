@@ -50,11 +50,21 @@ abstract interface class PlatformServices {
   /// 桌面：初始化窗口管理器并应用几何；移动端：no-op。
   Future<void> initialize({WindowGeometry? geometry, bool maximized = false});
 
-  /// 数据根：Windows `%APPDATA%\不白写作`，macOS `~/Library/Application Support/不白写作`，
-  /// Linux `${XDG_DATA_HOME:-~/.local/share}/不白写作`，移动端 app 私有目录。
+  /// 固定配置根：存放启动期数据目录指针 `storage_location.json`。
+  /// Windows `%APPDATA%\No White Writer`，macOS `~/Library/Application Support/No White Writer`，
+  /// Linux `${XDG_CONFIG_HOME:-~/.config}/No White Writer`，移动端 app 私有目录。
+  Future<Directory> configRoot();
+
+  /// 默认数据根：`<系统文档文件夹>\No White Writer`。
+  Future<Directory> defaultDataRoot();
+
+  /// 开发/测试覆盖环境变量 `NWW_DATA_ROOT`；正式运行为 null。
+  String? get dataRootOverride;
+
+  /// 当前生效的数据根：优先 `NWW_DATA_ROOT`，其次自定义数据目录配置，默认 `<系统文档文件夹>\No White Writer`。
   Future<Directory> dataRoot();
 
-  /// 文档根：桌面 `~/Documents`，移动端 app 文档目录。
+  /// 文档根：桌面系统文档目录（Windows Known Folder Documents / `~/Documents`），移动端 app 文档目录。
   Future<Directory> documentsRoot();
 
   Future<void> setWindowTitle(String title);

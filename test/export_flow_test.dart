@@ -457,7 +457,9 @@ void main() {
       '提交后的卷',
     );
     await writer.entered.future;
-    final pending = _exportCurrent(h);
+    final pending = h.app.exporter.export(
+      ExportTarget.volume(book.id, volume.id),
+    );
     try {
       await Future<void>.delayed(const Duration(milliseconds: 200));
       expect(reads, 0, reason: '先前结构提交结束前，不能读取 book.json');
@@ -467,7 +469,59 @@ void main() {
       await mutation;
       await pending;
     }
-    expect((await pending)!.path, contains('提交后的卷'));
+    final exported = (await pending)!;
+    expect(exported.path, contains('提交后的卷'));
+    expect(await exported.readAsString(), contains('──── 卷：提交后的卷 ────'));
+    expect(h.app.exporter.busy, isFalse);
+  });
+
+  test('pickOutputDirectory 优先记忆上次导出目录，不存在时回退文档目录，取消不改设置', () async {
+    final h = await createHarness();
+    addTearDown(h.dispose);
+    final dirA = Directory('${h.root.path}/pickA')..createSync();
+    final dirB = Directory('${h.root.path}/pickB')..createSync();
+    final seenInitials = <String?>[];
+    String? nextReply = dirA.path;
+
+    Future<String?> fakePick({String? initialDirectory}) async {
+      seenInitials.add(initialDirectory);
+      return nextReply;
+    }
+
+    expect(
+      await h.app.exporter.pickOutputDirectory(
+        fakePick,
+        fallbackDirectory: h.app.paths.documentsRoot.path,
+      ),
+      dirA.path,
+    );
+    expect(seenInitials.last, h.app.paths.documentsRoot.path);
+    expect(h.app.settings.settings.exportDirectory, dirA.path);
+
+    // 再次选取时默认打开上次目录 dirA；用户取消后不覆盖记忆。
+    nextReply = null;
+    expect(
+      await h.app.exporter.pickOutputDirectory(
+        fakePick,
+        fallbackDirectory: h.app.paths.documentsRoot.path,
+      ),
+      isNull,
+    );
+    expect(seenInitials.last, dirA.path);
+    expect(h.app.settings.settings.exportDirectory, dirA.path);
+
+    // 上次目录被删后自动回退文档目录，并记忆新选目录 dirB。
+    dirA.deleteSync();
+    nextReply = dirB.path;
+    expect(
+      await h.app.exporter.pickOutputDirectory(
+        fakePick,
+        fallbackDirectory: h.app.paths.documentsRoot.path,
+      ),
+      dirB.path,
+    );
+    expect(seenInitials.last, h.app.paths.documentsRoot.path);
+    expect(h.app.settings.settings.exportDirectory, dirB.path);
     expect(h.app.exporter.busy, isFalse);
   });
 

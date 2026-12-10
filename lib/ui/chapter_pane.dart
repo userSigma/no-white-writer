@@ -25,6 +25,8 @@ class ChapterPane extends StatefulWidget {
     this.onSelected,
     this.draft,
     this.exporter,
+    this.selectDirectory,
+    this.fallbackExportDirectory,
     this.revealPath,
   });
   final WorkspaceController workspace;
@@ -35,6 +37,12 @@ class ChapterPane extends StatefulWidget {
 
   /// 稳定 ID 导出入口；为空时菜单不提供导出项。
   final ExportController? exporter;
+
+  /// 原生目录选择器（由页面注入平台能力）。
+  final Future<String?> Function({String? initialDirectory})? selectDirectory;
+
+  /// 尚无历史导出目录时的初始目录回退路径。
+  final String? fallbackExportDirectory;
 
   /// 打开导出文件所在目录（由页面注入平台能力）。
   final Future<bool> Function(String path)? revealPath;
@@ -58,6 +66,8 @@ class _ChapterPaneState extends State<ChapterPane> {
     nameEditor: _nameEditor,
     drag: _drag,
     exporter: widget.exporter,
+    selectDirectory: widget.selectDirectory,
+    fallbackExportDirectory: widget.fallbackExportDirectory,
     revealPath: widget.revealPath,
     onCreated: widget.onCreated,
     onChapterMenuDismissed: _clearContextChapter,

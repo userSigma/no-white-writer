@@ -10,20 +10,30 @@ import 'editor_controller.dart';
 import 'library_controller.dart';
 import 'settings_controller.dart';
 
+export '../core/storage/export_service.dart' show ExportFormat;
+
 enum ExportScope { chapter, volume, book }
 
 class ExportTarget {
-  const ExportTarget.chapter(this.bookId, this.volumeId, this.chapterId)
-    : scope = ExportScope.chapter;
-  const ExportTarget.volume(this.bookId, this.volumeId)
-    : scope = ExportScope.volume,
-      chapterId = null;
-  const ExportTarget.book(this.bookId)
+  const ExportTarget.chapter(
+    this.bookId,
+    this.volumeId,
+    this.chapterId, {
+    this.format = ExportFormat.txt,
+  }) : scope = ExportScope.chapter;
+  const ExportTarget.volume(
+    this.bookId,
+    this.volumeId, {
+    this.format = ExportFormat.txt,
+  }) : scope = ExportScope.volume,
+       chapterId = null;
+  const ExportTarget.book(this.bookId, {this.format = ExportFormat.txt})
     : scope = ExportScope.book,
       volumeId = null,
       chapterId = null;
 
   final ExportScope scope;
+  final ExportFormat format;
   final String bookId;
   final String? volumeId;
   final String? chapterId;
@@ -49,7 +59,49 @@ class ExportController extends ChangeNotifier {
   String? message;
   bool get busy => _busy;
 
-  Future<File?> export(ExportTarget target) async {
+  /// 调用系统目录选择对话框选取本次导出目录；用户取消返回 null。
+  ///
+  /// 选取期间保持 `busy = true`，防止并发导出、目录修改或应用退出。
+  /// 优先定位到最近一次导出目录（若仍存在），否则回退 [fallbackDirectory]。
+  Future<String?> pickOutputDirectory(
+    Future<String?> Function({String? initialDirectory}) selectDirectory, {
+    String? fallbackDirectory,
+  }) async {
+    if (_disposed || _busy) return null;
+    _busy = true;
+    message = null;
+    _notify();
+    try {
+      final String? initial = await _resolveInitialDirectory(fallbackDirectory);
+      final String? selected = await selectDirectory(initialDirectory: initial);
+      if (_disposed || selected == null) return null;
+      final String normalized = selected.trim();
+      if (normalized.isEmpty) return null;
+      settings.setExportDirectory(normalized);
+      return normalized;
+    } finally {
+      _busy = false;
+      _notify();
+    }
+  }
+
+  Future<String?> _resolveInitialDirectory(String? fallbackDirectory) async {
+    final String? remembered = settings.settings.exportDirectory?.trim();
+    if (remembered != null &&
+        remembered.isNotEmpty &&
+        await Directory(remembered).exists()) {
+      return remembered;
+    }
+    final String? fallback = fallbackDirectory?.trim();
+    if (fallback != null &&
+        fallback.isNotEmpty &&
+        await Directory(fallback).exists()) {
+      return fallback;
+    }
+    return null;
+  }
+
+  Future<File?> export(ExportTarget target, {String? outputDirectory}) async {
     if (_disposed || _busy) return null;
     _busy = true;
     message = null;
@@ -70,7 +122,7 @@ class ExportController extends ChangeNotifier {
             session,
             target,
             book,
-            settings.settings.exportDirectory,
+            outputDirectory ?? settings.settings.exportDirectory,
           );
           if (result == null) message = '暂无章节可导出';
         } finally {
@@ -108,8 +160,9 @@ class ExportController extends ChangeNotifier {
     ExportBookSession session,
     ExportTarget target,
     BookIndex book,
-    String? customDir,
+    String? outputDir,
   ) async {
+    final String language = settings.settings.language;
     switch (target.scope) {
       case ExportScope.chapter:
         final volume = book.volumes.firstWhere((v) => v.id == target.volumeId);
@@ -122,7 +175,9 @@ class ExportController extends ChangeNotifier {
           volumeTitle: displayVolumeTitle(volume),
           chapterTitle: displayChapterTitle(book, volume, chapter),
           text: text,
-          customDir: customDir,
+          format: target.format,
+          language: language,
+          outputDir: outputDir,
         );
       case ExportScope.volume:
         final volume = book.volumes.firstWhere((v) => v.id == target.volumeId);
@@ -132,7 +187,9 @@ class ExportController extends ChangeNotifier {
           bookTitle: book.title,
           volumeTitle: displayVolumeTitle(volume),
           chapters: chapters,
-          customDir: customDir,
+          format: target.format,
+          language: language,
+          outputDir: outputDir,
         );
       case ExportScope.book:
         if (book.volumes.every((v) => v.chapters.isEmpty)) return null;
@@ -151,8 +208,11 @@ class ExportController extends ChangeNotifier {
         }
         return service.exportBook(
           bookTitle: book.title,
+          description: book.notes,
           volumes: volumes,
-          customDir: customDir,
+          format: target.format,
+          language: language,
+          outputDir: outputDir,
         );
     }
   }
