@@ -83,6 +83,11 @@ void main() {
       expect(source, contains('Flags: unchecked'));
       expect(source, contains('skipifsilent'));
       expect(source, contains('VersionInfoVersion={#WindowsVersion}'));
+      expect(source, contains('UninstallDisplayName={#AppName}'));
+      expect(
+        source,
+        isNot(contains('UninstallDisplayName={#AppName} {#AppVersion}')),
+      );
       expect(source, contains('GetVersionNumbersString'));
     },
   );

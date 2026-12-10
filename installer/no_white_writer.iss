@@ -49,6 +49,7 @@ AllowNoIcons=yes
 CloseApplications=no
 RestartApplications=no
 UninstallRestartComputer=no
+UninstallDisplayName={#AppName}
 UninstallDisplayIcon={app}\{#AppExeName}
 SetupIconFile=..\windows\runner\resources\app_icon.ico
 LicenseFile=..\LICENSE
