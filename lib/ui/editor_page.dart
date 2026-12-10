@@ -375,6 +375,10 @@ class _EditorPageState extends State<EditorPage> {
                                   onCreated: _created,
                                   draft: _paneDraft,
                                   exporter: widget.exporter,
+                                  selectDirectory:
+                                      widget.platform.selectDirectory,
+                                  fallbackExportDirectory:
+                                      widget.paths.documentsRoot.path,
                                   revealPath:
                                       widget.platform.revealInFileManager,
                                 ),

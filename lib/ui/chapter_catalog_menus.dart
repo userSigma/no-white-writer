@@ -8,7 +8,7 @@ import '../state/workspace_controller.dart';
 import 'chapter_drag_interaction.dart';
 import 'chapter_volume_name_editor.dart';
 import 'context_menu.dart';
-import 'export_notice.dart';
+import 'export_actions.dart';
 import 'text_context_menu.dart';
 import 'numbering_settings_dialog.dart';
 
@@ -20,6 +20,8 @@ class ChapterCatalogMenus {
     required this.nameEditor,
     required this.drag,
     this.exporter,
+    this.selectDirectory,
+    this.fallbackExportDirectory,
     this.revealPath,
     this.onCreated,
     this.onChapterMenuDismissed,
@@ -29,11 +31,14 @@ class ChapterCatalogMenus {
   final ChapterVolumeNameEditor nameEditor;
   final ChapterDragInteraction drag;
   final ExportController? exporter;
+  final Future<String?> Function({String? initialDirectory})? selectDirectory;
+  final String? fallbackExportDirectory;
   final Future<bool> Function(String path)? revealPath;
   final VoidCallback? onCreated;
   final VoidCallback? onChapterMenuDismissed;
   WorkspaceController get w => workspace;
   BookIndex get book => w.book;
+  bool get _canExport => exporter != null && selectDirectory != null;
 
   /// 重命名/拖拽/输入法任一进行中时菜单一律不开。
   bool get _menuBlocked =>
@@ -90,7 +95,6 @@ class ChapterCatalogMenus {
     Offset position,
   ) async {
     if (_menuBlocked) return;
-    final exporter = this.exporter;
     final volumeId = volume.id;
     final mode = volume.numberingMode;
     final action = await showContextMenu(context, position, [
@@ -123,10 +127,22 @@ class ChapterCatalogMenus {
         ],
       ),
       MenuAction('move', t(context, 'volume.move')),
-      if (exporter != null) MenuAction('export', t(context, 'volume.export')),
+      if (_canExport)
+        buildExportMenuAction(context, label: t(context, 'volume.export')),
       MenuAction('delete', t(context, 'volume.delete'), destructive: true),
     ]);
     if (!context.mounted) return;
+    final exportFormat = parseExportMenuAction(action);
+    if (exportFormat != null) {
+      if (!_canExport) return;
+      if (!await nameEditor.submit() || !context.mounted) return;
+      await _export(
+        () => ExportTarget.volume(w.book.id, volumeId, format: exportFormat),
+        t(context, 'volume.export'),
+        exportFormat,
+      );
+      return;
+    }
     switch (action) {
       case 'rename':
         await nameEditor.start(volume);
@@ -134,13 +150,6 @@ class ChapterCatalogMenus {
         await drag.enterMove(true);
       case 'add':
         await appendChapter(volume);
-      case 'export':
-        if (exporter == null) return;
-        if (!await nameEditor.submit() || !context.mounted) return;
-        await _export(
-          () => ExportTarget.volume(w.book.id, volumeId),
-          t(context, 'volume.export'),
-        );
       case 'numbering-follow-global':
         await w.setVolumeNumberingMode(
           volume,
@@ -189,16 +198,32 @@ class ChapterCatalogMenus {
     Offset position,
   ) async {
     if (_menuBlocked) return;
-    final exporter = this.exporter;
     final chapterId = chapter.id;
     final action = await showContextMenu(context, position, [
       MenuAction('rename', t(context, 'chapter.rename')),
       MenuAction('move', t(context, 'chapter.move')),
-      if (exporter != null) MenuAction('export', t(context, 'chapter.export')),
+      if (_canExport)
+        buildExportMenuAction(context, label: t(context, 'chapter.export')),
       MenuAction('delete', t(context, 'chapter.delete'), destructive: true),
     ]);
     onChapterMenuDismissed?.call();
     if (!context.mounted) return;
+    final exportFormat = parseExportMenuAction(action);
+    if (exportFormat != null) {
+      if (!_canExport) return;
+      if (!await nameEditor.submit() || !context.mounted) return;
+      await _export(
+        () => ExportTarget.chapter(
+          w.book.id,
+          volume.id,
+          chapterId,
+          format: exportFormat,
+        ),
+        t(context, 'chapter.export'),
+        exportFormat,
+      );
+      return;
+    }
     switch (action) {
       case 'rename':
         await _ask(
@@ -218,13 +243,6 @@ class ChapterCatalogMenus {
         );
       case 'move':
         await drag.enterMove(false);
-      case 'export':
-        if (exporter == null) return;
-        if (!await nameEditor.submit() || !context.mounted) return;
-        await _export(
-          () => ExportTarget.chapter(w.book.id, volume.id, chapterId),
-          t(context, 'chapter.export'),
-        );
       case 'delete':
         if (await _confirm(
           context,
@@ -235,56 +253,25 @@ class ChapterCatalogMenus {
     }
   }
 
-  /// 以菜单打开时捕获的稳定 ID 导出；失败保留重试入口，不吃掉异常。
-  Future<void> _export(ExportTarget Function() target, String label) async {
+  /// 以菜单打开时捕获的稳定 ID 导出；先弹出系统目录选择器，失败保留重试入口。
+  Future<void> _export(
+    ExportTarget Function() target,
+    String label,
+    ExportFormat format,
+  ) async {
     final exporter = this.exporter;
-    if (exporter == null) return;
-    if (exporter.busy) {
-      await _showNotice(label, t(context, 'export.busy'));
-      return;
-    }
-    try {
-      final file = await exporter.export(target());
-      if (!context.mounted) return;
-      if (file == null) {
-        await _showNotice(
-          label,
-          exporter.message ?? t(context, 'export.empty'),
-        );
-        return;
-      }
-      final dir = file.parent.path;
-      final reveal = revealPath;
-      final openDirFailed = t(context, 'export.openDir.failed');
-      await showExportNotice(
-        context,
-        title: t(context, 'export.done.title', {'label': label}),
-        message: t(context, 'export.done.body'),
-        filePath: file.path,
-        openDirectory: reveal == null
-            ? null
-            : (_) async {
-                if (!await reveal(dir)) {
-                  throw StateError(openDirFailed);
-                }
-              },
-      );
-    } catch (error) {
-      if (!context.mounted) return;
-      await showExportNotice(
-        context,
-        title: t(context, 'export.failed.title', {'label': label}),
-        message: '$error',
-        onRetry: () {
-          if (context.mounted) _export(target, label);
-        },
-      );
-    }
-  }
-
-  Future<void> _showNotice(String title, String message) async {
-    if (!context.mounted) return;
-    await _confirmMessage(context, title, message);
+    final selectDirectory = this.selectDirectory;
+    if (exporter == null || selectDirectory == null) return;
+    await runInteractiveExport(
+      context: context,
+      exporter: exporter,
+      buildTarget: target,
+      label: label,
+      format: format,
+      selectDirectory: selectDirectory,
+      fallbackDirectory: fallbackExportDirectory,
+      revealPath: revealPath,
+    );
   }
 }
 
@@ -299,24 +286,6 @@ Future<String?> _ask(
   barrierDismissible: false,
   builder: (_) =>
       _NameDialog(title: title, hint: hint, initial: initial, onSave: onSave),
-);
-Future<void> _confirmMessage(
-  BuildContext context,
-  String title,
-  String message,
-) async => showDialog<void>(
-  context: context,
-  builder: (context) => ContentDialog(
-    title: Text(title),
-    content: Text(message),
-    actions: [
-      FilledButton(
-        key: const ValueKey('export-notice-close'),
-        onPressed: () => Navigator.pop(context),
-        child: Text(t(context, 'common.ok')),
-      ),
-    ],
-  ),
 );
 
 Future<bool> _confirm(BuildContext context, String title) async =>

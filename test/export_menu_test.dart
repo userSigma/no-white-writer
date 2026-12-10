@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -22,24 +23,39 @@ void main() {
 
   Future<void> useOut(WidgetTester tester, AppHarness h) async {
     out = Directory('${h.root.path}/exports')..createSync();
-    h.app.settings.setExportDirectory(out.path);
-    await tester.runAsync(h.app.settings.flush);
+    (h.app.platform as FakePlatformServices).directoryToSelect = out.path;
   }
 
-  List<File> outFiles() =>
+  List<File> outFiles({String extension = '.txt'}) =>
       out
           .listSync(recursive: true)
           .whereType<File>()
-          .where((f) => f.path.endsWith('.txt'))
+          .where((f) => f.path.endsWith(extension))
           .toList()
         ..sort((a, b) => a.path.compareTo(b.path));
 
-  List<String> outNames() =>
-      outFiles().map((f) => f.uri.pathSegments.last).toList();
+  List<String> outNames({String extension = '.txt'}) =>
+      outFiles(extension: extension)
+          .map((f) => f.uri.pathSegments.last)
+          .toList();
 
   Map<String, String> outTexts() => {
     for (final file in outFiles()) file.path: file.readAsStringSync(),
   };
+
+  Future<void> pickExportFormat(
+    WidgetTester tester,
+    String parentLabel, {
+    String formatLabel = 'TXT (.txt)',
+  }) async {
+    expect(find.text(parentLabel), findsOneWidget);
+    await tester.tap(find.text(parentLabel));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('context-submenu-1')), findsOneWidget);
+    expect(find.text('TXT (.txt)'), findsOneWidget);
+    expect(find.text('EPUB (.epub)'), findsOneWidget);
+    await tester.tap(find.text(formatLabel));
+  }
 
   Future<(AppHarness, BookIndex)> seed(
     WidgetTester tester, {
@@ -167,8 +183,7 @@ void main() {
     final before = sourceBytes(h, book.id);
 
     await openChapterMenu(tester, current.id);
-    expect(find.text('导出本章'), findsOneWidget);
-    await tester.tap(find.text('导出本章'));
+    await pickExportFormat(tester, '导出本章');
     await finishIo(
       tester,
       until: () =>
@@ -215,7 +230,7 @@ void main() {
     final before = sourceBytes(h, book.id);
 
     await openChapterMenu(tester, second.id);
-    await tester.tap(find.text('导出本章'));
+    await pickExportFormat(tester, '导出本章');
     await finishIo(
       tester,
       until: () =>
@@ -250,8 +265,7 @@ void main() {
       find.byKey(ValueKey('volume-menu-${volume.id}')),
     );
     await tester.pumpAndSettle();
-    expect(find.text('导出本卷'), findsOneWidget);
-    await tester.tap(find.text('导出本卷'));
+    await pickExportFormat(tester, '导出本卷');
     await finishIo(
       tester,
       until: () =>
@@ -297,8 +311,7 @@ void main() {
 
     await tapWithMouse(tester, find.byKey(ValueKey('book-menu-${summary.id}')));
     await tester.pumpAndSettle();
-    expect(find.text('导出本书'), findsOneWidget);
-    await tester.tap(find.text('导出本书'));
+    await pickExportFormat(tester, '导出本书');
     await finishIo(
       tester,
       until: () =>
@@ -338,7 +351,7 @@ void main() {
 
     await tapWithMouse(tester, find.byKey(ValueKey('book-menu-${summary.id}')));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('导出本书'));
+    await pickExportFormat(tester, '导出本书');
     await finishIo(tester);
     await tester.pumpAndSettle();
 
@@ -382,10 +395,12 @@ void main() {
     final chapter = book.allChapters.toList().last;
 
     writer.fail = true;
+    final platform = h.app.platform as FakePlatformServices;
     await openChapterMenu(tester, chapter.id);
-    await tester.tap(find.text('导出本章'));
+    await pickExportFormat(tester, '导出本章');
     await finishIo(tester, until: () => find.text('重试').evaluate().isNotEmpty);
     await tester.pumpAndSettle();
+    expect(platform.selectDirectoryCalls, 1);
     expect(find.textContaining('导出本章失败'), findsOneWidget);
     expect(find.byKey(const ValueKey('export-retry')), findsOneWidget);
     expect(outNames(), isEmpty);
@@ -404,6 +419,7 @@ void main() {
           .evaluate()
           .isNotEmpty,
     );
+    expect(platform.selectDirectoryCalls, 1, reason: '写盘失败重试沿用已选目录，不重复弹窗');
     expect(outTexts().values.single, '重试正文\n');
     await tester.tap(find.byKey(const ValueKey('export-close')));
     await tester.pumpAndSettle();
@@ -467,7 +483,7 @@ void main() {
         victim,
       );
     });
-    await tester.tap(find.text('导出本章'));
+    await pickExportFormat(tester, '导出本章');
     await finishIo(tester, until: () => find.text('重试').evaluate().isNotEmpty);
     await tester.pumpAndSettle();
 
@@ -514,7 +530,7 @@ void main() {
     });
     await finishIo(tester, until: () => editorReady(tester));
     await openChapterMenu(tester, chapter.id);
-    await tester.tap(find.text('导出本章'));
+    await pickExportFormat(tester, '导出本章');
     await finishIo(
       tester,
       until: () =>
@@ -592,7 +608,7 @@ void main() {
     final chapter = book.allChapters.toList().first;
 
     await openChapterMenu(tester, chapter.id);
-    await tester.tap(find.text('导出本章'));
+    await pickExportFormat(tester, '导出本章');
     await finishIo(
       tester,
       until: () => find
@@ -608,7 +624,7 @@ void main() {
     await tester.pumpAndSettle();
     final before = sourceBytes(h, book.id);
     await openChapterMenu(tester, book.volumes.last.chapters.single.id);
-    await tester.tap(find.text('导出本章'));
+    await pickExportFormat(tester, '导出本章');
     await finishIo(
       tester,
       until: () => find
@@ -636,7 +652,7 @@ void main() {
     await pumpEditor(tester, h, book);
 
     await openChapterMenu(tester, chapter.id);
-    await tester.tap(find.text('导出本章'));
+    await pickExportFormat(tester, '导出本章');
     await finishIo(
       tester,
       until: () => find
@@ -672,7 +688,7 @@ void main() {
 
     await tapWithMouse(tester, find.byKey(ValueKey('volume-menu-${empty.id}')));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('导出本卷'));
+    await pickExportFormat(tester, '导出本卷');
     await finishIo(
       tester,
       until: () => find.text('暂无章节可导出').evaluate().isNotEmpty,
@@ -681,7 +697,7 @@ void main() {
 
     expect(find.text('暂无章节可导出'), findsOneWidget);
     expect(outNames(), isEmpty);
-    await tester.tap(find.byKey(const ValueKey('export-notice-close')));
+    await tester.tap(find.byKey(const ValueKey('export-close')));
     await tester.pumpAndSettle();
     await finishWidget(tester, h);
   });
@@ -727,7 +743,7 @@ void main() {
 
     try {
       await openChapterMenu(tester, chapter.id);
-      await tester.tap(find.text('导出本章'));
+      await pickExportFormat(tester, '导出本章');
       await finishIo(tester, until: () => entered.isCompleted);
       expect(outFiles(), isEmpty);
       expect(h.app.exporter.busy, isTrue);
@@ -786,7 +802,7 @@ void main() {
     final before = sourceBytes(h, book.id);
     final chapter = book.allChapters.single;
     await openChapterMenu(tester, chapter.id);
-    await tester.tap(find.text('导出本章'));
+    await pickExportFormat(tester, '导出本章');
     await finishIo(
       tester,
       until: () =>
@@ -827,7 +843,7 @@ void main() {
     final platform = h.app.platform as FakePlatformServices;
     platform.revealResult = false;
     await openChapterMenu(tester, book.allChapters.single.id);
-    await tester.tap(find.text('导出本章'));
+    await pickExportFormat(tester, '导出本章');
     await finishIo(
       tester,
       until: () => find
@@ -865,7 +881,7 @@ void main() {
     final before = sourceBytes(h, book.id);
     for (var count = 1; count <= 2; count++) {
       await openChapterMenu(tester, book.allChapters.single.id);
-      await tester.tap(find.text('导出本章'));
+      await pickExportFormat(tester, '导出本章');
       await finishIo(
         tester,
         until: () => find
@@ -909,7 +925,7 @@ void main() {
       await finishIo(tester, until: () => writer.entered.isCompleted);
       expect(writer.entered.isCompleted, isTrue);
       await openChapterMenu(tester, book.allChapters.single.id);
-      await tester.tap(find.text('导出本章'));
+      await pickExportFormat(tester, '导出本章');
       await finishIo(tester, until: () => h.app.exporter.busy);
       expect(h.app.exporter.busy, isTrue);
       expect(reads, 0);
@@ -994,7 +1010,7 @@ void main() {
     await pumpEditor(tester, h, book);
 
     await openChapterMenu(tester, victim.id);
-    await tester.tap(find.text('导出本章'));
+    await pickExportFormat(tester, '导出本章');
     await finishIo(
       tester,
       until: () => find
@@ -1040,6 +1056,134 @@ void main() {
       isNot(contains(victim.id)),
     );
     expect(outTexts().values.single, before);
+    await finishWidget(tester, h);
+  });
+
+  testWidgets('书架／卷／章右键子菜单均支持导出 EPUB 到用户所选目录', (tester) async {
+    final (h, book) = await seed(
+      tester,
+      bookTitle: '电子书导出',
+      chapterTitles: ['序章', '正章'],
+      bodies: ['序章正文', '正章正文'],
+    );
+    final platform = h.app.platform as FakePlatformServices;
+    final chapterDir = Directory('${h.root.path}/epub_ch')..createSync();
+    final volumeDir = Directory('${h.root.path}/epub_vol')..createSync();
+    final bookDir = Directory('${h.root.path}/epub_book')..createSync();
+
+    // 1. 导出本章为 EPUB
+    platform.directoryToSelect = chapterDir.path;
+    await pumpEditor(tester, h, book);
+    await openChapterMenu(tester, book.allChapters.first.id);
+    await pickExportFormat(tester, '导出本章', formatLabel: 'EPUB (.epub)');
+    await finishIo(
+      tester,
+      until: () => find
+          .byKey(const ValueKey('export-result-path'))
+          .evaluate()
+          .isNotEmpty,
+    );
+    await tester.pumpAndSettle();
+    expect(platform.directoryInitialPath, h.app.paths.documentsRoot.path);
+    expect(find.text('已导出为 EPUB 电子书文件。'), findsOneWidget);
+    final chEpub = File('${chapterDir.path}/序章.epub');
+    expect(chEpub.existsSync(), isTrue);
+    expect(
+      ascii.decode(chEpub.readAsBytesSync().sublist(38, 58)),
+      'application/epub+zip',
+    );
+    await tester.tap(find.byKey(const ValueKey('export-close')));
+    await tester.pumpAndSettle();
+
+    // 2. 导出本卷为 EPUB（默认起始目录自动记忆为上次所选 chapterDir）
+    platform.directoryToSelect = volumeDir.path;
+    await tapWithMouse(
+      tester,
+      find.byKey(ValueKey('volume-menu-${book.volumes.first.id}')),
+    );
+    await tester.pumpAndSettle();
+    await pickExportFormat(tester, '导出本卷', formatLabel: 'EPUB (.epub)');
+    await finishIo(
+      tester,
+      until: () => find
+          .byKey(const ValueKey('export-result-path'))
+          .evaluate()
+          .isNotEmpty,
+    );
+    await tester.pumpAndSettle();
+    expect(platform.directoryInitialPath, chapterDir.path);
+    expect(File('${volumeDir.path}/第1卷.epub').existsSync(), isTrue);
+    await tester.tap(find.byKey(const ValueKey('export-close')));
+    await tester.pumpAndSettle();
+
+    // 3. 书架导出本书为 EPUB
+    platform.directoryToSelect = bookDir.path;
+    await tester.pumpWidget(NoWhiteWriterApp(app: h.app));
+    await tester.pumpAndSettle();
+    await tapWithMouse(tester, find.byKey(ValueKey('book-menu-${book.id}')));
+    await tester.pumpAndSettle();
+    await pickExportFormat(tester, '导出本书', formatLabel: 'EPUB (.epub)');
+    await finishIo(
+      tester,
+      until: () => find
+          .byKey(const ValueKey('export-result-path'))
+          .evaluate()
+          .isNotEmpty,
+    );
+    await tester.pumpAndSettle();
+    expect(platform.directoryInitialPath, volumeDir.path);
+    expect(find.text('已导出为 EPUB 电子书文件。'), findsOneWidget);
+    final bkEpub = File('${bookDir.path}/电子书导出.epub');
+    expect(bkEpub.existsSync(), isTrue);
+    expect(
+      ascii.decode(bkEpub.readAsBytesSync().sublist(38, 58)),
+      'application/epub+zip',
+    );
+    await tester.tap(find.byKey(const ValueKey('export-close')));
+    await tester.pumpAndSettle();
+    await finishWidget(tester, h);
+  });
+
+  testWidgets('取消目录选择对话框静默取消，不产生文件也不弹错，并释放忙碌锁', (tester) async {
+    final (h, book) = await seed(
+      tester,
+      bookTitle: '取消选目录',
+      chapterTitles: ['第一章'],
+      bodies: ['正文'],
+    );
+    final platform = h.app.platform as FakePlatformServices;
+    final pending = Completer<String?>();
+    platform.directorySelection = pending;
+    await pumpEditor(tester, h, book);
+    final chapter = book.allChapters.single;
+
+    await openChapterMenu(tester, chapter.id);
+    await pickExportFormat(tester, '导出本章', formatLabel: 'EPUB (.epub)');
+    await finishIo(tester, until: () => h.app.exporter.busy);
+    expect(h.app.exporter.busy, isTrue);
+    expect(
+      tester
+          .widget<IconButton>(
+            find.byKey(ValueKey('chapter-menu-${chapter.id}')),
+          )
+          .onPressed,
+      isNull,
+    );
+
+    pending.complete(null);
+    await finishIo(tester, until: () => !h.app.exporter.busy);
+    await tester.pumpAndSettle();
+    expect(find.byType(ContentDialog), findsNothing);
+    expect(outFiles(), isEmpty);
+    expect(outFiles(extension: '.epub'), isEmpty);
+    expect(
+      tester
+          .widget<IconButton>(
+            find.byKey(ValueKey('chapter-menu-${chapter.id}')),
+          )
+          .onPressed,
+      isNotNull,
+    );
     await finishWidget(tester, h);
   });
 }

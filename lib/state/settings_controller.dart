@@ -153,6 +153,7 @@ class SettingsController extends ChangeNotifier {
   }
 
   void setExportDirectory(String? path) {
+    if (settings.exportDirectory == path) return;
     settings.exportDirectory = path;
     _changed();
   }
