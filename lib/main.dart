@@ -1,11 +1,13 @@
 import 'dart:io';
 
 import 'package:fluent_ui/fluent_ui.dart';
+import 'package:flutter/foundation.dart' show kReleaseMode;
 
 import 'app.dart';
 import 'app_context.dart';
 import 'core/i18n/i18n.dart';
 import 'core/logging/app_logger.dart';
+import 'core/logging/error_reporting.dart';
 import 'core/models.dart';
 import 'core/platform/platform_services.dart';
 import 'core/storage/app_paths.dart';
@@ -20,14 +22,32 @@ import 'state/editor_controller.dart';
 import 'state/export_controller.dart';
 import 'state/library_controller.dart';
 import 'state/settings_controller.dart';
-import 'ui/editor_page.dart';
-import 'ui/shelf_page.dart';
 import 'ui/window_title_bar.dart';
+import 'ui/workspace_shell.dart';
 import 'ui/theme/tokens.dart';
 
-/// 进程入口：装配平台层、日志、单实例锁、存储与控制器（PLAN.md §5.2）。
-Future<void> main() async {
+/// 进程入口：装配平台层、日志、全局错误捕获、单实例锁、存储与控制器（PLAN.md §5.2 / §5.7）。
+void main() {
+  runWithErrorLogging(_bootstrap);
+}
+
+Future<void> _bootstrap() async {
   WidgetsFlutterBinding.ensureInitialized();
+  installGlobalErrorHandlers();
+  if (kReleaseMode) {
+    ErrorWidget.builder = (FlutterErrorDetails details) => ColoredBox(
+      color: AppColors.paper,
+      child: Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Text(
+            '界面渲染出现异常，详细信息已写入错误日志。',
+            style: TextStyle(color: AppColors.textOnPaper, fontSize: 14),
+          ),
+        ),
+      ),
+    );
+  }
 
   final PlatformServices platform = createPlatformServices();
   final Directory dataRoot = await platform.dataRoot();
@@ -71,7 +91,7 @@ Future<void> main() async {
     geometry: geometry,
     maximized: settings.windowMaximized,
   );
-  await platform.setMinimumWindowSize(const Size(900, 600));
+  await platform.setMinimumWindowSize(const Size(800, 600));
 
   final ChapterStore chapterStore = ChapterStore(paths);
   final BookStore bookStore = BookStore(paths, writer, chapterStore);
@@ -185,7 +205,7 @@ Future<void> main() async {
   Widget? devHome;
   final String devPage = Platform.environment['NWW_DEV_PAGE'] ?? '';
   if (devPage == 'settings') {
-    devHome = ShelfPage(
+    devHome = WorkspaceShell(
       library: context.library,
       editor: context.editor,
       exporter: context.exporter,
@@ -202,8 +222,8 @@ Future<void> main() async {
     if (books.isNotEmpty) {
       final BookIndex book = await library.openBook(books.first);
       if (devPage == 'editor' || devPage == 'catalog') {
-        // catalog 旧验收入口也映射到统一工作区；空作品同样可以打开。
-        devHome = EditorPage(
+        // catalog 旧验收入口也映射到统一标签工作区；空作品同样可以打开。
+        devHome = WorkspaceShell(
           library: context.library,
           editor: context.editor,
           exporter: context.exporter,
@@ -213,7 +233,7 @@ Future<void> main() async {
           paths: context.paths,
           uiGuards: context.uiGuards,
           recoveredChapterCount: context.recoveredChapterCount,
-          book: book,
+          initialBook: book,
         );
         final String devType = Platform.environment['NWW_DEV_TYPE'] ?? '';
         if (devType.isNotEmpty) {

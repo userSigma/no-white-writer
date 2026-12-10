@@ -15,8 +15,8 @@ import 'platform_services.dart';
 /// 移动端构建时不会执行任何 window_manager 逻辑。
 class IoPlatformServices with WindowListener implements PlatformServices {
   static const String appFolderName = '不白写作';
-  static const Size minWindowSize = Size(900, 600);
-  static const Size defaultWindowSize = Size(1280, 820);
+  static const Size minWindowSize = Size(800, 600);
+  static const Size defaultWindowSize = Size(800, 600);
 
   bool get _isDesktop =>
       Platform.isWindows || Platform.isMacOS || Platform.isLinux;
@@ -142,7 +142,7 @@ class IoPlatformServices with WindowListener implements PlatformServices {
     return (work: const Size(1920, 1080), origin: Offset.zero);
   }
 
-  /// R18：默认尺寸按工作区 ×0.9 收敛，且不低于 900×600。
+  /// R18：默认尺寸按工作区 ×0.9 收敛，且不低于 800×600。
   Size _initialSize(WindowGeometry? saved, Size screen) {
     final double maxW = math.max(minWindowSize.width, screen.width * 0.9);
     final double maxH = math.max(minWindowSize.height, screen.height * 0.9);
@@ -296,6 +296,27 @@ class IoPlatformServices with WindowListener implements PlatformServices {
         await Process.run('xdg-open', <String>[path]);
       }
       return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  @override
+  Future<bool> openExternalUrl(Uri uri) async {
+    if (!_isDesktop || uri.scheme != 'https' || uri.host.isEmpty) return false;
+    try {
+      final ProcessResult result;
+      if (Platform.isWindows) {
+        result = await Process.run('rundll32.exe', <String>[
+          'url.dll,FileProtocolHandler',
+          uri.toString(),
+        ]);
+      } else if (Platform.isMacOS) {
+        result = await Process.run('open', <String>[uri.toString()]);
+      } else {
+        result = await Process.run('xdg-open', <String>[uri.toString()]);
+      }
+      return result.exitCode == 0;
     } catch (_) {
       return false;
     }

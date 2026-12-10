@@ -1,5 +1,8 @@
 import 'package:fluent_ui/fluent_ui.dart';
 
+import 'breakpoints.dart';
+import 'motion.dart';
+
 /// Keeps row actions discoverable by mouse, keyboard and narrow-screen touch.
 /// Focusable children remain mounted even while their pointer target is hidden.
 class HoverActionRegion extends StatefulWidget {
@@ -23,8 +26,7 @@ class _HoverActionRegionState extends State<HoverActionRegion> {
       canRequestFocus: false,
       onFocusChange: (focused) => setState(() => _focused = focused),
       child: _ActionVisibility(
-        visible:
-            _hovered || _focused || MediaQuery.sizeOf(context).width < 1000,
+        visible: _hovered || _focused || !Breakpoints.isLarge(context),
         child: widget.child,
       ),
     ),
@@ -54,7 +56,7 @@ class HoverAction extends StatelessWidget {
             ?.visible ??
         true;
     return AnimatedOpacity(
-      duration: const Duration(milliseconds: 100),
+      duration: reducedMotion(context, motionFast),
       opacity: visible ? 1 : 0,
       child: IgnorePointer(ignoring: !visible, child: child),
     );

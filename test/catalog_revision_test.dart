@@ -112,14 +112,14 @@ void main() {
       ),
     );
     await finishIo(tester, until: () => editorReady(tester));
-    final collapse = find.byKey(const ValueKey('toggle-sidebar'));
+    final collapse = find.byKey(const ValueKey('sidebar-edge-handle'));
     expect(collapse, findsOneWidget);
     await tester.tap(collapse);
     await tester.pumpAndSettle();
     expect(find.text('新建卷'), findsNothing);
     tester.view.physicalSize = const Size(900, 600);
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('open-chapter-pane')));
+    await tester.tap(find.byKey(const ValueKey('sidebar-edge-handle')));
     await tester.pumpAndSettle();
     final v = book.volumes.first;
     await tester.tap(find.byKey(ValueKey('toggle-volume-${v.id}')));

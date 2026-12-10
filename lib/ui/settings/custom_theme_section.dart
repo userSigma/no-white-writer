@@ -5,6 +5,7 @@ import 'package:fluent_ui/fluent_ui.dart';
 import '../../core/i18n/i18n.dart';
 import '../../core/models.dart';
 import '../../state/settings_controller.dart';
+import '../breakpoints.dart';
 import 'custom_theme_dialog.dart';
 import 'settings_row.dart';
 
@@ -137,41 +138,46 @@ class _CustomThemeSectionState extends State<CustomThemeSection> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
-          Row(
-            children: <Widget>[
-              Expanded(
-                child: ComboBox<String>(
-                  key: const ValueKey('settings-theme'),
-                  isExpanded: true,
-                  value:
-                      themeEntries.any(
-                        (entry) => entry.$1 == settings.themeMode,
-                      )
-                      ? settings.themeMode
-                      : null,
-                  items: <ComboBoxItem<String>>[
-                    for (final entry in themeEntries)
-                      ComboBoxItem<String>(
-                        value: entry.$1,
-                        child: Text(entry.$2),
-                      ),
-                  ],
-                  onChanged: widget.blocked
-                      ? null
-                      : (mode) {
-                          if (mode != null) widget.settings.setThemeMode(mode);
-                        },
-                ),
-              ),
-              const SizedBox(width: 8),
-              Button(
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final picker = ComboBox<String>(
+                key: const ValueKey('settings-theme'),
+                isExpanded: true,
+                value:
+                    themeEntries.any((entry) => entry.$1 == settings.themeMode)
+                    ? settings.themeMode
+                    : null,
+                items: [
+                  for (final entry in themeEntries)
+                    ComboBoxItem(value: entry.$1, child: Text(entry.$2)),
+                ],
+                onChanged: widget.blocked
+                    ? null
+                    : (mode) {
+                        if (mode != null) widget.settings.setThemeMode(mode);
+                      },
+              );
+              final manage = Button(
                 key: const ValueKey('settings-theme-manage'),
                 onPressed: widget.blocked
                     ? null
                     : () => setState(() => _manageOpen = !_manageOpen),
                 child: Text(t(context, 'settings.theme.manage')),
-              ),
-            ],
+              );
+              if (Breakpoints.isCompact(context)) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [picker, const SizedBox(height: 8), manage],
+                );
+              }
+              return Row(
+                children: [
+                  Expanded(child: picker),
+                  const SizedBox(width: 8),
+                  Flexible(child: manage),
+                ],
+              );
+            },
           ),
           if (_manageOpen) ...<Widget>[
             const SizedBox(height: 8),
@@ -189,23 +195,30 @@ class _CustomThemeSectionState extends State<CustomThemeSection> {
             for (final CustomTheme theme in settings.customThemes)
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 3),
-                child: Row(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: <Widget>[
-                    Expanded(child: Text(theme.name)),
-                    Button(
-                      key: ValueKey('custom-theme-rename-${theme.id}'),
-                      onPressed: widget.blocked
-                          ? null
-                          : () => unawaited(_renameCustomTheme(theme)),
-                      child: Text(t(context, 'common.rename')),
-                    ),
-                    const SizedBox(width: 8),
-                    Button(
-                      key: ValueKey('custom-theme-delete-${theme.id}'),
-                      onPressed: widget.blocked
-                          ? null
-                          : () => unawaited(_deleteCustomTheme(theme)),
-                      child: Text(t(context, 'common.delete')),
+                    Text(theme.name),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: <Widget>[
+                        Button(
+                          key: ValueKey('custom-theme-rename-${theme.id}'),
+                          onPressed: widget.blocked
+                              ? null
+                              : () => unawaited(_renameCustomTheme(theme)),
+                          child: Text(t(context, 'common.rename')),
+                        ),
+                        Button(
+                          key: ValueKey('custom-theme-delete-${theme.id}'),
+                          onPressed: widget.blocked
+                              ? null
+                              : () => unawaited(_deleteCustomTheme(theme)),
+                          child: Text(t(context, 'common.delete')),
+                        ),
+                      ],
                     ),
                   ],
                 ),

@@ -18,6 +18,7 @@ class FakePlatformServices implements PlatformServices {
   Size? lastMinSize;
   bool fullScreen = false;
   bool revealed = false;
+  final List<String> revealedPaths = <String>[];
   bool revealResult = true;
   bool quitCalled = false;
   @override
@@ -110,7 +111,19 @@ class FakePlatformServices implements PlatformServices {
   @override
   Future<bool> revealInFileManager(String path) async {
     revealed = true;
+    revealedPaths.add(path);
     return revealResult;
+  }
+
+  Uri? openedUrl;
+  bool openUrlResult = true;
+  Object? openUrlError;
+
+  @override
+  Future<bool> openExternalUrl(Uri uri) async {
+    openedUrl = uri;
+    if (openUrlError != null) throw openUrlError!;
+    return openUrlResult;
   }
 
   @override

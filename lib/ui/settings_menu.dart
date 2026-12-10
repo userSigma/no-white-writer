@@ -4,16 +4,29 @@ import 'package:fluent_ui/fluent_ui.dart';
 import 'package:flutter/services.dart';
 
 import '../core/i18n/i18n.dart';
+import '../core/models.dart';
 import '../core/platform/platform_services.dart';
 import '../core/storage/app_paths.dart';
 import '../state/editor_controller.dart';
 import '../state/export_controller.dart';
 import '../state/settings_controller.dart';
 import '../state/ui_operation_guards.dart';
+import 'settings/about_section.dart';
+import 'settings/appearance_preview.dart';
+import 'breakpoints.dart';
 import 'settings/custom_theme_section.dart';
 import 'settings/export_directory_section.dart';
 import 'settings/settings_row.dart';
+import 'settings/settings_categories.dart';
+import 'spacing.dart';
 import 'theme/tokens.dart';
+
+/// 字号与行距候选只构造一次，避免每次重建都重新分配。
+final List<double> _fontSizes = List.generate(15, (index) => 14.0 + index);
+final List<double> _lineHeights = List.generate(
+  11,
+  (index) => (14 + index) / 10,
+);
 
 /// 书架与编辑器共用的设置入口，只接收实际使用的依赖。
 class SettingsMenuButton extends StatefulWidget {
@@ -28,7 +41,7 @@ class SettingsMenuButton extends StatefulWidget {
     required this.uiGuards,
     this.enabled = true,
     this.beforeOpen,
-    this.secondary = false,
+    this.style,
   });
   final EditorController editor;
   final ExportController exporter;
@@ -38,7 +51,7 @@ class SettingsMenuButton extends StatefulWidget {
   final AppPaths paths;
   final UiOperationGuards uiGuards;
   final bool enabled;
-  final bool secondary;
+  final ButtonStyle? style;
   final Future<bool> Function()? beforeOpen;
   @override
   State<SettingsMenuButton> createState() => SettingsMenuButtonState();
@@ -87,21 +100,14 @@ class SettingsMenuButtonState extends State<SettingsMenuButton> {
         : null;
     return Tooltip(
       message: t(context, 'settings.title'),
-      child: widget.secondary
-          ? Button(
-              key: const ValueKey('settings-button'),
-              onPressed: onPressed,
-              child: const SizedBox(
-                width: 16,
-                height: 20,
-                child: Center(child: Icon(FluentIcons.settings, size: 16)),
-              ),
-            )
-          : IconButton(
-              key: const ValueKey('settings-button'),
-              icon: const Icon(FluentIcons.settings),
-              onPressed: onPressed,
-            ),
+      useMousePosition: false,
+      style: const TooltipThemeData(preferBelow: true, verticalOffset: 24),
+      child: IconButton(
+        key: const ValueKey('settings-button'),
+        icon: const Icon(FluentIcons.settings),
+        onPressed: onPressed,
+        style: widget.style,
+      ),
     );
   }
 }
@@ -126,11 +132,15 @@ class _SettingsDialog extends StatefulWidget {
 class _SettingsDialogState extends State<_SettingsDialog> {
   late final ExportDirectoryDraft _directory;
   late final Object _guard;
+  SettingsCategory _category = SettingsCategory.appearance;
   bool _closing = false;
   bool _confirming = false;
   String? _message;
   bool _messageError = false;
   bool get _working => _directory.working;
+
+  /// 目录选择进行中或子对话框打开时不允许关闭。
+  bool get _blocked => _working || _confirming;
 
   @override
   void initState() {
@@ -191,11 +201,6 @@ class _SettingsDialogState extends State<_SettingsDialog> {
     if (widget.i18n.setLanguage(code)) widget.settings.setLanguage(code);
   }
 
-  Widget _divider() => Padding(
-    padding: const EdgeInsets.symmetric(vertical: 8),
-    child: Container(height: 1, color: hairlineColor(context)),
-  );
-
   ComboBox<double> _combo({
     required double? value,
     required List<double> values,
@@ -205,6 +210,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
   }) => ComboBox<double>(
     key: comboKey,
     isExpanded: true,
+    popupConstraints: const BoxConstraints(maxHeight: 280),
     value: value,
     items: [
       for (final v in values) ComboBoxItem(value: v, child: Text(label(v))),
@@ -216,8 +222,6 @@ class _SettingsDialogState extends State<_SettingsDialog> {
   Widget build(BuildContext context) {
     final settings = widget.settings.settings;
     final packs = widget.i18n.packs;
-    final fontSizes = <double>[for (var v = 14; v <= 28; v++) v.toDouble()];
-    final lineHeights = <double>[for (var s = 0; s <= 10; s++) (14 + s) / 10];
     final error = widget.settings.saveError;
     return PopScope(
       canPop: false,
@@ -229,7 +233,9 @@ class _SettingsDialogState extends State<_SettingsDialog> {
         onKeyEvent: _key,
         child: ContentDialog(
           key: const ValueKey('settings-menu'),
-          constraints: const BoxConstraints(maxWidth: 560, maxHeight: 756),
+          constraints: Breakpoints.isCompact(context)
+              ? const BoxConstraints(maxHeight: 640)
+              : const BoxConstraints(maxWidth: 800, maxHeight: 640),
           style: const ContentDialogThemeData(
             padding: EdgeInsetsDirectional.fromSTEB(24, 20, 24, 20),
             actionsPadding: EdgeInsetsDirectional.fromSTEB(24, 16, 24, 16),
@@ -240,7 +246,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                 child: Text(
                   t(context, 'settings.title'),
                   style: TextStyle(
-                    color: accentColor(context),
+                    color: accentTextColor(context),
                     fontWeight: FontWeight.w600,
                   ),
                 ),
@@ -250,174 +256,44 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                 child: IconButton(
                   key: const ValueKey('settings-close'),
                   icon: const Icon(FluentIcons.chrome_close, size: 14),
-                  onPressed: _working || _confirming
-                      ? null
-                      : () => unawaited(requestClose()),
+                  onPressed: _blocked ? null : () => unawaited(requestClose()),
                 ),
               ),
             ],
           ),
           content: SizedBox(
-            width: 560,
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  SettingsRow(
-                    label: t(context, 'settings.language'),
-                    child: ComboBox<String>(
-                      key: const ValueKey('settings-language'),
-                      isExpanded: true,
-                      value: packs.any((p) => p.code == widget.i18n.currentCode)
-                          ? widget.i18n.currentCode
-                          : null,
-                      items: [
-                        for (final pack in packs)
-                          ComboBoxItem(
-                            value: pack.code,
-                            child: Text('${pack.name} (${pack.code})'),
-                          ),
-                      ],
-                      onChanged: _working
-                          ? null
-                          : (code) {
-                              if (code != null) _setLanguage(code);
-                            },
-                    ),
+            width: 800,
+            height: 430,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                SizedBox(
+                  width: 144,
+                  child: SettingsCategories(
+                    key: const ValueKey('settings-categories'),
+                    selected: _category,
+                    onChanged: _working
+                        ? null
+                        : (category) => setState(() => _category = category),
                   ),
-                  CustomThemeSection(
-                    settings: widget.settings,
-                    blocked: _working,
-                    onModalChanged: (value) {
-                      if (mounted) setState(() => _confirming = value);
-                    },
-                    notice: _notice,
+                ),
+                gapH(Spacing.lg),
+                Container(width: 1, color: hairlineColor(context)),
+                gapH(Spacing.xl),
+                Expanded(
+                  key: const ValueKey('settings-category-content'),
+                  child: SingleChildScrollView(
+                    key: ValueKey(_category),
+                    child: _categoryBody(context, settings, packs, error),
                   ),
-                  _divider(),
-                  SettingsRow(
-                    label: t(context, 'settings.fontSize'),
-                    child: _combo(
-                      comboKey: const ValueKey('settings-font-size'),
-                      value: fontSizes.contains(settings.fontSize)
-                          ? settings.fontSize
-                          : null,
-                      values: fontSizes,
-                      label: (v) => t(context, 'settings.fontSize.value', {
-                        'value': v.toInt().toString(),
-                      }),
-                      onChanged: (value) {
-                        if (value != null) widget.settings.setFontSize(value);
-                      },
-                    ),
-                  ),
-                  SettingsRow(
-                    label: t(context, 'settings.lineHeight'),
-                    child: _combo(
-                      comboKey: const ValueKey('settings-line-height'),
-                      value: lineHeights.contains(settings.lineHeight)
-                          ? settings.lineHeight
-                          : null,
-                      values: lineHeights,
-                      label: (v) => t(context, 'settings.lineHeight.value', {
-                        'value': v.toStringAsFixed(1),
-                      }),
-                      onChanged: (value) {
-                        if (value != null) widget.settings.setLineHeight(value);
-                      },
-                    ),
-                  ),
-                  SettingsRow(
-                    label: t(context, 'settings.autoIndent'),
-                    child: Align(
-                      alignment: AlignmentDirectional.centerStart,
-                      child: ToggleSwitch(
-                        key: const ValueKey('settings-auto-indent'),
-                        checked: settings.autoIndent,
-                        onChanged: _working
-                            ? null
-                            : widget.settings.setAutoIndent,
-                      ),
-                    ),
-                  ),
-                  SettingsRow(
-                    label: t(context, 'settings.blankLine'),
-                    child: Align(
-                      alignment: AlignmentDirectional.centerStart,
-                      child: ToggleSwitch(
-                        key: const ValueKey('settings-blank-line'),
-                        checked: settings.blankLineBetween,
-                        onChanged: _working
-                            ? null
-                            : widget.settings.setBlankLineBetween,
-                      ),
-                    ),
-                  ),
-                  _divider(),
-                  ExportDirectorySection(
-                    draft: _directory,
-                    paths: widget.paths,
-                  ),
-                  _divider(),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 4),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          t(context, 'settings.about.version'),
-                          style: const TextStyle(fontWeight: FontWeight.w600),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          t(context, 'settings.about.desc'),
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: mutedTextColor(context),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  if (error != null) ...[
-                    const SizedBox(height: 8),
-                    Text(
-                      t(context, 'settings.saveError', {'error': error}),
-                      key: const ValueKey('settings-save-error'),
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: FluentTheme.of(context).accentColor.darkest,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Button(
-                      onPressed: _working
-                          ? null
-                          : () => _directory.retry(context),
-                      child: Text(t(context, 'settings.retrySave')),
-                    ),
-                  ],
-                  if (_message != null)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 8),
-                      child: InfoBar(
-                        key: const ValueKey('settings-notice'),
-                        title: Text(_message!),
-                        severity: _messageError
-                            ? InfoBarSeverity.error
-                            : InfoBarSeverity.success,
-                      ),
-                    ),
-                ],
-              ),
+                ),
+              ],
             ),
           ),
           actions: [
             Button(
               key: const ValueKey('settings-done'),
-              onPressed: _working || _confirming
-                  ? null
-                  : () => unawaited(requestClose()),
+              onPressed: _blocked ? null : () => unawaited(requestClose()),
               child: Text(t(context, 'settings.done')),
             ),
           ],
@@ -425,6 +301,162 @@ class _SettingsDialogState extends State<_SettingsDialog> {
       ),
     );
   }
+
+  Widget _categoryBody(
+    BuildContext context,
+    AppSettings settings,
+    List<LanguagePack> packs,
+    String? error,
+  ) => Column(
+    mainAxisSize: MainAxisSize.min,
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: <Widget>[
+      ..._categoryWidgets(context, settings, packs),
+      if (error != null) ..._saveError(context, error),
+      if (_message != null)
+        Padding(
+          padding: const EdgeInsets.only(top: 8),
+          child: InfoBar(
+            key: const ValueKey('settings-notice'),
+            title: Text(_message!),
+            severity: _messageError
+                ? InfoBarSeverity.error
+                : InfoBarSeverity.success,
+          ),
+        ),
+    ],
+  );
+
+  /// 每个分类只列举自己的条目；enum switch 由分析器保证不漏分类。
+  List<Widget> _categoryWidgets(
+    BuildContext context,
+    AppSettings settings,
+    List<LanguagePack> packs,
+  ) => switch (_category) {
+    SettingsCategory.appearance => <Widget>[
+      SettingsRow(
+        label: t(context, 'settings.language'),
+        child: ComboBox<String>(
+          key: const ValueKey('settings-language'),
+          isExpanded: true,
+          value: packs.any((pack) => pack.code == widget.i18n.currentCode)
+              ? widget.i18n.currentCode
+              : null,
+          items: [
+            for (final pack in packs)
+              ComboBoxItem(
+                value: pack.code,
+                child: Text('${pack.name} (${pack.code})'),
+              ),
+          ],
+          onChanged: _working
+              ? null
+              : (code) {
+                  if (code != null) _setLanguage(code);
+                },
+        ),
+      ),
+      CustomThemeSection(
+        settings: widget.settings,
+        blocked: _working,
+        onModalChanged: (value) {
+          if (mounted) setState(() => _confirming = value);
+        },
+        notice: _notice,
+      ),
+      const SizedBox(height: 24),
+      WritingThemePreview(
+        fontSize: settings.fontSize,
+        lineHeight: settings.lineHeight,
+      ),
+    ],
+    SettingsCategory.editor => <Widget>[
+      SettingsRow(
+        label: t(context, 'settings.fontSize'),
+        child: _combo(
+          comboKey: const ValueKey('settings-font-size'),
+          value: _fontSizes.contains(settings.fontSize)
+              ? settings.fontSize
+              : null,
+          values: _fontSizes,
+          label: (value) => t(context, 'settings.fontSize.value', {
+            'value': value.toInt().toString(),
+          }),
+          onChanged: _ignoreNull(widget.settings.setFontSize),
+        ),
+      ),
+      SettingsRow(
+        label: t(context, 'settings.lineHeight'),
+        child: _combo(
+          comboKey: const ValueKey('settings-line-height'),
+          value: _lineHeights.contains(settings.lineHeight)
+              ? settings.lineHeight
+              : null,
+          values: _lineHeights,
+          label: (value) => t(context, 'settings.lineHeight.value', {
+            'value': value.toStringAsFixed(1),
+          }),
+          onChanged: _ignoreNull(widget.settings.setLineHeight),
+        ),
+      ),
+      SettingsRow(
+        label: t(context, 'settings.autoIndent'),
+        child: _toggle(
+          'settings-auto-indent',
+          checked: settings.autoIndent,
+          onChanged: widget.settings.setAutoIndent,
+        ),
+      ),
+      SettingsRow(
+        label: t(context, 'settings.blankLine'),
+        child: _toggle(
+          'settings-blank-line',
+          checked: settings.blankLineBetween,
+          onChanged: widget.settings.setBlankLineBetween,
+        ),
+      ),
+    ],
+    SettingsCategory.files => <Widget>[
+      ExportDirectorySection(draft: _directory, paths: widget.paths),
+    ],
+    SettingsCategory.about => <Widget>[AboutSection(platform: widget.platform)],
+  };
+
+  /// ComboBox 会给出 null；编辑设置里一律忽略空值。
+  ValueChanged<double?> _ignoreNull(void Function(double value) apply) =>
+      (value) {
+        if (value != null) apply(value);
+      };
+
+  Widget _toggle(
+    String key, {
+    required bool checked,
+    required ValueChanged<bool> onChanged,
+  }) => Align(
+    alignment: AlignmentDirectional.centerStart,
+    child: ToggleSwitch(
+      key: ValueKey(key),
+      checked: checked,
+      onChanged: _working ? null : onChanged,
+    ),
+  );
+
+  List<Widget> _saveError(BuildContext context, String error) => <Widget>[
+    const SizedBox(height: 8),
+    Text(
+      t(context, 'settings.saveError', {'error': error}),
+      key: const ValueKey('settings-save-error'),
+      style: TextStyle(
+        fontSize: 12,
+        color: FluentTheme.of(context).accentColor.darkest,
+      ),
+    ),
+    const SizedBox(height: 4),
+    Button(
+      onPressed: _working ? null : () => _directory.retry(context),
+      child: Text(t(context, 'settings.retrySave')),
+    ),
+  ];
 
   @override
   void dispose() {

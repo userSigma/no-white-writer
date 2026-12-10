@@ -25,7 +25,7 @@ Future<AppHarness> _workspace(WidgetTester tester, double width) async {
   await tester.pumpWidget(
     FluentApp(
       theme: buildFluentTheme(AppThemeData.light),
-      home: editorPage(app: h.app, book: book),
+      home: workspaceShell(app: h.app, initialBook: book),
     ),
   );
   await finishIo(tester, until: () => editorReady(tester));
@@ -33,50 +33,79 @@ Future<AppHarness> _workspace(WidgetTester tester, double width) async {
 }
 
 void main() {
-  for (final width in [1280.0, 1100.0, 900.0]) {
-    testWidgets('$width 返回位于目录左上，收起后主导航仍可达且隐藏设置', (tester) async {
+  for (final width in [1280.0, 900.0]) {
+    testWidgets('$width 主页标签位于左上，收起后主页导航仍可达且隐藏设置', (tester) async {
       final h = await _workspace(tester, width);
-      if (width < 1000) {
-        await tester.tap(find.byKey(const ValueKey('open-chapter-pane')));
+      if (width < 1200) {
+        await tester.tap(find.byKey(const ValueKey('sidebar-edge-handle')));
         await tester.pumpAndSettle();
       }
       final pane = tester.getRect(
         find.byKey(const ValueKey('chapter-pane-frame')),
       );
-      final back = tester.getRect(
-        find.byKey(
-          ValueKey(width < 1000 ? 'pane-back-to-shelf' : 'back-to-shelf'),
-        ),
-      );
+      final homeTab = tester.getRect(find.byKey(const ValueKey('tab-home')));
       final settings = tester.getRect(
         find.byKey(const ValueKey('settings-button')),
       );
       final bar = tester.getRect(
         find.byKey(const ValueKey('window-title-bar')),
       );
-      expect(back.left, inInclusiveRange(bar.left, bar.left + 120));
-      expect(back.right, lessThanOrEqualTo(bar.right));
-      expect(back.top, greaterThanOrEqualTo(bar.top));
-      expect(back.bottom, lessThanOrEqualTo(bar.bottom));
-      expect(back.center.dy, closeTo(bar.center.dy, 1));
+      expect(homeTab.left, inInclusiveRange(bar.left, bar.left + 120));
+      expect(homeTab.right, lessThanOrEqualTo(bar.right));
+      expect(homeTab.top, greaterThanOrEqualTo(bar.top));
+      expect(homeTab.bottom, lessThanOrEqualTo(bar.bottom));
+      expect(homeTab.center.dy, closeTo(bar.center.dy, 2));
       expect(bar.bottom, lessThanOrEqualTo(pane.top));
       expect(settings.right, lessThanOrEqualTo(pane.right));
       expect(settings.left, greaterThanOrEqualTo(pane.left));
       expect(settings.bottom, lessThanOrEqualTo(pane.bottom));
       expect(settings.top, greaterThanOrEqualTo(pane.bottom - 52));
-      expect(back.center.dx, lessThan(pane.center.dx));
-      expect(settings.center.dx, greaterThan(pane.center.dx));
-      if (width < 1000) {
+      expect(homeTab.center.dx, lessThan(pane.center.dx));
+      expect(settings.center.dx, lessThan(pane.center.dx));
+      expect(settings.left, closeTo(pane.left + 6, 1));
+      final paneWidget = tester.widget<Container>(
+        find.byKey(const ValueKey('chapter-pane-frame')),
+      );
+      final paneColumn = paneWidget.child! as Column;
+      expect(paneColumn.children, hasLength(2), reason: '目录和固定页脚之间没有分隔横线');
+      final footer = tester.getRect(
+        find.byKey(const ValueKey('sidebar-footer')),
+      );
+      final status = find.byKey(const ValueKey('editor-save-status'));
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('sidebar-footer')),
+          matching: status,
+        ),
+        findsOneWidget,
+      );
+      expect(tester.getRect(status).left, greaterThan(settings.right));
+      expect(footer.height, 46);
+      expect(footer.bottom, closeTo(pane.bottom, width < 1000 ? 1 : .001));
+      final beforeScroll = settings;
+      await tester.drag(
+        find.byKey(const ValueKey('chapter-pane-host')),
+        const Offset(0, -160),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        tester.getRect(find.byKey(const ValueKey('settings-button'))),
+        beforeScroll,
+        reason: '设置固定在侧栏底部，不随目录滚动',
+      );
+      expect(tester.takeException(), isNull);
+      if (width < 1200) {
         await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       } else {
-        await tester.tap(find.byKey(const ValueKey('toggle-sidebar')));
+        await tester.tap(find.byKey(const ValueKey('sidebar-edge-handle')));
       }
       await tester.pumpAndSettle();
       expect(
-        find.byKey(const ValueKey('back-to-shelf')).hitTestable(),
+        find.byKey(const ValueKey('tab-home')).hitTestable(),
         findsOneWidget,
       );
       expect(find.byKey(const ValueKey('settings-button')), findsNothing);
+      expect(status, findsNothing);
       expect(find.byKey(const ValueKey('chapter-body')), findsOneWidget);
       await finishWidget(tester, h);
     });
@@ -85,7 +114,7 @@ void main() {
   testWidgets('窄窗加号新建后 Escape 关闭目录并聚焦新章标题', (tester) async {
     final h = await _workspace(tester, 900);
     final volume = h.app.editor.book!.volumes.first;
-    await tester.tap(find.byKey(const ValueKey('open-chapter-pane')));
+    await tester.tap(find.byKey(const ValueKey('sidebar-edge-handle')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(ValueKey('toggle-volume-${volume.id}')));
     await finishIo(tester);
@@ -115,7 +144,7 @@ void main() {
   testWidgets('窄目录展开时平台返回先关闭目录而不离开作品', (tester) async {
     final h = await _workspace(tester, 900);
     final chapterId = h.app.editor.chapter!.id;
-    await tester.tap(find.byKey(const ValueKey('open-chapter-pane')));
+    await tester.tap(find.byKey(const ValueKey('sidebar-edge-handle')));
     await tester.pumpAndSettle();
     await tester.binding.handlePopRoute();
     await finishIo(tester);
@@ -127,8 +156,8 @@ void main() {
   });
 
   for (final control in [
-    'toggle-sidebar',
-    'back-to-shelf',
+    'sidebar-edge-handle',
+    'tab-home',
     'settings-button',
   ]) {
     testWidgets('真实标题组词点击 $control 不转移焦点或提交草稿', (tester) async {

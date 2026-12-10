@@ -99,22 +99,31 @@ void main() {
     await finishPage(tester, h);
   });
 
-  testWidgets('书架卡片在各宽度及列数临界处保持原220×293⅓的3:4外框', (WidgetTester tester) async {
+  testWidgets('书架卡片在各宽度及列数临界处保持165×220的3:4外框', (WidgetTester tester) async {
     final AppHarness h = await harness(tester);
     await tester.runAsync(() => h.app.library.createBook('固定卡片'));
     await tester.pumpWidget(FluentApp(home: shelfPage(app: h.app)));
     final Finder cards = find.byWidgetPredicate(
       (Widget w) => w.runtimeType.toString() == '_BookCard',
     );
-    for (final double width in <double>[900, 1000, 1015, 1016, 1280, 1600]) {
+    for (final double width in <double>[
+      900,
+      940,
+      941,
+      1000,
+      1149,
+      1150,
+      1280,
+      1600,
+    ]) {
       tester.view.physicalSize = Size(width, 820);
       await tester.pump(const Duration(milliseconds: 200));
       expect(cards, findsOneWidget);
-      expect(tester.getSize(cards).width, 220, reason: '窗口宽 $width');
+      expect(tester.getSize(cards).width, 165, reason: '窗口宽 $width');
       expect(
         tester.getSize(cards).height,
-        closeTo(220 * 4 / 3, .001),
-        reason: '窗口宽 $width，保持原可见封面而非带外部页脚的旧占位高度',
+        220,
+        reason: '窗口宽 $width，宽高均为原书卡75%，保持3:4比例',
       );
       final cover = find.byWidgetPredicate(
         (w) =>
@@ -131,7 +140,7 @@ void main() {
   testWidgets('新建表单单行50字、备注固定三行，回车只移焦', (WidgetTester tester) async {
     final AppHarness h = await harness(tester);
     await tester.pumpWidget(FluentApp(home: shelfPage(app: h.app)));
-    await tester.tap(find.text('新建').first);
+    await tester.tap(find.byKey(const ValueKey('shelf-create')));
     await tester.pumpAndSettle();
     final Finder name = find.byKey(const ValueKey('book-title-input'));
     final Finder notes = find.byKey(const ValueKey('book-notes-input'));
@@ -179,7 +188,7 @@ void main() {
     await tester.runAsync(() => h.app.library.createBook('A旧作品'));
     h.app.library.setSort(LibrarySort.title);
     await tester.pumpWidget(FluentApp(home: shelfPage(app: h.app)));
-    await tester.tap(find.text('新建'));
+    await tester.tap(find.byKey(const ValueKey('shelf-create')));
     await tester.pumpAndSettle();
     await tester.enterText(
       find.byKey(const ValueKey('book-title-input')),
@@ -232,10 +241,10 @@ void main() {
     expect(h.app.editor.title.text, '工作区标题');
     await flushEdits(tester, h);
     tester.view.physicalSize = const Size(900, 600);
-    await tester.pump(const Duration(milliseconds: 300));
-    await tester.tap(find.byKey(const ValueKey('open-chapter-pane')));
     await tester.pumpAndSettle();
-    // 窄屏目录中也有显式新建卷入口。
+    expect(find.byKey(const ValueKey('chapter-pane-frame')), findsOneWidget);
+    expect(find.byKey(const ValueKey('sidebar-edge-handle')), findsOneWidget);
+    // 缩到窄窗时目录仍展开，并保留管理入口。
     expect(find.byKey(const ValueKey('add-volume')), findsOneWidget);
     expect(find.byKey(const ValueKey('book-menu-button')), findsOneWidget);
     expect(find.text('作品信息'), findsNothing);
@@ -278,8 +287,8 @@ void main() {
       );
 
       Future<void> openPane() async {
-        if (width < 1000 && paneBarrier.evaluate().isEmpty) {
-          await tester.tap(find.byKey(const ValueKey('open-chapter-pane')));
+        if (width < 1200 && paneBarrier.evaluate().isEmpty) {
+          await tester.tap(find.byKey(const ValueKey('sidebar-edge-handle')));
           await tester.pumpAndSettle();
         }
       }
@@ -467,7 +476,7 @@ void main() {
     final BookSummary summary = (await tester.runAsync(
       () => h.app.library.createBook('记忆卷'),
     ))!;
-    await tester.pumpWidget(FluentApp(home: shelfPage(app: h.app)));
+    await tester.pumpWidget(FluentApp(home: workspaceShell(app: h.app)));
     await tester.tap(find.text(summary.title).first);
     await finishIo(tester, until: () => editorReady(tester));
     final String volumeId = h.app.editor.volume!.id;
@@ -479,13 +488,13 @@ void main() {
     );
     await tester.tap(find.byKey(ValueKey('toggle-volume-$volumeId')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('back-to-shelf')));
+    await tester.tap(find.byKey(const ValueKey('tab-home')));
     await finishIo(
       tester,
       until: () => find.byType(EditorPage).evaluate().isEmpty,
     );
     expect(find.byType(EditorPage), findsNothing);
-    await tester.tap(find.text(summary.title).first);
+    await tester.tap(find.text(summary.title).last);
     await finishIo(tester, until: () => editorReady(tester));
     expect(h.app.library.expandedVolumesOf(h.app.editor.book!), isEmpty);
     expect(

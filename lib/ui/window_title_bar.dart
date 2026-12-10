@@ -47,22 +47,19 @@ class _HostedWindowControls extends InheritedWidget {
   bool updateShouldNotify(_HostedWindowControls oldWidget) => false;
 }
 
-/// Page navigation/actions are siblings of, never descendants of, the drag area.
-class WindowTitleBar extends StatelessWidget {
-  const WindowTitleBar({
+/// Captures window drag and double-click maximize without stealing focus.
+class WindowDragArea extends StatelessWidget {
+  const WindowDragArea({
     super.key,
     required this.platform,
-    required this.leading,
-    this.actions,
-    this.draggableLeading = false,
+    required this.child,
   });
-  final PlatformServices platform;
-  final Widget leading;
-  final Widget? actions;
-  final bool draggableLeading;
 
-  Widget _drag(Widget child, {Key? key}) => GestureDetector(
-    key: key,
+  final PlatformServices platform;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => GestureDetector(
     behavior: HitTestBehavior.opaque,
     onPanStart: platform.supportsCustomTitleBar
         ? (_) => unawaited(platform.startWindowDrag())
@@ -72,6 +69,24 @@ class WindowTitleBar extends StatelessWidget {
         : null,
     child: child,
   );
+}
+
+/// Page navigation/actions/tabs are siblings of, never descendants of, the drag area.
+class WindowTitleBar extends StatelessWidget {
+  const WindowTitleBar({
+    super.key,
+    required this.platform,
+    this.leading,
+    this.tabs,
+    this.actions,
+    this.draggableLeading = false,
+  });
+
+  final PlatformServices platform;
+  final Widget? leading;
+  final Widget? tabs;
+  final Widget? actions;
+  final bool draggableLeading;
 
   @override
   Widget build(
@@ -85,32 +100,55 @@ class WindowTitleBar extends StatelessWidget {
       final hosted =
           context.dependOnInheritedWidgetOfExactType<_HostedWindowControls>() !=
           null;
-      return Container(
+      return SizedBox(
         key: const ValueKey('window-title-bar'),
         height: windowTitleBarHeight,
-        decoration: BoxDecoration(
-          color: paperOrInk(context),
-          border: Border(bottom: BorderSide(color: hairlineColor(context))),
-        ),
-        child: Row(
+        child: Stack(
+          fit: StackFit.expand,
           children: [
-            Padding(
-              padding: const EdgeInsets.only(left: 6),
-              child: draggableLeading ? _drag(leading) : leading,
+            ColoredBox(color: tabBarSurfaceColor(context)),
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 0,
+              height: 1,
+              child: ColoredBox(color: hairlineColor(context)),
             ),
-            Expanded(
-              child: _drag(
-                const SizedBox.expand(),
-                key: const ValueKey('window-drag-area'),
-              ),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (tabs != null)
+                  Expanded(child: tabs!)
+                else ...[
+                  if (leading != null)
+                    Padding(
+                      padding: const EdgeInsets.only(left: 6),
+                      child: Center(
+                        child: draggableLeading
+                            ? WindowDragArea(
+                                platform: platform,
+                                child: leading!,
+                              )
+                            : leading!,
+                      ),
+                    ),
+                  Expanded(
+                    child: WindowDragArea(
+                      key: const ValueKey('window-drag-area'),
+                      platform: platform,
+                      child: const SizedBox.expand(),
+                    ),
+                  ),
+                ],
+                ?actions,
+                if (actions != null) const SizedBox(width: 12),
+                if (platform.supportsCustomTitleBar)
+                  if (hosted)
+                    const SizedBox(width: _buttonWidth * 3)
+                  else
+                    WindowControls(platform: platform),
+              ],
             ),
-            ?actions,
-            if (actions != null) const SizedBox(width: 12),
-            if (platform.supportsCustomTitleBar)
-              if (hosted)
-                const SizedBox(width: _buttonWidth * 3)
-              else
-                WindowControls(platform: platform),
           ],
         ),
       );
@@ -135,7 +173,7 @@ class WindowControls extends StatelessWidget {
             border: Border(bottom: BorderSide(color: hairlineColor(context))),
           ),
           child: ColoredBox(
-            color: paperOrInk(context),
+            color: tabBarSurfaceColor(context),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -178,6 +216,7 @@ class WindowControls extends StatelessWidget {
     bool danger = false,
   }) => Tooltip(
     message: label,
+    style: const TooltipThemeData(preferBelow: true),
     child: SizedBox(
       width: _buttonWidth,
       height: windowTitleBarHeight,
@@ -192,12 +231,12 @@ class WindowControls extends StatelessWidget {
             backgroundColor: WidgetStateProperty.resolveWith((states) {
               if (states.isPressed) {
                 return danger
-                    ? const Color(0xFFC42B1C)
+                    ? AppColors.windowDangerPressed
                     : bodyTextColor(context).withValues(alpha: .12);
               }
               if (states.isHovered) {
                 return danger
-                    ? const Color(0xFFE81123)
+                    ? AppColors.windowDangerHover
                     : bodyTextColor(context).withValues(alpha: .07);
               }
               return Colors.transparent;
@@ -216,10 +255,17 @@ class WindowControls extends StatelessWidget {
   );
 }
 
-/// Vector version of the application's folded-page icon; no extra asset bundle.
+/// Shared window branding using the bundled application logo.
 class WindowBrand extends StatelessWidget {
-  const WindowBrand({super.key, this.title = '不白写作'});
+  const WindowBrand({
+    super.key,
+    this.title = '不白写作',
+    this.textColor,
+    this.fontWeight = FontWeight.w600,
+  });
   final String title;
+  final Color? textColor;
+  final FontWeight fontWeight;
   @override
   Widget build(BuildContext context) => Padding(
     key: const ValueKey('window-brand'),
@@ -227,7 +273,12 @@ class WindowBrand extends StatelessWidget {
     child: Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        const CustomPaint(size: Size(22, 22), painter: _BrandPainter()),
+        Image.asset(
+          'assets/branding/app_icon.png',
+          width: 22,
+          height: 22,
+          fit: BoxFit.contain,
+        ),
         const SizedBox(width: 8),
         Text(
           title,
@@ -235,65 +286,11 @@ class WindowBrand extends StatelessWidget {
           overflow: TextOverflow.ellipsis,
           style: TextStyle(
             fontSize: 12,
-            fontWeight: FontWeight.w600,
-            color: bodyTextColor(context),
+            fontWeight: fontWeight,
+            color: textColor ?? bodyTextColor(context),
           ),
         ),
       ],
     ),
   );
-}
-
-class _BrandPainter extends CustomPainter {
-  const _BrandPainter();
-  @override
-  void paint(Canvas canvas, Size size) {
-    canvas.save();
-    canvas.scale(size.width / 256, size.height / 256);
-    final paint = Paint()..color = const Color(0xFF8C3A2B);
-    canvas.drawRRect(
-      RRect.fromLTRBR(8, 8, 248, 248, const Radius.circular(48)),
-      paint,
-    );
-    paint.color = const Color(0xFFFFFCF5);
-    canvas.drawRRect(
-      RRect.fromLTRBR(58, 42, 198, 214, const Radius.circular(12)),
-      paint,
-    );
-    paint.color = const Color(0xFF8C3A2B);
-    canvas.drawPath(
-      Path()
-        ..moveTo(164, 42)
-        ..lineTo(198, 76)
-        ..lineTo(198, 42)
-        ..close(),
-      paint,
-    );
-    paint.color = const Color(0xFFB76B5C);
-    canvas.drawPath(
-      Path()
-        ..moveTo(164, 42)
-        ..lineTo(164, 76)
-        ..lineTo(198, 76)
-        ..close(),
-      paint,
-    );
-    paint.color = const Color(0xFF8C3A2B);
-    for (final line in [(108.0, 174.0), (137.0, 174.0), (166.0, 146.0)]) {
-      canvas.drawRRect(
-        RRect.fromLTRBR(
-          82,
-          line.$1,
-          line.$2,
-          line.$1 + 10,
-          const Radius.circular(5),
-        ),
-        paint,
-      );
-    }
-    canvas.restore();
-  }
-
-  @override
-  bool shouldRepaint(_BrandPainter oldDelegate) => false;
 }

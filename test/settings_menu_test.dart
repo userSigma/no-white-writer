@@ -45,6 +45,18 @@ Future<void> _openSettings(WidgetTester tester) async {
   await tester.pumpAndSettle();
 }
 
+Future<void> _selectCategory(WidgetTester tester, String category) async {
+  final button = find.byKey(ValueKey('settings-category-$category'));
+  await tester.ensureVisible(button);
+  await tester.pumpAndSettle();
+  await tester.tap(button);
+  await tester.pumpAndSettle();
+  final semantics = find
+      .ancestor(of: button, matching: find.byType(Semantics))
+      .first;
+  expect(tester.widget<Semantics>(semantics).properties.selected, isTrue);
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -116,9 +128,9 @@ void main() {
         await tester.pumpWidget(FluentApp(home: home));
         if (editor) {
           await finishIo(tester, until: () => editorReady(tester));
-          if (width < 1000) {
+          if (width < 1200) {
             expect(find.byKey(const ValueKey('settings-button')), findsNothing);
-            await tester.tap(find.byKey(const ValueKey('open-chapter-pane')));
+            await tester.tap(find.byKey(const ValueKey('sidebar-edge-handle')));
             await tester.pumpAndSettle();
           }
         }
@@ -129,12 +141,10 @@ void main() {
     }
   }
 
-  testWidgets('桌面设置宽560且主题、目录操作同排，组间顺序与参考图一致', (tester) async {
+  testWidgets('设置双栏分类：左侧导航固定，右侧仅展示对应设置', (tester) async {
     final h = await widgetHarness(tester);
     await tester.pumpWidget(FluentApp(home: shelfPage(app: h.app)));
     await _openSettings(tester);
-    // ContentDialog itself includes a full-viewport Align; measure its painted
-    // surface rather than mistaking that wrapper for the dialog bounds.
     final surface = find
         .descendant(
           of: find.byKey(const ValueKey('settings-menu')),
@@ -142,64 +152,64 @@ void main() {
         )
         .first;
     final box = tester.renderObject<RenderBox>(surface);
-    // Fluent's default route scales its child even at the animation endpoint.
-    // Compare logical geometry in the surface's coordinates, not scaled pixels.
-    Rect rect(Finder finder) {
-      final global = tester.getRect(finder);
-      return Rect.fromPoints(
-        box.globalToLocal(global.topLeft),
-        box.globalToLocal(global.bottomRight),
-      );
-    }
-
-    final bounds = Offset.zero & box.size;
-    expect(bounds.width, closeTo(560, 1));
-    expect(rect(find.text('语言')).left, closeTo(24, 1));
-    for (final (control, action) in [
-      ('settings-theme', 'settings-theme-manage'),
-      ('settings-export-path', 'settings-change-export-path'),
-    ]) {
-      final input = rect(find.byKey(ValueKey(control)));
-      final button = rect(find.byKey(ValueKey(action)));
-      expect(button.top, closeTo(input.top, 1));
-      expect(button.left - input.right, closeTo(8, 1));
-      expect(bounds.right - button.right, closeTo(24, 1));
-    }
-    final open = tester.getRect(find.text('打开导出目录'));
-    final reset = tester.getRect(find.text('恢复默认'));
-    expect(open.center.dy, closeTo(reset.center.dy, 1));
-    expect(open.left, lessThan(reset.left));
+    expect(box.size.width, closeTo(800, 1));
+    final navigation = find.byKey(const ValueKey('settings-categories'));
+    final content = find.byKey(const ValueKey('settings-category-content'));
     expect(
-      open.top,
-      greaterThan(
-        tester
-            .getRect(find.byKey(const ValueKey('settings-export-path')))
-            .bottom,
-      ),
+      tester.getRect(navigation).right,
+      lessThan(tester.getRect(content).left),
     );
-    var lastTop = double.negativeInfinity;
-    for (final label in [
-      '语言',
-      '主题',
-      '字号',
-      '行距',
-      '自动首行缩进',
-      '段间空行',
-      '导出目录',
-      '系统目录',
-      '不白写作 0.4.0',
-    ]) {
-      final top = tester.getTopLeft(find.text(label)).dy;
-      expect(top, greaterThan(lastTop));
-      lastTop = top;
+    for (final label in ['外观', '编辑器', '文件与导出', '关于']) {
+      expect(find.text(label), findsOneWidget);
     }
-    expect(find.text('新建自定义主题…'), findsNothing);
-    final close = rect(find.byKey(const ValueKey('settings-close')));
-    final done = rect(find.byKey(const ValueKey('settings-done')));
-    expect(close.right, closeTo(bounds.right - 24, 1));
-    expect(close.top, lessThan(rect(find.text('语言')).top));
-    expect(done.right, closeTo(bounds.right - 24, 1));
-    expect(find.text('完成'), findsOneWidget);
+    expect(find.byKey(const ValueKey('settings-language')), findsOneWidget);
+    expect(find.byKey(const ValueKey('settings-theme')), findsOneWidget);
+    expect(find.byKey(const ValueKey('settings-font-size')), findsNothing);
+    expect(find.byKey(const ValueKey('settings-export-path')), findsNothing);
+    final navPosition = tester.getTopLeft(navigation);
+    final theme = tester.getRect(find.byKey(const ValueKey('settings-theme')));
+    final manage = tester.getRect(
+      find.byKey(const ValueKey('settings-theme-manage')),
+    );
+    expect(manage.top, closeTo(theme.top, 1));
+    expect(manage.left, greaterThan(theme.right));
+    await _selectCategory(tester, 'editor');
+    for (final key in [
+      'settings-font-size',
+      'settings-line-height',
+      'settings-auto-indent',
+      'settings-blank-line',
+    ]) {
+      expect(find.byKey(ValueKey(key)), findsOneWidget);
+    }
+    expect(find.byKey(const ValueKey('settings-theme')), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('settings-auto-indent')));
+    await tester.pumpAndSettle();
+    await _selectCategory(tester, 'files');
+    expect(find.byKey(const ValueKey('settings-export-path')), findsOneWidget);
+    expect(find.text('系统目录'), findsOneWidget);
+    expect(find.byKey(const ValueKey('settings-font-size')), findsNothing);
+    await _selectCategory(tester, 'about');
+    expect(find.byKey(const ValueKey('settings-app-version')), findsOneWidget);
+    expect(find.byKey(const ValueKey('settings-export-path')), findsNothing);
+    await _selectCategory(tester, 'editor');
+    expect(
+      tester
+          .widget<ToggleSwitch>(
+            find.byKey(const ValueKey('settings-auto-indent')),
+          )
+          .checked,
+      isTrue,
+    );
+    expect(tester.getTopLeft(navigation), navPosition);
+    expect(
+      find.byKey(const ValueKey('settings-close')).hitTestable(),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey('settings-done')).hitTestable(),
+      findsOneWidget,
+    );
     expect(tester.takeException(), isNull);
     await finishWidget(tester, h);
   });
@@ -229,7 +239,7 @@ void main() {
           )
           .first;
       final bounds = tester.getRect(surface);
-      expect(bounds.width, lessThanOrEqualTo(560));
+      expect(bounds.width, lessThanOrEqualTo(800));
       expect(bounds.left, greaterThanOrEqualTo(0));
       expect(bounds.right, lessThanOrEqualTo(size.width));
       expect(bounds.top, greaterThanOrEqualTo(0));
@@ -239,7 +249,20 @@ void main() {
       final done = find.byKey(const ValueKey('settings-done'));
       expect(close.hitTestable(), findsOneWidget);
       expect(done.hitTestable(), findsOneWidget);
-      await tester.ensureVisible(find.text('不白写作 0.4.0'));
+      for (final category in ['appearance', 'editor', 'files', 'about']) {
+        await _selectCategory(tester, category);
+        final navigation = tester.getRect(
+          find.byKey(const ValueKey('settings-categories')),
+        );
+        final content = tester.getRect(
+          find.byKey(const ValueKey('settings-category-content')),
+        );
+        expect(navigation.right, lessThan(content.left));
+        expect(tester.takeException(), isNull, reason: category);
+      }
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('settings-app-version')),
+      );
       await tester.pumpAndSettle();
       expect(close.hitTestable(), findsOneWidget);
       expect(done.hitTestable(), findsOneWidget);
@@ -250,6 +273,74 @@ void main() {
       await finishWidget(tester, h);
     });
   }
+
+  for (final scale in [1.5, 2.0]) {
+    testWidgets('设置双栏在600×480与$scale倍字号下可切换并滚动', (tester) async {
+      final h = await widgetHarness(tester, width: 600, height: 480);
+      await tester.pumpWidget(
+        FluentApp(
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context)
+                .copyWith(textScaler: TextScaler.linear(scale)),
+            child: child!,
+          ),
+          home: ScaffoldPage(
+            content: Align(
+              alignment: Alignment.topLeft,
+              child: settingsMenuButton(app: h.app),
+            ),
+          ),
+        ),
+      );
+      await _openSettings(tester);
+      for (final category in ['appearance', 'editor', 'files', 'about']) {
+        await _selectCategory(tester, category);
+        expect(
+          find.byKey(const ValueKey('settings-close')).hitTestable(),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('settings-done')).hitTestable(),
+          findsOneWidget,
+        );
+        expect(tester.takeException(), isNull, reason: category);
+      }
+      await finishWidget(tester, h);
+    });
+  }
+
+  testWidgets('分类名随语言实时切换，选中状态及返回设置值保留', (tester) async {
+    final h = await widgetHarness(tester);
+    await tester.pumpWidget(NoWhiteWriterApp(app: h.app));
+    await finishIo(tester);
+    await _openSettings(tester);
+    await tester.tap(find.byKey(const ValueKey('settings-language')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('English (en)'));
+    await finishIo(tester);
+    expect(find.text('Appearance'), findsOneWidget);
+    expect(find.text('Editor'), findsOneWidget);
+    expect(find.text('Files & export'), findsOneWidget);
+    await _selectCategory(tester, 'editor');
+    final selected = find
+        .ancestor(
+          of: find.byKey(const ValueKey('settings-category-editor')),
+          matching: find.byType(Semantics),
+        )
+        .first;
+    expect(tester.widget<Semantics>(selected).properties.selected, isTrue);
+    expect(find.text('Font size'), findsOneWidget);
+    await _selectCategory(tester, 'appearance');
+    expect(
+      tester
+          .widget<ComboBox<String>>(
+            find.byKey(const ValueKey('settings-language')),
+          )
+          .value,
+      'en',
+    );
+    await finishWidget(tester, h);
+  });
 
   testWidgets('主题管理区集中新建、重命名和删除且保持原有流程', (tester) async {
     final h = await widgetHarness(tester);
@@ -342,7 +433,8 @@ void main() {
           find.byKey(const ValueKey('settings-menu')).evaluate().isNotEmpty,
     );
     expect(find.byKey(const ValueKey('settings-menu')), findsOneWidget);
-    expect(find.text('不白写作 0.4.0'), findsOneWidget);
+    await _selectCategory(tester, 'about');
+    expect(find.byKey(const ValueKey('settings-app-version')), findsOneWidget);
     await finishWidget(tester, h);
   });
 
@@ -357,6 +449,7 @@ void main() {
     await finishIo(tester);
     expect(h.app.settings.themeMode, 'dark');
 
+    await _selectCategory(tester, 'editor');
     await tester.tap(find.byKey(const ValueKey('settings-font-size')));
     await finishIo(tester);
     await tester.tap(find.text('20 px'));
@@ -421,7 +514,7 @@ void main() {
       FluentTheme.of(
         tester.element(find.byKey(const ValueKey('settings-menu'))),
       ).menuColor,
-      AppColors.paper,
+      AppThemeData.light.menuSurface,
     );
     await tester.tap(find.byKey(const ValueKey('settings-theme')));
     await finishIo(tester);
@@ -432,7 +525,7 @@ void main() {
       FluentTheme.of(
         tester.element(find.byKey(const ValueKey('settings-menu'))),
       ).menuColor,
-      AppColors.ink,
+      AppThemeData.dark.menuSurface,
     );
     await finishWidget(tester, h);
   });
@@ -442,6 +535,7 @@ void main() {
     final platform = h.app.platform as FakePlatformServices;
     await tester.pumpWidget(FluentApp(home: shelfPage(app: h.app)));
     await _openSettings(tester);
+    await _selectCategory(tester, 'files');
     final box = tester.widget<TextBox>(
       find.byKey(const ValueKey('settings-export-path')),
     );
@@ -449,10 +543,7 @@ void main() {
     expect(box.controller!.text, h.app.paths.exportRoot(null));
     expect(find.text('保存'), findsNothing);
     expect(find.text('系统目录'), findsOneWidget);
-    for (final (label, control) in [
-      ('主题', 'settings-theme'),
-      ('导出目录', 'settings-export-path'),
-    ]) {
+    for (final (label, control) in [('导出目录', 'settings-export-path')]) {
       expect(
         (tester.getTopLeft(find.text(label)).dy -
                 tester.getTopLeft(find.byKey(ValueKey(control))).dy)
@@ -477,6 +568,7 @@ void main() {
     final h = await widgetHarness(tester, writer: writer);
     await tester.pumpWidget(FluentApp(home: shelfPage(app: h.app)));
     await _openSettings(tester);
+    await _selectCategory(tester, 'files');
     (h.app.platform as FakePlatformServices).directoryToSelect = 'E:/保存失败';
     writer.fail = true;
     await tester.ensureVisible(
@@ -501,6 +593,8 @@ void main() {
       'E:/保存失败',
     );
     expect(h.app.settings.settings.exportDirectory, 'E:/保存失败');
+    await _selectCategory(tester, 'about');
+    expect(find.textContaining('设置保存失败'), findsWidgets);
     writer.fail = false;
     await tester.ensureVisible(find.text('重试保存'));
     await tester.pump();
@@ -511,6 +605,14 @@ void main() {
     final persisted = await tester.runAsync(h.app.settingsStore.load);
     expect(persisted!.exportDirectory, 'E:/保存失败');
     expect(find.text('设置已保存'), findsOneWidget);
+    await _selectCategory(tester, 'files');
+    expect(
+      tester
+          .widget<TextBox>(find.byKey(const ValueKey('settings-export-path')))
+          .controller!
+          .text,
+      'E:/保存失败',
+    );
     await finishWidget(tester, h);
   });
 
@@ -519,6 +621,7 @@ void main() {
     final h = await widgetHarness(tester, writer: writer);
     await tester.pumpWidget(FluentApp(home: shelfPage(app: h.app)));
     await _openSettings(tester);
+    await _selectCategory(tester, 'files');
     (h.app.platform as FakePlatformServices).directoryToSelect = 'D:/新目录';
     await tester.ensureVisible(
       find.byKey(const ValueKey('settings-change-export-path')),
@@ -549,6 +652,7 @@ void main() {
     platform.directorySelection = Completer<String?>();
     await tester.pumpWidget(FluentApp(home: shelfPage(app: h.app)));
     await _openSettings(tester);
+    await _selectCategory(tester, 'files');
     final change = find.byKey(const ValueKey('settings-change-export-path'));
     await tester.ensureVisible(change);
     await tester.tap(change);

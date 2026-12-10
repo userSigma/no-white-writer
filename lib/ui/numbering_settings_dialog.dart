@@ -8,6 +8,7 @@ import '../core/i18n/i18n.dart';
 import '../core/models.dart';
 import '../core/text/composing.dart';
 import '../state/workspace_controller.dart';
+import 'text_context_menu.dart';
 
 /// 编号规则编辑浮窗（任务4：两层自动章节序号）。
 ///
@@ -146,6 +147,7 @@ class _NumberingSettingsDialogState extends State<NumberingSettingsDialog> {
         const SizedBox(height: 4),
         TextBox(
           key: ValueKey('numbering-$key'),
+          contextMenuBuilder: buildAppTextContextMenu,
           controller: c,
           maxLines: 1,
           enabled: enabled && !_saving,

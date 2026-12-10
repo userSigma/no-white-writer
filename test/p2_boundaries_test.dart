@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 void main() {
   test('页面显式接收依赖，不再持有整个 AppContext', () {
     for (final path in [
+      'lib/ui/workspace_shell.dart',
       'lib/ui/shelf_page.dart',
       'lib/ui/editor_page.dart',
       'lib/ui/settings_menu.dart',

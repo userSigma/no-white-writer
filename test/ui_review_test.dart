@@ -8,7 +8,7 @@ import 'support/widget_harness.dart';
 
 void main() {
   testWidgets(
-    'editor navigation is upper-left, collapse then back; no title label',
+    'editor uses top tab strip and right-edge sidebar handle; no legacy buttons',
     (tester) async {
       final h = await widgetHarness(tester);
       final book = (await tester.runAsync(() async {
@@ -17,24 +17,26 @@ void main() {
       }))!;
       await tester.pumpWidget(
         FluentApp(
-          home: editorPage(app: h.app, book: book),
+          home: workspaceShell(app: h.app, initialBook: book),
         ),
       );
       await finishIo(tester, until: () => editorReady(tester));
-      final collapse = find.byKey(const ValueKey('toggle-sidebar'));
-      final back = find.byKey(const ValueKey('back-to-shelf'));
-      expect(tester.getRect(back).top, lessThan(60));
+      final homeTab = find.byKey(const ValueKey('tab-home'));
+      final bookTab = find.byKey(ValueKey('tab-book-${book.id}'));
+      final handle = find.byKey(const ValueKey('sidebar-edge-handle'));
+      expect(tester.getRect(homeTab).top, lessThan(36));
       expect(
-        tester.getRect(collapse).right,
-        lessThanOrEqualTo(tester.getRect(back).left),
+        tester.getRect(homeTab).right,
+        lessThanOrEqualTo(tester.getRect(bookTab).left),
       );
-      expect(find.text('唯一书名'), findsOneWidget);
+      expect(find.byKey(const ValueKey('toggle-sidebar')), findsNothing);
+      expect(find.byKey(const ValueKey('back-to-shelf')), findsNothing);
       expect(find.text('章节标题'), findsNothing);
       expect(find.byKey(const ValueKey('editor-save-status')), findsOneWidget);
-      await tester.tap(collapse);
+      await tester.tap(handle);
       await tester.pumpAndSettle();
-      expect(back.hitTestable(), findsOneWidget);
-      expect(collapse.hitTestable(), findsOneWidget);
+      expect(homeTab.hitTestable(), findsOneWidget);
+      expect(handle.hitTestable(), findsOneWidget);
       await finishWidget(tester, h);
     },
   );
@@ -120,12 +122,14 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('shelf-grid-view')), findsNothing);
     expect(find.byKey(const ValueKey('shelf-list-view')), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('shelf-search-button')));
+    await tester.pumpAndSettle();
     await tester.enterText(find.byKey(const ValueKey('shelf-search')), 'alp');
     await tester.pump();
     expect(find.text('Beta'), findsNothing);
     expect(find.text('Alpha'), findsOneWidget);
     // 排序下拉的 onChanged 会把焦点交回书架，随后回车打开当前选中作品。
-    await tester.tap(find.text('最近编辑'));
+    await tester.tap(find.byKey(const ValueKey('shelf-sort')));
     await tester.pumpAndSettle();
     await tester.tap(find.text('按书名'));
     await tester.pumpAndSettle();
