@@ -79,6 +79,14 @@ Color selectionFillColor(BuildContext context) =>
 Color hoverSurfaceColor(BuildContext context) =>
     appThemeOf(context).hoverSurface;
 
+/// 浏览器式标签顶栏底槽表面。
+Color tabBarSurfaceColor(BuildContext context) =>
+    appThemeOf(context).tabBarSurface;
+
+/// 非激活标签悬停表面。
+Color tabHoverSurfaceColor(BuildContext context) =>
+    appThemeOf(context).tabHoverSurface;
+
 /// 当前激活表面。
 Color activeSurfaceColor(BuildContext context) =>
     appThemeOf(context).activeSurface;

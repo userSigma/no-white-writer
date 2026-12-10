@@ -64,9 +64,7 @@ void main() {
       final body = find.byKey(const ValueKey('chapter-body'));
       final titleBefore = tester.getRect(title);
       final bodyBefore = tester.getRect(body);
-      final toggle = find.byKey(
-        ValueKey(width >= 1200 ? 'toggle-sidebar' : 'open-chapter-pane'),
-      );
+      final toggle = find.byKey(const ValueKey('sidebar-edge-handle'));
       await tester.tap(toggle);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 80));
@@ -98,7 +96,7 @@ void main() {
     await _pumpEditor(tester, h, book);
 
     expect(_paneWidth(tester), 280);
-    await tester.tap(find.byKey(const ValueKey('toggle-sidebar')));
+    await tester.tap(find.byKey(const ValueKey('sidebar-edge-handle')));
     await _waitIo(tester, () => h.app.settings.settings.sidebarCollapsed);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
@@ -107,7 +105,7 @@ void main() {
     expect(middle, lessThan(280));
 
     // 反向：展开中再次点击，不得继续塌陷到 0。
-    await tester.tap(find.byKey(const ValueKey('toggle-sidebar')));
+    await tester.tap(find.byKey(const ValueKey('sidebar-edge-handle')));
     await _waitIo(tester, () => !h.app.settings.settings.sidebarCollapsed);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
@@ -118,7 +116,7 @@ void main() {
     expect(_paneWidth(tester), 280);
     expect(h.app.settings.settings.sidebarCollapsed, isFalse);
 
-    await tester.tap(find.byKey(const ValueKey('toggle-sidebar')));
+    await tester.tap(find.byKey(const ValueKey('sidebar-edge-handle')));
     await tester.pumpAndSettle();
     expect(_paneWidth(tester), 0);
     expect(h.app.settings.settings.sidebarCollapsed, isTrue);
@@ -137,7 +135,7 @@ void main() {
     final book = await _openBook(tester, h);
     await _pumpEditor(tester, h, book);
     expect(_paneWidth(tester), 280);
-    await tester.tap(find.byKey(const ValueKey('toggle-sidebar')));
+    await tester.tap(find.byKey(const ValueKey('sidebar-edge-handle')));
     await finishIo(
       tester,
       until: () => h.app.settings.settings.sidebarCollapsed,
@@ -148,33 +146,40 @@ void main() {
     await finishWidget(tester, h);
   });
 
-  testWidgets('返回固定左上且收起可达，设置保留侧栏底部', (tester) async {
+  testWidgets('主页标签固定左上且收起可达，设置保留侧栏底部', (tester) async {
     final h = await widgetHarness(tester);
     final book = await _openBook(tester, h);
-    await _pumpEditor(tester, h, book);
+    await tester.binding.setSurfaceSize(const Size(1280, 820));
+    await tester.pump();
+    await tester.pumpWidget(
+      FluentApp(
+        theme: buildFluentTheme(AppThemeData.light),
+        home: workspaceShell(app: h.app, initialBook: book),
+      ),
+    );
+    await finishIo(tester, until: () => editorReady(tester));
 
-    expect(find.byKey(const ValueKey('back-to-shelf')), findsOneWidget);
+    expect(find.byKey(const ValueKey('tab-home')), findsOneWidget);
     expect(find.byKey(const ValueKey('settings-button')), findsOneWidget);
     expect(find.text('导出本章'), findsNothing);
     expect(find.byKey(const ValueKey('open-chapter-pane')), findsNothing);
+    expect(find.byKey(const ValueKey('toggle-sidebar')), findsNothing);
 
-    final Rect back = tester.getRect(
-      find.byKey(const ValueKey('back-to-shelf')),
-    );
+    final Rect homeTab = tester.getRect(find.byKey(const ValueKey('tab-home')));
     final Rect gear = tester.getRect(
       find.byKey(const ValueKey('settings-button')),
     );
     final Rect pane = tester.getRect(
       find.byKey(const ValueKey('sidebar-frame')),
     );
-    expect(back.left, greaterThanOrEqualTo(pane.left));
-    expect(back.center.dx, lessThan(pane.center.dx));
+    expect(homeTab.left, greaterThanOrEqualTo(pane.left));
+    expect(homeTab.center.dx, lessThan(pane.center.dx));
     final Rect bar = tester.getRect(
       find.byKey(const ValueKey('window-title-bar')),
     );
-    expect(back.top, greaterThanOrEqualTo(bar.top));
-    expect(back.bottom, lessThanOrEqualTo(bar.bottom));
-    expect(back.center.dy, closeTo(bar.center.dy, 1));
+    expect(homeTab.top, greaterThanOrEqualTo(bar.top));
+    expect(homeTab.bottom, lessThanOrEqualTo(bar.bottom));
+    expect(homeTab.center.dy, closeTo(bar.center.dy, 2));
     expect(bar.bottom, lessThanOrEqualTo(pane.top));
     expect(gear.right, lessThanOrEqualTo(pane.right));
     expect(gear.left, greaterThanOrEqualTo(pane.left));
@@ -189,11 +194,11 @@ void main() {
       ),
       findsOneWidget,
     );
-    // 目录、设置和状态一起隐藏；左上导航保持可达。
-    await tester.tap(find.byKey(const ValueKey('toggle-sidebar')));
+    // 目录、设置和状态一起隐藏；左上主页标签保持可达。
+    await tester.tap(find.byKey(const ValueKey('sidebar-edge-handle')));
     await tester.pumpAndSettle();
     expect(
-      find.byKey(const ValueKey('back-to-shelf')).hitTestable(),
+      find.byKey(const ValueKey('tab-home')).hitTestable(),
       findsOneWidget,
     );
     expect(find.byKey(const ValueKey('settings-button')), findsNothing);
@@ -210,11 +215,11 @@ void main() {
     final book = await _openBook(tester, h);
     await _pumpEditor(tester, h, book, size: const Size(900, 700));
     await tester.pump(); // 确保 UI 响应窗口尺寸变化
-    expect(find.byKey(const ValueKey('open-chapter-pane')), findsOneWidget);
+    expect(find.byKey(const ValueKey('sidebar-edge-handle')), findsOneWidget);
     expect(find.byKey(const ValueKey('toggle-sidebar')), findsNothing);
     expect(find.byKey(_hostKey, skipOffstage: false), findsOneWidget);
 
-    await tester.tap(find.byKey(const ValueKey('open-chapter-pane')));
+    await tester.tap(find.byKey(const ValueKey('sidebar-edge-handle')));
     await tester.pumpAndSettle();
     final Finder pane = find.byType(ChapterPane, skipOffstage: false);
     expect(pane, findsOneWidget);
@@ -233,7 +238,7 @@ void main() {
     expect(book.volumes.first.title, '未命名卷');
 
     // 重新打开：真实内联卷名草稿点遮罩关闭时先提交，不丢字。
-    await tester.tap(find.byKey(const ValueKey('open-chapter-pane')));
+    await tester.tap(find.byKey(const ValueKey('sidebar-edge-handle')));
     await tester.pumpAndSettle();
     final volume = book.volumes.first;
     await tapWithMouse(
@@ -282,7 +287,7 @@ void main() {
     await _pumpEditor(tester, h, book, size: const Size(1280, 820));
     expect(_paneWidth(tester), 280);
 
-    await tester.tap(find.byKey(const ValueKey('toggle-sidebar')));
+    await tester.tap(find.byKey(const ValueKey('sidebar-edge-handle')));
     await _waitIo(tester, () => h.app.settings.settings.sidebarCollapsed);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 80));
@@ -298,7 +303,7 @@ void main() {
     final h = await widgetHarness(tester);
     final book = await _openBook(tester, h);
     await _pumpEditor(tester, h, book);
-    await tester.tap(find.byKey(const ValueKey('toggle-sidebar')));
+    await tester.tap(find.byKey(const ValueKey('sidebar-edge-handle')));
     await _waitIo(tester, () => h.app.settings.settings.sidebarCollapsed);
     await tester.pumpAndSettle();
     expect(_paneWidth(tester), 0);
@@ -339,7 +344,7 @@ void main() {
     final h = await widgetHarness(tester);
     final book = await _openBook(tester, h);
     await _pumpEditor(tester, h, book);
-    await tester.tap(find.byKey(const ValueKey('toggle-sidebar')));
+    await tester.tap(find.byKey(const ValueKey('sidebar-edge-handle')));
     await _waitIo(tester, () => h.app.settings.settings.sidebarCollapsed);
     await tester.pumpAndSettle();
     expect(_paneWidth(tester), 0);
@@ -410,7 +415,7 @@ void main() {
     );
     await tester.pump();
     expect(h.app.editor.isComposing, isTrue);
-    await tester.tap(find.byKey(const ValueKey('toggle-sidebar')));
+    await tester.tap(find.byKey(const ValueKey('sidebar-edge-handle')));
     await tester.pump(const Duration(milliseconds: 250));
     expect(h.app.settings.settings.sidebarCollapsed, isFalse);
     expect(_paneWidth(tester), 280);
@@ -421,7 +426,7 @@ void main() {
     );
     await tester.pump();
     expect(h.app.editor.isComposing, isFalse);
-    await tester.tap(find.byKey(const ValueKey('toggle-sidebar')));
+    await tester.tap(find.byKey(const ValueKey('sidebar-edge-handle')));
     await _waitIo(tester, () => h.app.settings.settings.sidebarCollapsed);
     await tester.pumpAndSettle();
     expect(_paneWidth(tester), 0);
@@ -444,7 +449,7 @@ void main() {
     final input = find.byKey(ValueKey('volume-name-${volume.id}'));
     await tester.enterText(input, '写盘失败也要留住');
     writer.failing = true;
-    await tester.tap(find.byKey(const ValueKey('toggle-sidebar')));
+    await tester.tap(find.byKey(const ValueKey('sidebar-edge-handle')));
     await finishIo(tester);
     expect(h.app.settings.settings.sidebarCollapsed, isFalse);
     expect(find.byKey(ValueKey('volume-name-${volume.id}')), findsOneWidget);
@@ -461,7 +466,7 @@ void main() {
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await finishIo(tester);
     expect(find.byKey(ValueKey('volume-name-${volume.id}')), findsNothing);
-    await tester.tap(find.byKey(const ValueKey('toggle-sidebar')));
+    await tester.tap(find.byKey(const ValueKey('sidebar-edge-handle')));
     await _waitIo(tester, () => h.app.settings.settings.sidebarCollapsed);
     await tester.pumpAndSettle();
     expect(_paneWidth(tester), 0);

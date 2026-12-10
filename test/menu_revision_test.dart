@@ -167,8 +167,8 @@ void main() {
           ),
         );
         await finishIo(tester, until: () => editorReady(tester));
-        if (width < 1000) {
-          await tester.tap(find.byKey(const ValueKey('open-chapter-pane')));
+        if (width < 1200) {
+          await tester.tap(find.byKey(const ValueKey('sidebar-edge-handle')));
           await tester.pumpAndSettle();
         }
         final volume = book.volumes.first, chapter = volume.chapters.first;

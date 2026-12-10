@@ -10,8 +10,8 @@ import 'core/models.dart';
 import 'core/logging/app_logger.dart';
 import 'core/platform/platform_services.dart';
 import 'state/editor_controller.dart';
-import 'ui/shelf_page.dart';
 import 'ui/window_title_bar.dart';
+import 'ui/workspace_shell.dart';
 import 'ui/theme/app_font.dart';
 import 'ui/theme/live_theme_scope.dart';
 import 'ui/theme/tokens.dart';
@@ -35,7 +35,15 @@ class _NoWhiteWriterAppState extends State<NoWhiteWriterApp> {
   ThemeMode _themeMode = ThemeMode.system;
   AppThemeData? _customTheme;
   String? _exitMessage;
+  String? _errorNotice;
   Future<AppExitResponse>? _pendingExit;
+
+  void _onUncaughtError() {
+    final String? summary = AppLogger.instance.lastUncaughtError.value;
+    if (mounted && summary != null && _errorNotice != summary) {
+      setState(() => _errorNotice = summary);
+    }
+  }
 
   /// 语言切换即时生效：监听 i18n 并重建（builder 里的 I18nScope 由此更新）。
   void _onLanguageChanged() {
@@ -56,6 +64,7 @@ class _NoWhiteWriterAppState extends State<NoWhiteWriterApp> {
     app.i18n.addListener(_onLanguageChanged);
     app.editor.addListener(_syncTitle);
     app.library.addListener(_syncTitle);
+    AppLogger.instance.lastUncaughtError.addListener(_onUncaughtError);
     _lifecycle = AppLifecycleListener(
       onExitRequested: _onExitRequested,
       onStateChange: _onLifecycleState,
@@ -70,6 +79,7 @@ class _NoWhiteWriterAppState extends State<NoWhiteWriterApp> {
     app.i18n.removeListener(_onLanguageChanged);
     app.editor.removeListener(_syncTitle);
     app.library.removeListener(_syncTitle);
+    AppLogger.instance.lastUncaughtError.removeListener(_onUncaughtError);
     super.dispose();
   }
 
@@ -289,6 +299,44 @@ class _NoWhiteWriterAppState extends State<NoWhiteWriterApp> {
                             ),
                           ),
                         ),
+                      )
+                    else if (_errorNotice != null)
+                      Align(
+                        alignment: Alignment.bottomCenter,
+                        child: Padding(
+                          padding: const EdgeInsets.all(16),
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 640),
+                            child: InfoBar(
+                              key: const ValueKey('app-error-notice'),
+                              title: const Text('出现异常，已记录错误日志'),
+                              severity: InfoBarSeverity.error,
+                              action: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Button(
+                                    key: const ValueKey('app-error-open-logs'),
+                                    onPressed: () => unawaited(
+                                      app.platform.revealInFileManager(
+                                        app.paths.logsDir,
+                                      ),
+                                    ),
+                                    child: const Text('打开日志目录'),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Button(
+                                    key: const ValueKey('app-error-dismiss'),
+                                    onPressed: () {
+                                      AppLogger.instance.clearUncaughtNotice();
+                                      setState(() => _errorNotice = null);
+                                    },
+                                    child: const Text('知道了'),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
                       ),
                   ],
                 ),
@@ -299,7 +347,7 @@ class _NoWhiteWriterAppState extends State<NoWhiteWriterApp> {
       },
       home:
           widget.home ??
-          ShelfPage(
+          WorkspaceShell(
             library: app.library,
             editor: app.editor,
             exporter: app.exporter,

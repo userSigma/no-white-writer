@@ -128,9 +128,9 @@ void main() {
         await tester.pumpWidget(FluentApp(home: home));
         if (editor) {
           await finishIo(tester, until: () => editorReady(tester));
-          if (width < 1000) {
+          if (width < 1200) {
             expect(find.byKey(const ValueKey('settings-button')), findsNothing);
-            await tester.tap(find.byKey(const ValueKey('open-chapter-pane')));
+            await tester.tap(find.byKey(const ValueKey('sidebar-edge-handle')));
             await tester.pumpAndSettle();
           }
         }

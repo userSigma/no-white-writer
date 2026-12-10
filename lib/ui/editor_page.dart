@@ -21,6 +21,7 @@ import 'chapter_pane.dart';
 import 'format.dart';
 import 'settings_menu.dart';
 import 'shelf_page.dart';
+import 'sidebar_edge_handle.dart';
 import 'sidebar_transition.dart';
 import 'text_context_menu.dart';
 import 'theme/tokens.dart';
@@ -42,6 +43,8 @@ class EditorPage extends StatefulWidget {
     this.recoveredChapterCount = 0,
     this.volume,
     this.chapter,
+    this.showTitleBar = true,
+    this.onRequestBack,
   });
   final LibraryController library;
   final EditorController editor;
@@ -56,6 +59,12 @@ class EditorPage extends StatefulWidget {
   final BookIndex book;
   final Volume? volume;
   final ChapterMeta? chapter;
+
+  /// 是否在页面内部绘制顶栏；嵌入 [WorkspaceShell] 时由共享标签顶栏接管。
+  final bool showTitleBar;
+
+  /// 嵌入外壳时响应系统返回的回调；为空时走传统路由退出。
+  final Future<void> Function()? onRequestBack;
   @override
   State<EditorPage> createState() => _EditorPageState();
 }
@@ -146,6 +155,10 @@ class _EditorPageState extends State<EditorPage> {
   }
 
   Future<void> _back() async {
+    if (widget.onRequestBack != null) {
+      await widget.onRequestBack!();
+      return;
+    }
     if (_closing || workspace.busy || editor.isComposing || _paneDraft.value) {
       return;
     }
@@ -253,10 +266,8 @@ class _EditorPageState extends State<EditorPage> {
             color: paperOrInk(context),
             child: Column(
               children: [
-                WindowTitleBar(
-                  platform: widget.platform,
-                  leading: _navigation(context),
-                ),
+                if (widget.showTitleBar)
+                  WindowTitleBar(platform: widget.platform),
                 Expanded(child: _body(constraints.maxWidth)),
               ],
             ),
@@ -308,6 +319,8 @@ class _EditorPageState extends State<EditorPage> {
           fit: StackFit.expand,
           children: [
             _writingArea(context),
+            if (!_paneOpen)
+              Positioned(right: 16, bottom: 12, child: _compactStatus(context)),
             // 窄窗中目录会盖住部分正文，点击目录外可先收起。
             if (!_wide && !hidden)
               Positioned.fill(
@@ -376,42 +389,23 @@ class _EditorPageState extends State<EditorPage> {
                 ),
               ),
             ),
+            Positioned(
+              key: const ValueKey('sidebar-edge-handle-layer'),
+              left: paneWidth * value,
+              top: 0,
+              bottom: 0,
+              child: Center(
+                child: SidebarEdgeHandle(
+                  key: const ValueKey('sidebar-edge-handle'),
+                  expanded: _paneOpen,
+                  disabled: _carrierBlocked,
+                  onToggle: _paneOpen ? _closePane : _openPane,
+                ),
+              ),
+            ),
           ],
         );
       },
-    );
-  }
-
-  Widget _navigation(BuildContext context) {
-    final blocked = workspace.editingLocked || _paneDraft.value;
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Tooltip(
-          message: _paneOpen ? '收起目录侧栏' : '展开目录侧栏',
-          child: IconButton(
-            key: ValueKey(
-              _wide
-                  ? 'toggle-sidebar'
-                  : (_paneOpen ? 'close-chapter-pane' : 'open-chapter-pane'),
-            ),
-            icon: const Icon(FluentIcons.side_panel),
-            onPressed: blocked ? null : (_paneOpen ? _closePane : _openPane),
-          ),
-        ),
-        const SizedBox(width: 4),
-        Tooltip(
-          message: '返回作品列表',
-          child: IconButton(
-            key: ValueKey(
-              !_wide && _paneOpen ? 'pane-back-to-shelf' : 'back-to-shelf',
-            ),
-            icon: const Icon(FluentIcons.back),
-            onPressed: blocked ? null : _back,
-          ),
-        ),
-        if (!_paneOpen) ...[const SizedBox(width: 12), _compactStatus(context)],
-      ],
     );
   }
 
@@ -445,21 +439,29 @@ class _EditorPageState extends State<EditorPage> {
     return Tooltip(
       key: const ValueKey('editor-compact-status'),
       message: description,
-      style: const TooltipThemeData(preferBelow: true),
+      style: const TooltipThemeData(preferBelow: false),
       child: Semantics(
         label: description,
         excludeSemantics: true,
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
-            _statusDot(feedback.dot),
-            const SizedBox(width: 6),
-            Text(
-              words,
-              key: const ValueKey('editor-compact-word-count'),
-              style: TextStyle(fontSize: 11, color: mutedTextColor(context)),
-            ),
-          ],
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+          decoration: BoxDecoration(
+            color: cardSurfaceColor(context).withValues(alpha: 0.92),
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: hairlineColor(context)),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              _statusDot(feedback.dot),
+              const SizedBox(width: 6),
+              Text(
+                words,
+                key: const ValueKey('editor-compact-word-count'),
+                style: TextStyle(fontSize: 11, color: mutedTextColor(context)),
+              ),
+            ],
+          ),
         ),
       ),
     );

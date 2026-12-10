@@ -396,7 +396,7 @@ void main() {
     await click.up();
     await finishIo(tester, until: () => editorReady(tester));
     expect(h.app.editor.book?.title, 'Alpha');
-    await tester.tap(find.byKey(const ValueKey('back-to-shelf')));
+    await tester.tap(find.byKey(const ValueKey('tab-home')));
     await finishIo(
       tester,
       until: () => find.text('Beta').evaluate().isNotEmpty,

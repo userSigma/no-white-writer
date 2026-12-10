@@ -110,6 +110,8 @@ void main() {
           theme.menuSurface,
           theme.cardSurface,
           theme.hoverSurface,
+          theme.tabBarSurface,
+          theme.tabHoverSurface,
         ]) {
           expect(
             contrastRatio(theme.bodyText, surface),
