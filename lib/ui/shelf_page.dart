@@ -28,6 +28,7 @@ import 'editor_page.dart';
 import 'export_actions.dart';
 import 'format.dart';
 import 'hover_actions.dart';
+import 'menu_surface.dart';
 import 'settings_menu.dart';
 import 'theme/app_font.dart';
 import 'theme/tokens.dart';
@@ -246,6 +247,7 @@ class _ShelfPageState extends State<ShelfPage> {
               child: const Text('取消'),
             ),
             FilledButton(
+              style: dangerFilledButtonStyle(),
               onPressed: () => Navigator.pop(context, true),
               child: const Text('删除'),
             ),

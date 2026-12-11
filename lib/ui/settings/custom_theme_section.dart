@@ -6,6 +6,7 @@ import '../../core/i18n/i18n.dart';
 import '../../core/models.dart';
 import '../../state/settings_controller.dart';
 import '../breakpoints.dart';
+import '../menu_surface.dart';
 import 'custom_theme_dialog.dart';
 import 'settings_row.dart';
 
@@ -113,6 +114,7 @@ class _CustomThemeSectionState extends State<CustomThemeSection> {
             child: Text(t(context, 'common.cancel')),
           ),
           FilledButton(
+            style: dangerFilledButtonStyle(),
             onPressed: () => Navigator.of(context).pop(true),
             child: Text(t(context, 'common.delete')),
           ),

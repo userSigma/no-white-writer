@@ -6,8 +6,25 @@ import 'theme/tokens.dart';
 
 /// The resting surface has no stroke. Keyboard focus remains a separate layer.
 const borderlessMenuShape = RoundedRectangleBorder(
-  borderRadius: BorderRadius.all(Radius.circular(4)),
+  borderRadius: BorderRadius.all(Radius.circular(5)),
   side: BorderSide.none,
+);
+
+/// 危险删除确认主按钮样式（朱膘红实底 + 白字）。
+ButtonStyle dangerFilledButtonStyle() => ButtonStyle(
+  backgroundColor: WidgetStateProperty.resolveWith((states) {
+    if (states.contains(WidgetState.disabled)) {
+      return AppColors.danger.withValues(alpha: 0.45);
+    }
+    if (states.contains(WidgetState.pressed)) {
+      return AppColors.dangerPressed;
+    }
+    if (states.contains(WidgetState.hovered)) {
+      return const Color(0xFFCE4739);
+    }
+    return AppColors.danger;
+  }),
+  foregroundColor: const WidgetStatePropertyAll(Colors.white),
 );
 
 ButtonStyle borderlessRowStyle({
@@ -40,12 +57,18 @@ class AppMenuSurface extends StatelessWidget {
     padding: const EdgeInsets.all(5),
     decoration: BoxDecoration(
       color: menuSurfaceColor(context),
-      borderRadius: BorderRadius.circular(4),
+      borderRadius: BorderRadius.circular(8),
+      border: Border.all(color: hairlineColor(context)),
       boxShadow: const [
         BoxShadow(
-          color: Color(0x26000000),
-          blurRadius: 12,
-          offset: Offset(0, 4),
+          color: Color(0x22000000),
+          blurRadius: 16,
+          offset: Offset(0, 6),
+        ),
+        BoxShadow(
+          color: Color(0x10000000),
+          blurRadius: 4,
+          offset: Offset(0, 1),
         ),
       ],
     ),

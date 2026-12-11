@@ -287,7 +287,8 @@ class _MenuTreeState extends State<_MenuTree> {
     List<MenuAction> actions,
     double maxHeight,
   ) {
-    var height = actions.length * appMenuRowHeight(context) + 10.0;
+    // 10px AppMenuSurface 内边距 + 上下各 1px 发丝描边。
+    var height = actions.length * appMenuRowHeight(context) + 12.0;
     if (_hasDivider(actions)) height += _dividerHeight;
     return math.min(height, math.max(1, maxHeight - 16)).toDouble();
   }

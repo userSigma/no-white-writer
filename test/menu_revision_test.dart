@@ -3,8 +3,12 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:no_white_writer/app.dart';
 import 'package:no_white_writer/state/library_controller.dart';
 import 'package:no_white_writer/ui/context_menu.dart';
+import 'package:no_white_writer/ui/export_notice.dart';
+import 'package:no_white_writer/ui/menu_surface.dart';
+import 'package:no_white_writer/ui/settings/custom_theme_section.dart';
 import 'package:no_white_writer/ui/theme/tokens.dart';
 
 import 'support/page_harness.dart';
@@ -363,4 +367,248 @@ void main() {
     expect(find.byKey(const ValueKey('context-menu')), findsNothing);
     await finishWidget(tester, h);
   });
+
+  for (final brightness in Brightness.values) {
+    testWidgets(
+      'AppMenuSurface 采用 8px 圆角和 1px 发丝描边，菜单项保持 5px 无描边 $brightness',
+      (tester) async {
+        final h = await widgetHarness(tester);
+        await tester.pumpWidget(
+          FluentApp(
+            theme: buildFluentTheme(AppThemeData.builtinFor(brightness)),
+            home: Builder(
+              builder: (context) => Button(
+                onPressed: () =>
+                    showContextMenu(context, const Offset(100, 100), const [
+                      MenuAction('rename', '重命名'),
+                      MenuAction('delete', '删除', destructive: true),
+                    ]),
+                child: const Text('打开面板'),
+              ),
+            ),
+          ),
+        );
+        await tester.tap(find.text('打开面板'));
+        await tester.pumpAndSettle();
+
+        final surfaceFinder = find.byType(AppMenuSurface);
+        expect(surfaceFinder, findsOneWidget);
+        final outerContainer = tester.widget<Container>(
+          find
+              .descendant(of: surfaceFinder, matching: find.byType(Container))
+              .first,
+        );
+        final outerDeco = outerContainer.decoration! as BoxDecoration;
+        final ctx = tester.element(surfaceFinder);
+        expect(outerDeco.color, menuSurfaceColor(ctx));
+        expect(outerDeco.borderRadius, BorderRadius.circular(8));
+        expect(outerDeco.border, Border.all(color: hairlineColor(ctx)));
+        expect(outerDeco.boxShadow, hasLength(2));
+
+        final innerMenu = find.byKey(const ValueKey('context-menu'));
+        final innerDeco =
+            tester.widget<Container>(innerMenu).decoration! as BoxDecoration;
+        expect(innerDeco.border, isNull);
+
+        final buttons = tester.widgetList<Button>(
+          find.descendant(of: innerMenu, matching: find.byType(Button)),
+        );
+        expect(buttons, isNotEmpty);
+        for (final button in buttons) {
+          expectBorderless(button);
+          final shape =
+              button.style?.shape?.resolve({}) as RoundedRectangleBorder;
+          expect(
+            shape.borderRadius,
+            const BorderRadius.all(Radius.circular(5)),
+          );
+        }
+
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        await finishWidget(tester, h);
+      },
+    );
+  }
+
+  testWidgets('dangerFilledButtonStyle 与书籍/卷章/自定义主题删除确认按钮使用朱膘红样式', (
+    tester,
+  ) async {
+    void expectDangerStyle(ButtonStyle? style) {
+      expect(style, isNotNull);
+      expect(style!.backgroundColor?.resolve({}), AppColors.danger);
+      expect(
+        style.backgroundColor?.resolve({WidgetState.hovered}),
+        const Color(0xFFCE4739),
+      );
+      expect(
+        style.backgroundColor?.resolve({WidgetState.pressed}),
+        AppColors.dangerPressed,
+      );
+      expect(
+        style.backgroundColor?.resolve({WidgetState.disabled}),
+        AppColors.danger.withValues(alpha: 0.45),
+      );
+      expect(style.foregroundColor?.resolve({}), Colors.white);
+    }
+
+    expectDangerStyle(dangerFilledButtonStyle());
+
+    final h = await widgetHarness(tester);
+    final summary = (await tester.runAsync(
+      () => h.app.library.createBook('删除确认色'),
+    ))!;
+    final book = (await tester.runAsync(
+      () => h.app.library.openBook(summary),
+    ))!;
+    final volume = book.volumes.first;
+    final chapter = volume.chapters.first;
+    await tester.runAsync(
+      () => h.app.library.setVolumeExpanded(book, volume.id, true),
+    );
+    final customTheme = h.app.settings.addCustomTheme(
+      background: 0xFFFAF9F5,
+      accent: 0xFF006D87,
+      name: '待删主题',
+    )!;
+
+    // 1. 书架删除作品确认框
+    await tester.pumpWidget(
+      NoWhiteWriterApp(
+        app: h.app,
+        home: shelfPage(app: h.app),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tapWithMouse(tester, find.byKey(ValueKey('book-menu-${summary.id}')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('删除'));
+    await tester.pumpAndSettle();
+    final bookDeleteBtn = tester.widget<FilledButton>(
+      find.widgetWithText(FilledButton, '删除'),
+    );
+    expectDangerStyle(bookDeleteBtn.style);
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+
+    // 2. 编辑器卷与章删除确认框
+    await tester.pumpWidget(
+      NoWhiteWriterApp(
+        app: h.app,
+        home: editorPage(app: h.app, book: book),
+      ),
+    );
+    await finishIo(tester, until: () => editorReady(tester));
+
+    await tapWithMouse(
+      tester,
+      find.byKey(ValueKey('volume-menu-${volume.id}')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('删除卷'));
+    await tester.pumpAndSettle();
+    final volumeDeleteBtn = tester.widget<FilledButton>(
+      find.widgetWithText(FilledButton, '删除'),
+    );
+    expectDangerStyle(volumeDeleteBtn.style);
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+
+    await tapWithMouse(
+      tester,
+      find.byKey(ValueKey('chapter-menu-${chapter.id}')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('删除章'));
+    await tester.pumpAndSettle();
+    final chapterDeleteBtn = tester.widget<FilledButton>(
+      find.widgetWithText(FilledButton, '删除'),
+    );
+    expectDangerStyle(chapterDeleteBtn.style);
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+
+    // 3. 自定义主题删除确认框
+    await tester.pumpWidget(
+      NoWhiteWriterApp(
+        app: h.app,
+        home: ScaffoldPage(
+          content: CustomThemeSection(
+            settings: h.app.settings,
+            blocked: false,
+            onModalChanged: (_) {},
+            notice: (_, {error = false}) {},
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('settings-theme-manage')));
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(ValueKey('custom-theme-delete-${customTheme.id}')),
+    );
+    await tester.pumpAndSettle();
+    final themeDeleteBtn = tester.widget<FilledButton>(
+      find.widgetWithText(FilledButton, '删除'),
+    );
+    expectDangerStyle(themeDeleteBtn.style);
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+
+    await finishWidget(tester, h);
+  });
+
+  for (final brightness in Brightness.values) {
+    testWidgets('showExportNotice 路径使用 6px 内嵌预览框且打开失败呈危险色 $brightness', (
+      tester,
+    ) async {
+      final h = await widgetHarness(tester);
+      await tester.pumpWidget(
+        FluentApp(
+          theme: buildFluentTheme(AppThemeData.builtinFor(brightness)),
+          home: Builder(
+            builder: (context) => Button(
+              onPressed: () => showExportNotice(
+                context,
+                title: '导出成功',
+                message: '已导出至：',
+                filePath: 'C:/exports/demo.txt',
+                openDirectory: (_) => Future.error('dir missing'),
+              ),
+              child: const Text('打开导出弹窗'),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('打开导出弹窗'));
+      await tester.pumpAndSettle();
+
+      final boxFinder = find.byKey(const ValueKey('export-result-path-box'));
+      expect(boxFinder, findsOneWidget);
+      expect(
+        find.descendant(
+          of: boxFinder,
+          matching: find.byKey(const ValueKey('export-result-path')),
+        ),
+        findsOneWidget,
+      );
+      final boxDeco =
+          tester.widget<Container>(boxFinder).decoration! as BoxDecoration;
+      final ctx = tester.element(boxFinder);
+      expect(boxDeco.color, paperOrInk(ctx));
+      expect(boxDeco.borderRadius, BorderRadius.circular(6));
+      expect(boxDeco.border, Border.all(color: hairlineColor(ctx)));
+
+      await tester.tap(find.byKey(const ValueKey('export-open-directory')));
+      await tester.pumpAndSettle();
+      final errFinder = find.byKey(const ValueKey('export-open-error'));
+      expect(errFinder, findsOneWidget);
+      expect(tester.widget<Text>(errFinder).style?.color, dangerColor(ctx));
+
+      await tester.tap(find.byKey(const ValueKey('export-close')));
+      await tester.pumpAndSettle();
+      await finishWidget(tester, h);
+    });
+  }
 }

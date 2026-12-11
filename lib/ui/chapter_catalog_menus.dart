@@ -9,6 +9,7 @@ import 'chapter_drag_interaction.dart';
 import 'chapter_volume_name_editor.dart';
 import 'context_menu.dart';
 import 'export_actions.dart';
+import 'menu_surface.dart';
 import 'text_context_menu.dart';
 import 'numbering_settings_dialog.dart';
 
@@ -300,6 +301,7 @@ Future<bool> _confirm(BuildContext context, String title) async =>
             child: Text(t(context, 'common.cancel')),
           ),
           FilledButton(
+            style: dangerFilledButtonStyle(),
             onPressed: () => Navigator.pop(context, true),
             child: Text(t(context, 'common.delete')),
           ),
