@@ -1,6 +1,6 @@
+import 'package:fluent_ui/fluent_ui.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:no_white_writer/app.dart';
 import 'package:no_white_writer/ui/theme/app_font.dart';
@@ -79,6 +79,118 @@ void main() {
     expect(numberStyle.fontFamily, kLiteraryFontFamily);
     expect(numberStyle.fontSize, 14);
     expect(numberStyle.color, mutedTextColor(tester.element(numberFinder)));
+
+    final book = h.app.editor.book!;
+    final chapter = h.app.editor.chapter!;
+    final activeBookTabText = renderedStyle(
+      tester,
+      find.descendant(
+        of: find.byKey(ValueKey('tab-book-${book.id}')),
+        matching: find.text('字体样章'),
+      ),
+    );
+    expect(activeBookTabText.fontFamily, kSystemUiFontFamily);
+    expect(activeBookTabText.fontWeight, FontWeight.w400);
+
+    final volume = book.volumeOfChapter(chapter.id)!;
+    final chapterButton = find.byKey(ValueKey('select-chapter-${chapter.id}'));
+    if (chapterButton.evaluate().isEmpty) {
+      await tester.tap(find.byKey(ValueKey('toggle-volume-${volume.id}')));
+      await tester.pumpAndSettle();
+    }
+    expect(chapterButton, findsOneWidget);
+    final activeChapterRowText = renderedStyle(
+      tester,
+      find.descendant(of: chapterButton, matching: find.byType(Text)).first,
+    );
+    expect(activeChapterRowText.fontFamily, kSystemUiFontFamily);
+    expect(activeChapterRowText.fontWeight, FontWeight.normal);
+    await finishWidget(tester, h);
+  });
+
+  test('buildFluentTheme 为全部 Typography 槽位绑定系统简体字体且不含 w300', () {
+    for (final appTheme in <AppThemeData>[
+      AppThemeData.light,
+      AppThemeData.dark,
+    ]) {
+      final fluent = buildFluentTheme(appTheme);
+      final styles = <TextStyle?>[
+        fluent.typography.display,
+        fluent.typography.titleLarge,
+        fluent.typography.title,
+        fluent.typography.subtitle,
+        fluent.typography.bodyLarge,
+        fluent.typography.bodyStrong,
+        fluent.typography.body,
+        fluent.typography.caption,
+      ];
+      for (final style in styles) {
+        expect(style, isNotNull);
+        expect(style!.fontFamily, kSystemUiFontFamily);
+        expect(style.fontFamilyFallback, kSystemUiFontFallback);
+      }
+      expect(fluent.typography.caption!.fontWeight, FontWeight.normal);
+    }
+  });
+
+  testWidgets('设置分类与主题色卡在嵌套 FluentTheme 下仍使用系统简体字体且选中不加粗', (tester) async {
+    final h = await widgetHarness(tester, width: 1280);
+    await tester.pumpWidget(NoWhiteWriterApp(app: h.app));
+    await tester.pumpAndSettle();
+
+    final homeTabText = renderedStyle(
+      tester,
+      find.descendant(
+        of: find.byKey(const ValueKey('tab-home')),
+        matching: find.text('书架'),
+      ),
+    );
+    expect(homeTabText.fontFamily, kSystemUiFontFamily);
+    expect(homeTabText.fontWeight, FontWeight.w400);
+
+    await tester.tap(find.byKey(const ValueKey('settings-button')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('settings-menu')), findsOneWidget);
+
+    final theme = appThemeOf(
+      tester.element(
+        find.byKey(const ValueKey('settings-category-appearance')),
+      ),
+    );
+    for (final entry in <String, String>{
+      'appearance': '外观',
+      'editor': '编辑器',
+      'files': '文件',
+      'about': '关于',
+    }.entries) {
+      final finder = find.descendant(
+        of: find.byKey(ValueKey('settings-category-${entry.key}')),
+        matching: find.text(entry.value),
+      );
+      final style = renderedStyle(tester, finder);
+      expect(style.fontFamily, kSystemUiFontFamily);
+      expect(style.fontFamilyFallback, kSystemUiFontFallback);
+      expect(style.fontWeight, FontWeight.normal);
+      expect(
+        style.color,
+        entry.key == 'appearance' ? theme.accentText : theme.bodyText,
+      );
+    }
+
+    final selectedSwatchStyle = renderedStyle(
+      tester,
+      find.descendant(
+        of: find.byKey(const ValueKey('theme-card-system')),
+        matching: find.text('跟随系统'),
+      ),
+    );
+    expect(selectedSwatchStyle.fontFamily, kSystemUiFontFamily);
+    expect(selectedSwatchStyle.fontFamilyFallback, kSystemUiFontFallback);
+    expect(selectedSwatchStyle.fontWeight, FontWeight.normal);
+    expect(selectedSwatchStyle.color, theme.accentText);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
     await finishWidget(tester, h);
   });
 

@@ -483,9 +483,7 @@ class _ChapterPaneState extends State<ChapterPane> {
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
                                 fontSize: 13,
-                                fontWeight: active
-                                    ? FontWeight.w600
-                                    : FontWeight.normal,
+                                fontWeight: FontWeight.normal,
                                 color:
                                     effectiveChapterNumbering(w.book, volume) ==
                                             null &&

@@ -175,7 +175,13 @@ void main() {
       find.descendant(of: current, matching: find.text('外观')),
     );
     expect(activeText.style?.color, theme.accentText);
-    expect(activeText.style?.fontWeight, FontWeight.w600);
+    expect(activeText.style?.fontWeight, FontWeight.normal);
+    final inactive = find.byKey(const ValueKey('settings-category-editor'));
+    final inactiveText = tester.widget<Text>(
+      find.descendant(of: inactive, matching: find.text('编辑器')),
+    );
+    expect(inactiveText.style?.color, theme.bodyText);
+    expect(inactiveText.style?.fontWeight, FontWeight.normal);
     await finishWidget(tester, h);
   });
 

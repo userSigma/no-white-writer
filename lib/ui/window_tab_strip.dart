@@ -407,9 +407,7 @@ class _PinnedHomeTabState extends State<_PinnedHomeTab> {
                             '书架',
                             style: TextStyle(
                               fontSize: 12.5,
-                              fontWeight: active
-                                  ? FontWeight.w600
-                                  : FontWeight.w400,
+                              fontWeight: FontWeight.w400,
                               color: foreground,
                             ),
                           ),
@@ -555,7 +553,7 @@ class _BookTabTileState extends State<_BookTabTile> {
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     fontSize: 12,
-                    fontWeight: active ? FontWeight.w600 : FontWeight.w400,
+                    fontWeight: FontWeight.w400,
                     color: active || _hovered
                         ? bodyTextColor(context)
                         : mutedTextColor(context),

@@ -337,7 +337,7 @@ class _ThemeSwatchCard extends StatelessWidget {
       softWrap: true,
       style: TextStyle(
         fontSize: 12,
-        fontWeight: selected ? FontWeight.w600 : FontWeight.normal,
+        fontWeight: FontWeight.normal,
         color: selected ? accentTextColor(context) : bodyTextColor(context),
       ),
     );

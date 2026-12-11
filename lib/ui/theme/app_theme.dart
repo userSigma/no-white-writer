@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:fluent_ui/fluent_ui.dart';
 
 import '../../core/models.dart';
+import 'app_font.dart';
 import 'tokens.dart';
 
 /// 可参数化主题模型：全应用取色的唯一来源。
@@ -241,6 +242,11 @@ double _contrastRatio(Color first, Color second) {
 FluentThemeData buildFluentTheme(AppThemeData theme) {
   return FluentThemeData(
     brightness: theme.brightness,
+    fontFamily: kSystemUiFontFamily,
+    typography: _buildSystemTypography(
+      brightness: theme.brightness,
+      color: theme.bodyText,
+    ),
     accentColor: _accentSwatch(theme.accent, builtin: theme.builtin),
     // 主按钮状态使用与当前强调色对比最高的黑/白文字。
     resources: theme.builtin
@@ -301,4 +307,27 @@ AccentColor _accentSwatch(Color accent, {required bool builtin}) {
     'dark1': shift(-0.10),
     'dark2': shift(-0.20),
   });
+}
+
+Typography _buildSystemTypography({
+  required Brightness brightness,
+  required Color color,
+}) {
+  final base = Typography.fromBrightness(brightness: brightness, color: color);
+  TextStyle? withSystemFont(TextStyle? style, {FontWeight? fontWeight}) =>
+      style?.copyWith(
+        fontFamily: kSystemUiFontFamily,
+        fontFamilyFallback: kSystemUiFontFallback,
+        fontWeight: fontWeight,
+      );
+  return Typography.raw(
+    display: withSystemFont(base.display),
+    titleLarge: withSystemFont(base.titleLarge),
+    title: withSystemFont(base.title),
+    subtitle: withSystemFont(base.subtitle),
+    bodyLarge: withSystemFont(base.bodyLarge),
+    bodyStrong: withSystemFont(base.bodyStrong),
+    body: withSystemFont(base.body),
+    caption: withSystemFont(base.caption, fontWeight: FontWeight.normal),
+  );
 }

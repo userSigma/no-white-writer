@@ -92,7 +92,7 @@ class _SettingsCategoriesState extends State<SettingsCategories> {
                   color: active
                       ? accentTextColor(context)
                       : bodyTextColor(context),
-                  fontWeight: active ? FontWeight.w600 : FontWeight.normal,
+                  fontWeight: FontWeight.normal,
                 ),
               ),
             ),
