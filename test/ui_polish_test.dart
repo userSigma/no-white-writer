@@ -20,13 +20,14 @@ double menuOpacity(WidgetTester tester, Finder button) {
 }
 
 void main() {
-  test('内置棕红强调色不改变纯白纯黑与自定义主题', () {
-    expect(AppColors.cinnabar, const Color(0xFF8C3A2B));
-    expect(AppThemeData.light.background, Colors.white);
-    expect(AppThemeData.dark.background, Colors.black);
+  test('内置苍翠强调色保留三层表面与自定义主题', () {
+    expect(AppColors.ruanCui, const Color(0xFF006D87));
+    expect(AppColors.faCui, const Color(0xFF108B96));
+    expect(AppThemeData.light.background, AppColors.paper);
+    expect(AppThemeData.dark.background, AppColors.ink);
     for (final brightness in Brightness.values) {
       final theme = buildFluentTheme(AppThemeData.builtinFor(brightness));
-      expect(theme.accentColor.normal, const Color(0xFF8C3A2B));
+      expect(theme.accentColor.normal, AppColors.ruanCui);
     }
     final custom = AppThemeData.fromCustom(
       CustomTheme(
@@ -93,7 +94,7 @@ void main() {
         tester.widget<Container>(cover).decoration! as BoxDecoration;
     final border = decoration.border! as Border;
     expect(border.top.width, 1);
-    expect(border.top.color, isNot(AppColors.cinnabar));
+    expect(border.top.color, isNot(AppColors.ruanCui));
     expect(decoration.boxShadow, isNotEmpty, reason: '常态保留轻微封面阴影');
     await finishWidget(tester, h);
   });

@@ -138,13 +138,13 @@ void main() {
       if (gate != null && !gate.isCompleted) gate.complete();
     });
     _expectFooterStatus(tester);
-    expect(_statusColor(tester), const Color(0xFF5C8A57));
+    expect(_statusColor(tester), AppColors.saveClean);
     await tester.enterText(find.byKey(const ValueKey('chapter-body')), '甲乙丙');
     await tester.pump();
     expect(h.app.editor.state, SaveState.dirty);
     expect(tester.widget<Text>(find.byKey(_label)).data, '未保存');
     expect(tester.widget<Text>(find.byKey(_words)).data, '3 字');
-    expect(_statusColor(tester), const Color(0xFFC08A2E));
+    expect(_statusColor(tester), AppColors.saveDirty);
     writer.holdIndex = Completer<void>();
     writer.failIndex = true;
     final saving = h.app.editor.flush();
@@ -161,7 +161,7 @@ void main() {
     await finishIo(tester, until: () => saved != null);
     expect(saved, isFalse);
     expect(tester.widget<Text>(find.byKey(_label)).data, '保存失败');
-    expect(_statusColor(tester), const Color(0xFFC0392B));
+    expect(_statusColor(tester), AppColors.saveFailed);
     expect(tester.widget<Text>(find.byKey(_words)).data, '3 字');
     _expectFooterStatus(tester);
     writer.holdIndex = null;
@@ -169,7 +169,7 @@ void main() {
     await tester.runAsync(() => h.app.editor.flush());
     await tester.pump();
     expect(tester.widget<Text>(find.byKey(_label)).data, startsWith('已保存 · '));
-    expect(_statusColor(tester), const Color(0xFF5C8A57));
+    expect(_statusColor(tester), AppColors.saveClean);
     await finishWidget(tester, h);
   });
 

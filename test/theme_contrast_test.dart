@@ -9,12 +9,70 @@ double contrastRatio(Color first, Color second) {
 }
 
 void main() {
+  test(
+    '0.3.5 color contract for tokens, builtin themes, and spine palette',
+    () {
+      expect(AppColors.ruanCui, const Color(0xFF006D87));
+      expect(AppColors.faCui, const Color(0xFF108B96));
+      expect(AppColors.faCuiOnDark, const Color(0xFF3DB0BA));
+
+      expect(AppColors.saveClean, AppColors.faCui);
+      expect(AppColors.saveDirty, const Color(0xFFC6923A));
+      expect(AppColors.danger, const Color(0xFFC03F32));
+      expect(AppColors.dangerPressed, const Color(0xFFA33226));
+      expect(AppColors.saveFailed, AppColors.danger);
+
+      const light = AppThemeData.light;
+      expect(light.troughSurface, const Color(0xFFF2F0EA));
+      expect(light.tabBarSurface, const Color(0xFFF2F0EA));
+      expect(light.background, const Color(0xFFFAF9F5));
+      expect(light.cardSurface, const Color(0xFFFFFFFF));
+      expect(light.menuSurface, const Color(0xFFFFFFFF));
+      expect(light.hairline, const Color(0xFFE4E1DA));
+      expect(light.bodyText, const Color(0xFF262522));
+      expect(light.mutedText, const Color(0xFF6E6A63));
+      expect(light.hintText, const Color(0xFFA39E95));
+      expect(
+        contrastRatio(light.hintText, light.background),
+        inInclusiveRange(2.4, 3.6),
+      );
+
+      const dark = AppThemeData.dark;
+      expect(dark.troughSurface, const Color(0xFF181515));
+      expect(dark.tabBarSurface, const Color(0xFF181515));
+      expect(dark.background, const Color(0xFF292A2F));
+      expect(dark.cardSurface, const Color(0xFF33353C));
+      expect(dark.menuSurface, const Color(0xFF33353C));
+      expect(dark.hairline, const Color(0xFF3F414A));
+      expect(dark.bodyText, const Color(0xFFECE8E1));
+      expect(dark.mutedText, const Color(0xFF9E9D99));
+      expect(dark.hintText, const Color(0xFF6B6C72));
+      expect(
+        dark.cardSurface.computeLuminance(),
+        greaterThan(dark.background.computeLuminance()),
+      );
+      expect(
+        dark.background.computeLuminance(),
+        greaterThan(dark.troughSurface.computeLuminance()),
+      );
+
+      expect(AppColors.spinePalette, const <Color>[
+        Color(0xFF003460),
+        Color(0xFF006D87),
+        Color(0xFF108B96),
+        Color(0xFF2A6E3F),
+        Color(0xFF698E6A),
+        Color(0xFF4EA865),
+      ]);
+    },
+  );
+
   test('mid-gray custom background derives readable body and muted text', () {
     const theme = AppThemeData(
       id: 'custom:gray',
       name: '灰',
       background: Color(0xFFAAAAAA),
-      accent: AppColors.cinnabar,
+      accent: AppColors.ruanCui,
     );
     expect(
       contrastRatio(theme.bodyText, theme.background),
@@ -30,12 +88,17 @@ void main() {
   test(
     'readable emphasis keeps brand hue rather than replacing it with white',
     () {
-      expect(AppThemeData.light.accentText, AppColors.cinnabar);
-      final theme = AppThemeData.dark;
-      expect(theme.accent, AppColors.cinnabar);
+      expect(AppThemeData.light.accentText, AppColors.ruanCui);
+      const theme = AppThemeData.dark;
+      expect(theme.accent, AppColors.faCui);
+      expect(theme.accentText, AppColors.faCuiOnDark);
       expect(theme.accentText, isNot(AppColors.paper));
       expect(
         contrastRatio(theme.accentText, theme.background),
+        greaterThanOrEqualTo(4.5),
+      );
+      expect(
+        contrastRatio(theme.accentText, theme.menuSurface),
         greaterThanOrEqualTo(4.5),
       );
       expect(
@@ -82,6 +145,7 @@ void main() {
   test('dark menu is opaque and distinct from black content', () {
     final theme = buildFluentTheme(AppThemeData.dark);
     expect(theme.menuColor, isNot(AppColors.ink));
+    expect(theme.menuColor, isNot(AppColors.ziInk));
     expect(theme.menuColor.a, 1);
     expect(theme.menuColor, theme.acrylicBackgroundColor);
     expect(theme.menuColor, theme.acrylicFallbackColor);
@@ -89,7 +153,8 @@ void main() {
 
   test('custom gray and extreme accents remain legible across UI surfaces', () {
     const accents = <Color>[
-      AppColors.cinnabar,
+      AppColors.ruanCui,
+      AppColors.faCui,
       Color(0xFF000000),
       Color(0xFFFFFFFF),
       Color(0xFFFFFF00),
@@ -110,6 +175,7 @@ void main() {
           theme.menuSurface,
           theme.cardSurface,
           theme.hoverSurface,
+          theme.troughSurface,
           theme.tabBarSurface,
           theme.tabHoverSurface,
         ]) {

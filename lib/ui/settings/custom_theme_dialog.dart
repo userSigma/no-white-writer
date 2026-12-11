@@ -37,20 +37,23 @@ class CustomThemeDialog extends StatefulWidget {
 class _CustomThemeDialogState extends State<CustomThemeDialog> {
   static const List<Color> _backgroundPresets = <Color>[
     Color(0xFFFFFFFF),
+    Color(0xFFFAF9F5),
+    Color(0xFFF2F0EA),
     Color(0xFFFDF6EC),
     Color(0xFFF5F0E6),
     Color(0xFFEFE6D5),
     Color(0xFFF0F4EF),
     Color(0xFFEAF2F0),
-    Color(0xFFE8E0D0),
+    Color(0xFF292A2F),
     Color(0xFF1E1F22),
     Color(0xFF26272B),
-    Color(0xFF2B2D31),
-    Color(0xFF141414),
+    Color(0xFF181515),
     Color(0xFF000000),
   ];
 
   static const List<Color> _accentPresets = <Color>[
+    AppColors.ruanCui,
+    AppColors.faCui,
     Color(0xFFA6402B),
     Color(0xFFC9795F),
     Color(0xFF8E3524),
@@ -65,7 +68,7 @@ class _CustomThemeDialogState extends State<CustomThemeDialog> {
 
   late final TextEditingController _name;
   Color _background = AppColors.paper;
-  Color _accent = AppColors.cinnabar;
+  Color _accent = AppColors.ruanCui;
 
   @override
   void initState() {

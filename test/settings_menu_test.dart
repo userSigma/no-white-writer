@@ -455,7 +455,7 @@ void main() {
 
     await tester.tap(find.byKey(const ValueKey('settings-theme')));
     await finishIo(tester);
-    await tester.tap(find.text('深色（纯黑）'));
+    await tester.tap(find.text('深色'));
     await finishIo(tester);
     expect(h.app.settings.themeMode, 'dark');
 
@@ -503,10 +503,10 @@ void main() {
     await _openSettings(tester);
     await tester.tap(find.byKey(const ValueKey('settings-theme')));
     await finishIo(tester);
-    expect(find.text('浅色（纯白）'), findsOneWidget);
+    expect(find.text('浅色'), findsOneWidget);
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await finishIo(tester);
-    expect(find.text('浅色（纯白）'), findsNothing);
+    expect(find.text('浅色'), findsNothing);
     expect(find.byKey(const ValueKey('settings-menu')), findsOneWidget);
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await finishIo(tester);
@@ -528,7 +528,7 @@ void main() {
     );
     await tester.tap(find.byKey(const ValueKey('settings-theme')));
     await finishIo(tester);
-    await tester.tap(find.text('深色（纯黑）'));
+    await tester.tap(find.text('深色'));
     await finishIo(tester);
     expect(h.app.settings.themeMode, 'dark');
     expect(

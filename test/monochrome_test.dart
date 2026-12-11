@@ -10,45 +10,47 @@ import 'package:no_white_writer/ui/theme/tokens.dart';
 import 'support/widget_harness.dart';
 
 void main() {
-  test('纯白纯黑内容底色及既有 Fluent 配置保持，品牌色统一暖棕红', () {
-    expect(AppColors.paper, const Color(0xFFFFFFFF));
-    expect(AppColors.ink, const Color(0xFF000000));
-    expect(AppColors.textOnPaper, const Color(0xFF2B2A27));
-    expect(AppColors.textOnInk, const Color(0xFFEDE8DF));
-    expect(AppColors.cinnabar, const Color(0xFF8C3A2B));
-    expect(AppColors.cinnabarSoft, const Color(0xFFB76B5C));
-    expect(AppColors.hairlineOnPaper, const Color(0xFFE3DACB));
-    expect(AppColors.hairlineOnInk, const Color(0xFF2B2D31));
-    expect(AppColors.mutedOnPaper, const Color(0xFF7A7267));
-    expect(AppColors.mutedOnInk, const Color(0xFF9A948A));
+  test('素纸/螺青三层表面底色及既有 Fluent 配置保持，品牌色统一苍翠', () {
+    expect(AppColors.paper, const Color(0xFFFAF9F5));
+    expect(AppColors.ink, const Color(0xFF292A2F));
+    expect(AppColors.textOnPaper, const Color(0xFF262522));
+    expect(AppColors.textOnInk, const Color(0xFFECE8E1));
+    expect(AppColors.ruanCui, const Color(0xFF006D87));
+    expect(AppColors.faCui, const Color(0xFF108B96));
+    expect(AppColors.faCuiOnDark, const Color(0xFF3DB0BA));
+    expect(AppColors.hairlineOnPaper, const Color(0xFFE4E1DA));
+    expect(AppColors.hairlineOnInk, const Color(0xFF3F414A));
+    expect(AppColors.mutedOnPaper, const Color(0xFF6E6A63));
+    expect(AppColors.mutedOnInk, const Color(0xFF9E9D99));
     for (final b in Brightness.values) {
-      final t = buildFluentTheme(AppThemeData.builtinFor(b));
-      final bg = b == Brightness.light ? Colors.white : Colors.black;
+      final appTheme = AppThemeData.builtinFor(b);
+      final t = buildFluentTheme(appTheme);
+      final bg = b == Brightness.light ? AppColors.paper : AppColors.ink;
       final original = FluentThemeData(
         brightness: b,
         scaffoldBackgroundColor: bg,
         accentColor: AccentColor.swatch(const {
-          'normal': Color(0xFF8C3A2B),
-          'light1': Color(0xFFB76B5C),
-          'light2': Color(0xFFD6A397),
-          'dark1': Color(0xFF702E22),
-          'dark2': Color(0xFF54231A),
+          'darkest': Color(0xFF003240),
+          'darker': Color(0xFF004354),
+          'dark': Color(0xFF00576C),
+          'normal': Color(0xFF006D87),
+          'light': Color(0xFF006D87),
+          'lighter': Color(0xFF006D87),
+          'lightest': Color(0xFF108B96),
         }),
       );
       expect(t.scaffoldBackgroundColor, bg);
       // 菜单的三种表面保持同色不透明，但与内容背景分层。
       final menuSurface = b == Brightness.light
-          ? const Color(0xFFFCFAF5)
-          : const Color(0xFF1E1F22);
+          ? const Color(0xFFFFFFFF)
+          : const Color(0xFF33353C);
       expect(t.menuColor, menuSurface);
       expect(t.acrylicBackgroundColor, menuSurface);
       expect(t.acrylicFallbackColor, menuSurface);
       expect(t.menuColor, isNot(bg));
       expect(t.accentColor.normal, original.accentColor.normal);
-      expect(
-        t.resources.textFillColorPrimary,
-        original.resources.textFillColorPrimary,
-      );
+      expect(t.resources.textFillColorPrimary, appTheme.bodyText);
+      expect(t.resources.textFillColorSecondary, appTheme.mutedText);
       expect(
         t.resources.systemFillColorCritical,
         original.resources.systemFillColorCritical,
@@ -56,14 +58,21 @@ void main() {
       expect(t.selectionColor, original.selectionColor);
       expect(t.buttonTheme, original.buttonTheme);
     }
+    final expectedBase =
+        AppColors.spinePalette[17 % AppColors.spinePalette.length];
+    final expectedHsl = HSLColor.fromColor(expectedBase);
     expect(spineGradient(17).colors, [
-      HSLColor.fromAHSL(1, 17, 0.34, 0.42).toColor(),
-      HSLColor.fromAHSL(1, 43, 0.30, 0.28).toColor(),
+      expectedHsl
+          .withLightness((expectedHsl.lightness + 0.04).clamp(0.0, 1.0))
+          .toColor(),
+      expectedHsl
+          .withLightness((expectedHsl.lightness - 0.05).clamp(0.0, 1.0))
+          .toColor(),
     ]);
   });
 
   for (final b in Brightness.values) {
-    testWidgets('设置浮窗使用暖棕红与 Fluent 通知，内容底色纯白纯黑：$b', (tester) async {
+    testWidgets('设置浮窗使用苍翠强调色与 Fluent 通知，内容底色遵循三层表面：$b', (tester) async {
       final h = await widgetHarness(tester);
       h.app.settings.setThemeMode(b == Brightness.light ? 'light' : 'dark');
       await tester.pumpWidget(NoWhiteWriterApp(app: h.app));
@@ -74,7 +83,7 @@ void main() {
         until: () =>
             find.byKey(const ValueKey('settings-menu')).evaluate().isNotEmpty,
       );
-      final bg = b == Brightness.light ? Colors.white : Colors.black;
+      final bg = b == Brightness.light ? AppColors.paper : AppColors.ink;
       final context = tester.element(
         find.byKey(const ValueKey('settings-menu')),
       );
@@ -94,14 +103,14 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('settings-theme')));
       await finishIo(tester);
       // ComboBox 弹层同时渲染选中项与下拉项，标签会出现两处。
-      expect(find.text('浅色（纯白）'), findsWidgets);
-      expect(find.text('深色（纯黑）'), findsWidgets);
+      expect(find.text('浅色'), findsWidgets);
+      expect(find.text('深色'), findsWidgets);
       final headings = tester
           .widgetList<Text>(find.byType(Text))
           .where(
             (t) => t.style?.color == AppThemeData.builtinFor(b).accentText,
           );
-      expect(headings, isNotEmpty, reason: '设置标题使用对应明暗主题的可读朱砂文字色');
+      expect(headings, isNotEmpty, reason: '设置标题使用对应明暗主题的可读强调文字色');
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await finishIo(tester);
       await tester.tap(find.byKey(const ValueKey('settings-category-files')));
@@ -121,7 +130,7 @@ void main() {
     });
   }
   for (final b in Brightness.values) {
-    testWidgets('真实书架与编辑器恢复彩色书脊、朱砂光标与保存状态：$b', (tester) async {
+    testWidgets('真实书架与编辑器恢复传统色书脊、苍翠光标与保存状态：$b', (tester) async {
       final h = await widgetHarness(tester);
       final summary = (await tester.runAsync(
         () => h.app.library.createBook('样式回归'),
@@ -149,23 +158,25 @@ void main() {
       final pageContext = tester.element(find.byType(EditorPage));
       expect(
         paperOrInk(pageContext),
-        b == Brightness.light ? Colors.white : Colors.black,
+        b == Brightness.light ? AppColors.paper : AppColors.ink,
       );
       final body = tester.widget<TextField>(
         find.byKey(const ValueKey('chapter-body')),
       );
-      expect(body.cursorColor, const Color(0xFF8C3A2B));
+      expect(
+        body.cursorColor,
+        b == Brightness.light ? AppColors.ruanCui : AppColors.faCui,
+      );
       expect(
         tester
             .widgetList<Container>(find.byType(Container))
             .any(
               (c) =>
                   c.decoration is BoxDecoration &&
-                  (c.decoration as BoxDecoration).color ==
-                      const Color(0xFF5C8A57),
+                  (c.decoration as BoxDecoration).color == AppColors.saveClean,
             ),
         isTrue,
-        reason: '恢复 0.2 已保存的绿色小圆点',
+        reason: '已保存状态使用法翠绿小圆点',
       );
       expect(tester.takeException(), isNull);
       await finishWidget(tester, h);
