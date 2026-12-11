@@ -42,7 +42,6 @@ class WritingThemePreview extends StatelessWidget {
                 t(context, 'settings.preview.chapter'),
                 style: kLiteraryTextStyle.copyWith(
                   fontSize: 18,
-                  fontWeight: FontWeight.w600,
                   color: theme.accentText,
                 ),
               ),

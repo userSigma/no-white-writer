@@ -47,9 +47,12 @@ void main() {
         of: find.byKey(const ValueKey('settings-theme-preview')),
         matching: find.text('雨停之后'),
       );
+      final chapterStyle = tester.widget<Text>(chapter).style;
+      expect(chapterStyle?.fontFamily, kLiteraryFontFamily);
       expect(
-        tester.widget<Text>(chapter).style?.fontFamily,
-        kLiteraryFontFamily,
+        chapterStyle?.fontWeight,
+        anyOf(isNull, FontWeight.normal),
+        reason: '单字重文楷不合成粗体',
       );
       final preview = find.byKey(const ValueKey('settings-theme-preview-body'));
       expect(
