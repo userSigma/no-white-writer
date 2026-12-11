@@ -1,5 +1,6 @@
 import 'package:fluent_ui/fluent_ui.dart';
 import 'package:flutter/rendering.dart' show RenderParagraph;
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:no_white_writer/core/i18n/i18n.dart';
 import 'package:no_white_writer/core/models.dart';
@@ -267,4 +268,101 @@ void main() {
       }
     }
   }
+
+  testWidgets('主题色卡与新建卡片支持键盘聚焦激活，自定义操作暴露独立语义与提示', (tester) async {
+    final h = await widgetHarness(tester);
+    final custom = CustomTheme(
+      id: 'focus-custom',
+      background: 0xFFF6F1E7,
+      accent: 0xFF006D87,
+      name: '竹青纸色',
+    );
+    h.app.settings.settings.customThemes.add(custom);
+    await tester.pumpWidget(
+      FluentApp(
+        home: ScaffoldPage(
+          content: CustomThemeSection(
+            settings: h.app.settings,
+            blocked: false,
+            onModalChanged: (_) {},
+            notice: (_, {error = false}) {},
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final darkCard = find.byKey(const ValueKey('theme-card-dark'));
+    final darkFocus = tester.widget<Focus>(
+      find.descendant(of: darkCard, matching: find.byType(Focus)).first,
+    );
+    darkFocus.focusNode!.requestFocus();
+    await tester.pumpAndSettle();
+    expect(darkFocus.focusNode!.hasFocus, isTrue);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(h.app.settings.themeMode, 'dark');
+
+    final lightCard = find.byKey(const ValueKey('theme-card-light'));
+    final lightFocus = tester.widget<Focus>(
+      find.descendant(of: lightCard, matching: find.byType(Focus)).first,
+    );
+    lightFocus.focusNode!.requestFocus();
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.space);
+    await tester.pumpAndSettle();
+    expect(h.app.settings.themeMode, 'light');
+
+    final customCard = find.byKey(ValueKey('theme-card-custom-${custom.id}'));
+    final customFocus = tester.widget<Focus>(
+      find.descendant(of: customCard, matching: find.byType(Focus)).first,
+    );
+    customFocus.focusNode!.requestFocus();
+    await tester.pumpAndSettle();
+    final actionOpacity = tester.widget<AnimatedOpacity>(
+      find
+          .descendant(of: customCard, matching: find.byType(AnimatedOpacity))
+          .first,
+    );
+    expect(actionOpacity.opacity, 1);
+
+    final renameBtn = find.byKey(ValueKey('custom-theme-rename-${custom.id}'));
+    final deleteBtn = find.byKey(ValueKey('custom-theme-delete-${custom.id}'));
+    expect(renameBtn.hitTestable(), findsOneWidget);
+    expect(deleteBtn.hitTestable(), findsOneWidget);
+    expect(find.byTooltip('重命名'), findsOneWidget);
+    expect(find.byTooltip('删除'), findsOneWidget);
+
+    final cardSemantics = find.descendant(
+      of: customCard,
+      matching: find.byWidgetPredicate(
+        (w) => w is Semantics && w.properties.label == custom.name,
+      ),
+    );
+    expect(cardSemantics, findsOneWidget);
+    expect(
+      find.descendant(of: cardSemantics, matching: renameBtn),
+      findsNothing,
+      reason: '自定义重命名/删除操作不能与外层色卡点击合并为同一按钮语义',
+    );
+    expect(
+      find.descendant(of: cardSemantics, matching: deleteBtn),
+      findsNothing,
+    );
+
+    final createCard = find.byKey(const ValueKey('settings-theme-create'));
+    final createFocus = tester.widget<Focus>(
+      find.descendant(of: createCard, matching: find.byType(Focus)).first,
+    );
+    createFocus.focusNode!.requestFocus();
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(find.byType(ContentDialog), findsOneWidget);
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+
+    await finishWidget(tester, h);
+  });
 }

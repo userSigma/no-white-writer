@@ -8,6 +8,7 @@ import '../../core/models.dart';
 import '../../state/settings_controller.dart';
 import '../breakpoints.dart';
 import '../menu_surface.dart';
+import '../motion.dart';
 import '../theme/tokens.dart';
 import 'custom_theme_dialog.dart';
 import 'settings_row.dart';
@@ -211,7 +212,102 @@ class _CustomThemeSectionState extends State<CustomThemeSection> {
   }
 }
 
-class _ThemeSwatchCard extends StatefulWidget {
+class _SwatchCardShell extends StatefulWidget {
+  const _SwatchCardShell({
+    required this.width,
+    required this.idleColor,
+    required this.onActivate,
+    required this.builder,
+    this.selected = false,
+    this.padding = const EdgeInsets.all(6),
+  });
+
+  final double width;
+  final Color idleColor;
+  final VoidCallback? onActivate;
+  final bool selected;
+  final EdgeInsetsGeometry padding;
+  final Widget Function(BuildContext context, bool hovered, bool focused)
+  builder;
+
+  @override
+  State<_SwatchCardShell> createState() => _SwatchCardShellState();
+}
+
+class _SwatchCardShellState extends State<_SwatchCardShell> {
+  final FocusNode _focusNode = FocusNode();
+  bool _hovered = false;
+  bool _focused = false;
+
+  @override
+  void dispose() {
+    _focusNode.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bool enabled = widget.onActivate != null;
+    final bool emphasized = widget.selected || _focused;
+    return Semantics(
+      container: true,
+      explicitChildNodes: true,
+      child: FocusableActionDetector(
+        focusNode: _focusNode,
+        enabled: enabled,
+        mouseCursor: enabled
+            ? SystemMouseCursors.click
+            : SystemMouseCursors.basic,
+        actions: <Type, Action<Intent>>{
+          ActivateIntent: CallbackAction<ActivateIntent>(
+            onInvoke: (_) {
+              widget.onActivate?.call();
+              return null;
+            },
+          ),
+        },
+        onShowHoverHighlight: (value) {
+          if (_hovered != value) setState(() => _hovered = value);
+        },
+        onFocusChange: (value) {
+          if (_focused != value) setState(() => _focused = value);
+        },
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          excludeFromSemantics: true,
+          onTap: widget.onActivate,
+          child: SizedBox(
+            width: widget.width,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 74),
+              child: AnimatedContainer(
+                duration: reducedMotion(context, motionFast),
+                padding: widget.padding,
+                decoration: BoxDecoration(
+                  color: widget.selected
+                      ? activeSurfaceColor(context)
+                      : (_hovered
+                            ? hoverSurfaceColor(context)
+                            : widget.idleColor),
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(
+                    color: emphasized
+                        ? accentColor(context)
+                        : hairlineColor(context),
+                    width: emphasized ? 1.5 : 1,
+                  ),
+                ),
+                child: widget.builder(context, _hovered, _focused),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ThemeSwatchCard extends StatelessWidget {
   const _ThemeSwatchCard({
     super.key,
     required this.width,
@@ -234,160 +330,113 @@ class _ThemeSwatchCard extends StatefulWidget {
   final VoidCallback? onDelete;
 
   @override
-  State<_ThemeSwatchCard> createState() => _ThemeSwatchCardState();
-}
-
-class _ThemeSwatchCardState extends State<_ThemeSwatchCard> {
-  bool _hovered = false;
-
-  @override
   Widget build(BuildContext context) {
-    final bool selected = widget.selected;
-    final bool isCustom = widget.customId != null;
-    final bool actionsFull =
-        _hovered || selected || !Breakpoints.isLarge(context);
-    return MouseRegion(
-      cursor: widget.onTap != null
-          ? SystemMouseCursors.click
-          : SystemMouseCursors.basic,
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: widget.onTap,
-        child: Semantics(
-          button: true,
-          selected: selected,
-          label: widget.label,
-          child: SizedBox(
-            width: widget.width,
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(minHeight: 74),
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 120),
-                padding: const EdgeInsets.all(6),
-                decoration: BoxDecoration(
-                  color: selected
-                      ? activeSurfaceColor(context)
-                      : (_hovered
-                            ? hoverSurfaceColor(context)
-                            : cardSurfaceColor(context)),
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(
-                    color: selected
-                        ? accentColor(context)
-                        : hairlineColor(context),
-                    width: selected ? 1.5 : 1,
-                  ),
-                ),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: <Widget>[
-                    _SwatchPreviewStrip(preview: widget.preview),
-                    const SizedBox(height: 6),
-                    if (isCustom)
-                      Text(
-                        widget.label,
-                        softWrap: true,
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: selected
-                              ? FontWeight.w600
-                              : FontWeight.normal,
-                          color: selected
-                              ? accentTextColor(context)
-                              : bodyTextColor(context),
-                        ),
-                      )
-                    else
-                      Row(
-                        children: <Widget>[
-                          Expanded(
-                            child: Text(
-                              widget.label,
-                              softWrap: true,
-                              style: TextStyle(
-                                fontSize: 12,
-                                fontWeight: selected
-                                    ? FontWeight.w600
-                                    : FontWeight.normal,
-                                color: selected
-                                    ? accentTextColor(context)
-                                    : bodyTextColor(context),
-                              ),
-                            ),
+    final bool isCustom = customId != null;
+    final labelText = Text(
+      label,
+      softWrap: true,
+      style: TextStyle(
+        fontSize: 12,
+        fontWeight: selected ? FontWeight.w600 : FontWeight.normal,
+        color: selected ? accentTextColor(context) : bodyTextColor(context),
+      ),
+    );
+    return _SwatchCardShell(
+      width: width,
+      idleColor: cardSurfaceColor(context),
+      selected: selected,
+      onActivate: onTap,
+      builder: (context, hovered, focused) {
+        final bool actionsFull =
+            hovered || focused || selected || !Breakpoints.isLarge(context);
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            Semantics(
+              button: true,
+              selected: selected,
+              label: label,
+              container: true,
+              onTap: onTap,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: <Widget>[
+                  _SwatchPreviewStrip(preview: preview),
+                  const SizedBox(height: 6),
+                  if (isCustom)
+                    labelText
+                  else
+                    Row(
+                      children: <Widget>[
+                        Expanded(child: labelText),
+                        if (selected)
+                          Icon(
+                            FluentIcons.check_mark,
+                            size: 10,
+                            color: accentTextColor(context),
                           ),
-                          if (selected)
-                            Icon(
-                              FluentIcons.check_mark,
-                              size: 10,
-                              color: accentTextColor(context),
-                            ),
-                        ],
-                      ),
-                    if (isCustom) ...<Widget>[
-                      const SizedBox(height: 4),
-                      AnimatedOpacity(
-                        duration: const Duration(milliseconds: 120),
-                        opacity: actionsFull ? 1 : 0.55,
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.end,
-                          children: <Widget>[
-                            if (selected)
-                              Padding(
-                                padding: const EdgeInsets.only(right: 4),
-                                child: Icon(
-                                  FluentIcons.check_mark,
-                                  size: 10,
-                                  color: accentTextColor(context),
-                                ),
-                              ),
-                            const Spacer(),
-                            IconButton(
-                              key: ValueKey(
-                                'custom-theme-rename-${widget.customId}',
-                              ),
-                              icon: Icon(
-                                FluentIcons.edit,
-                                size: 11,
-                                color: mutedTextColor(context),
-                              ),
-                              style: const ButtonStyle(
-                                padding: WidgetStatePropertyAll(
-                                  EdgeInsets.all(4),
-                                ),
-                              ),
-                              onPressed: widget.onRename,
-                            ),
-                            const SizedBox(width: 2),
-                            IconButton(
-                              key: ValueKey(
-                                'custom-theme-delete-${widget.customId}',
-                              ),
-                              icon: Icon(
-                                FluentIcons.delete,
-                                size: 11,
-                                color: dangerColor(context),
-                              ),
-                              style: const ButtonStyle(
-                                padding: WidgetStatePropertyAll(
-                                  EdgeInsets.all(4),
-                                ),
-                              ),
-                              onPressed: widget.onDelete,
-                            ),
-                          ],
+                      ],
+                    ),
+                ],
+              ),
+            ),
+            if (isCustom) ...<Widget>[
+              const SizedBox(height: 4),
+              AnimatedOpacity(
+                duration: reducedMotion(context, motionFast),
+                opacity: actionsFull ? 1 : 0.55,
+                child: Row(
+                  children: <Widget>[
+                    if (selected)
+                      Padding(
+                        padding: const EdgeInsets.only(right: 4),
+                        child: Icon(
+                          FluentIcons.check_mark,
+                          size: 10,
+                          color: accentTextColor(context),
                         ),
                       ),
-                    ],
+                    const Spacer(),
+                    Tooltip(
+                      message: t(context, 'common.rename'),
+                      child: IconButton(
+                        key: ValueKey('custom-theme-rename-$customId'),
+                        icon: Icon(
+                          FluentIcons.edit,
+                          size: 11,
+                          color: mutedTextColor(context),
+                        ),
+                        style: const ButtonStyle(
+                          padding: WidgetStatePropertyAll(EdgeInsets.all(4)),
+                        ),
+                        onPressed: onRename,
+                      ),
+                    ),
+                    const SizedBox(width: 2),
+                    Tooltip(
+                      message: t(context, 'common.delete'),
+                      child: IconButton(
+                        key: ValueKey('custom-theme-delete-$customId'),
+                        icon: Icon(
+                          FluentIcons.delete,
+                          size: 11,
+                          color: dangerColor(context),
+                        ),
+                        style: const ButtonStyle(
+                          padding: WidgetStatePropertyAll(EdgeInsets.all(4)),
+                        ),
+                        onPressed: onDelete,
+                      ),
+                    ),
                   ],
                 ),
               ),
-            ),
-          ),
-        ),
-      ),
+            ],
+          ],
+        );
+      },
     );
   }
 }
@@ -470,7 +519,7 @@ class _SwatchPreviewStrip extends StatelessWidget {
   );
 }
 
-class _CreateThemeCard extends StatefulWidget {
+class _CreateThemeCard extends StatelessWidget {
   const _CreateThemeCard({
     super.key,
     required this.width,
@@ -483,63 +532,29 @@ class _CreateThemeCard extends StatefulWidget {
   final VoidCallback? onTap;
 
   @override
-  State<_CreateThemeCard> createState() => _CreateThemeCardState();
-}
-
-class _CreateThemeCardState extends State<_CreateThemeCard> {
-  bool _hovered = false;
-
-  @override
-  Widget build(BuildContext context) => MouseRegion(
-    cursor: widget.onTap != null
-        ? SystemMouseCursors.click
-        : SystemMouseCursors.basic,
-    onEnter: (_) => setState(() => _hovered = true),
-    onExit: (_) => setState(() => _hovered = false),
-    child: GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: widget.onTap,
-      child: Semantics(
-        button: true,
-        label: widget.label,
-        child: SizedBox(
-          width: widget.width,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 74),
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 120),
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
-              decoration: BoxDecoration(
-                color: _hovered
-                    ? hoverSurfaceColor(context)
-                    : Colors.transparent,
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: hairlineColor(context)),
-              ),
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                mainAxisSize: MainAxisSize.min,
-                children: <Widget>[
-                  Icon(
-                    FluentIcons.add,
-                    size: 14,
-                    color: mutedTextColor(context),
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    widget.label,
-                    textAlign: TextAlign.center,
-                    softWrap: true,
-                    style: TextStyle(
-                      fontSize: 11.5,
-                      color: mutedTextColor(context),
-                    ),
-                  ),
-                ],
-              ),
-            ),
+  Widget build(BuildContext context) => _SwatchCardShell(
+    width: width,
+    idleColor: Colors.transparent,
+    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
+    onActivate: onTap,
+    builder: (context, hovered, focused) => Semantics(
+      button: true,
+      label: label,
+      container: true,
+      onTap: onTap,
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          Icon(FluentIcons.add, size: 14, color: mutedTextColor(context)),
+          const SizedBox(height: 6),
+          Text(
+            label,
+            textAlign: TextAlign.center,
+            softWrap: true,
+            style: TextStyle(fontSize: 11.5, color: mutedTextColor(context)),
           ),
-        ),
+        ],
       ),
     ),
   );
