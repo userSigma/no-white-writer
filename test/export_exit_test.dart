@@ -164,7 +164,7 @@ void main() {
     });
   }
 
-  for (final action in ['create', 'tile', 'menu', 'settings']) {
+  for (final action in ['create', 'menu', 'settings']) {
     testWidgets('在途导出时书架 $action 不可操作，完成后恢复', (tester) async {
       final entered = Completer<void>();
       final release = Completer<void>();
@@ -193,13 +193,7 @@ void main() {
         expect(entered.isCompleted, isTrue);
         if (action == 'create') {
           final button = find.byKey(const ValueKey('shelf-create'));
-          expect(tester.widget<IconButton>(button).onPressed, isNull);
-        } else if (action == 'tile') {
-          final tile = find.byKey(const ValueKey('shelf-new-book-tile'));
-          expect(tester.widget<Button>(tile).onPressed, isNull);
-          await tester.tap(tile);
-          await tester.pumpAndSettle();
-          expect(find.byKey(const ValueKey('book-title-input')), findsNothing);
+          expect(tester.widget<FilledButton>(button).onPressed, isNull);
         } else if (action == 'settings') {
           final button = find.byKey(const ValueKey('settings-button'));
           expect(tester.widget<IconButton>(button).onPressed, isNull);
@@ -217,10 +211,7 @@ void main() {
       }
       if (action == 'create') {
         final button = find.byKey(const ValueKey('shelf-create'));
-        expect(tester.widget<IconButton>(button).onPressed, isNotNull);
-      } else if (action == 'tile') {
-        final tile = find.byKey(const ValueKey('shelf-new-book-tile'));
-        expect(tester.widget<Button>(tile).onPressed, isNotNull);
+        expect(tester.widget<FilledButton>(button).onPressed, isNotNull);
       }
       await finishWidget(tester, h);
     });

@@ -2,10 +2,8 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:fluent_ui/fluent_ui.dart';
-import 'package:flutter/gestures.dart' show PointerScrollEvent;
 import 'package:flutter/rendering.dart'
     show
-        MatrixUtils,
         SliverConstraints,
         SliverGridLayout,
         SliverGridRegularTileLayout,
@@ -30,7 +28,6 @@ import 'editor_page.dart';
 import 'export_actions.dart';
 import 'format.dart';
 import 'hover_actions.dart';
-import 'menu_surface.dart';
 import 'settings_menu.dart';
 import 'theme/tokens.dart';
 import 'window_title_bar.dart';
@@ -38,9 +35,6 @@ import 'window_title_bar.dart';
 const _bookCardWidth = 165.0;
 const _bookCardSpacing = 20.0;
 const _toolbarButtonSize = 32.0;
-const _searchMaxWidth = 320.0;
-const _searchReveal = Interval(0, .9, curve: Curves.easeOutCubic);
-const _searchSlide = Interval(.12, 1, curve: Curves.easeOutCubic);
 
 class ShelfPage extends StatefulWidget {
   const ShelfPage({
@@ -86,14 +80,8 @@ class ShelfPage extends StatefulWidget {
 
 class _ShelfPageState extends State<ShelfPage> {
   final _focus = FocusNode(debugLabel: 'shelf');
-  final _searchButtonFocus = FocusNode(debugLabel: 'shelf-search-button');
   final _searchFocus = FocusNode(debugLabel: 'shelf-search');
   final _searchController = TextEditingController();
-  late final _searchOverlay = widget.initiallyOnstage
-      ? (OverlayPortalController()..show())
-      : OverlayPortalController();
-  final _searchTapGroup = Object();
-  bool _searchOpen = false;
   String _query = '';
   List<BookSummary> get _visibleBooks {
     final query = _query.trim().toLowerCase();
@@ -131,35 +119,9 @@ class _ShelfPageState extends State<ShelfPage> {
     widget.library.removeListener(_changed);
     widget.exporter.removeListener(_changed);
     _focus.dispose();
-    _searchButtonFocus.dispose();
     _searchFocus.dispose();
     _searchController.dispose();
     super.dispose();
-  }
-
-  bool? _searchOverlayOnstage;
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    // 被不透明路由盖住时，宿主 OverlayEntry 会整体退出布局（Overlay 以
-    // TickerMode(enabled:false) 包裹并跳过该条目）。此时保留浮层，缩放窗口
-    // 会让它在旧尺寸上重排并触发 overlay.dart 的 size == theater.size 断言，
-    // 因此离场即撤下浮层，回到台前再挂回。控制器的 show/hide 不得在 build
-    // 阶段调用，统一延迟到本帧结束。
-    final onstage = TickerMode.valuesOf(context).enabled;
-    if (onstage == _searchOverlayOnstage) return;
-    final wasOffstage = _searchOverlayOnstage == false;
-    _searchOverlayOnstage = onstage;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || _searchOverlayOnstage != onstage) return;
-      if (onstage) {
-        _searchOverlay.show();
-        if (wasOffstage && !_searchOpen) _focus.requestFocus();
-      } else {
-        _searchOverlay.hide();
-      }
-    });
   }
 
   void _changed() {
@@ -184,7 +146,6 @@ class _ShelfPageState extends State<ShelfPage> {
     _opening = true;
     try {
       if (widget.onOpenBook != null) {
-        _closeSearch();
         await widget.onOpenBook!(summary);
         return;
       }
@@ -351,12 +312,18 @@ class _ShelfPageState extends State<ShelfPage> {
     if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
       return KeyEventResult.ignored;
     }
-    if (_searchOpen && event.logicalKey == LogicalKeyboardKey.escape) {
-      _toggleSearch();
+    if (_searchFocus.hasFocus &&
+        event.logicalKey == LogicalKeyboardKey.escape) {
+      final composing = _searchController.value.composing;
+      if (composing.isValid && !composing.isCollapsed) {
+        return KeyEventResult.ignored;
+      }
+      _clearSearch();
+      _focus.requestFocus();
       return KeyEventResult.handled;
     }
     final books = _visibleBooks;
-    if (_searchFocus.hasFocus || _searchButtonFocus.hasFocus || books.isEmpty) {
+    if (_searchFocus.hasFocus || books.isEmpty) {
       return KeyEventResult.ignored;
     }
     if (event.logicalKey == LogicalKeyboardKey.arrowDown ||
@@ -392,51 +359,62 @@ class _ShelfPageState extends State<ShelfPage> {
     return KeyEventResult.ignored;
   }
 
-  Widget _newBookTile(BuildContext context) =>
-      _NewBookTile(onPressed: widget.exporter.busy ? null : _createBook);
-
-  void _closeSearch({bool restoreButtonFocus = false}) {
-    if (!_searchOpen) return;
+  void _clearSearch() {
     setState(() {
-      _searchOpen = false;
       _query = '';
       _selected = 0;
     });
     _searchController.clear();
-    if (restoreButtonFocus) {
-      _searchButtonFocus.requestFocus();
-    } else {
-      _searchFocus.unfocus();
-    }
   }
 
-  void _toggleSearch() {
-    if (_searchOpen) {
-      _closeSearch(restoreButtonFocus: true);
-      return;
-    }
-    _searchOverlay.show();
-    setState(() => _searchOpen = true);
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && _searchOpen) _searchFocus.requestFocus();
-    });
-  }
-
-  Widget _searchBox(BuildContext context, double leftPadding) => TextBox(
+  Widget _searchBox(BuildContext context) => TextBox(
     key: const ValueKey('shelf-search'),
     controller: _searchController,
     focusNode: _searchFocus,
-    // Keep the filtered cards under the pointer until the outside click lands.
-    onTapOutside: (_) {},
-    contextMenuBuilder: (context, editable) => TapRegion(
-      groupId: _searchTapGroup,
-      child: buildAppTextContextMenu(context, editable),
+    contextMenuBuilder: buildAppTextContextMenu,
+    decoration: WidgetStateProperty.resolveWith(
+      (states) => BoxDecoration(
+        color: cardSurfaceColor(context),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(
+          color: states.contains(WidgetState.focused)
+              ? accentColor(context)
+              : hairlineColor(context),
+        ),
+      ),
     ),
-    decoration: WidgetStatePropertyAll(
-      BoxDecoration(color: menuSurfaceColor(context)),
-    ),
+    unfocusedColor: Colors.transparent,
+    highlightColor: Colors.transparent,
     placeholder: '搜索作品',
-    padding: EdgeInsets.fromLTRB(leftPadding, 6, 10, 6),
+    placeholderStyle: TextStyle(fontSize: 12.5, color: hintTextColor(context)),
+    style: TextStyle(fontSize: 13, color: bodyTextColor(context)),
+    prefix: Padding(
+      padding: const EdgeInsets.only(left: 10),
+      child: Icon(FluentIcons.search, size: 13, color: mutedTextColor(context)),
+    ),
+    suffix: _query.isEmpty
+        ? null
+        : Padding(
+            padding: const EdgeInsets.only(right: 4),
+            child: IconButton(
+              key: const ValueKey('shelf-search-clear'),
+              style: ButtonStyle(
+                padding: const WidgetStatePropertyAll(EdgeInsets.all(4)),
+                backgroundColor: WidgetStateProperty.resolveWith(
+                  (states) => states.contains(WidgetState.hovered)
+                      ? hoverSurfaceColor(context)
+                      : Colors.transparent,
+                ),
+              ),
+              icon: Icon(
+                FluentIcons.chrome_close,
+                size: 10,
+                color: mutedTextColor(context),
+              ),
+              onPressed: _clearSearch,
+            ),
+          ),
+    padding: const EdgeInsets.fromLTRB(8, 5, 8, 5),
     textAlignVertical: TextAlignVertical.center,
     onChanged: (value) => setState(() {
       _query = value;
@@ -445,9 +423,8 @@ class _ShelfPageState extends State<ShelfPage> {
   );
 
   TextStyle _shelfTitleStyle(BuildContext context) => TextStyle(
-    fontSize: 26,
-    fontWeight: FontWeight.w700,
-    letterSpacing: 2,
+    fontSize: 20,
+    fontWeight: FontWeight.w600,
     color: bodyTextColor(context),
   );
 
@@ -456,10 +433,16 @@ class _ShelfPageState extends State<ShelfPage> {
       : '共 ${library.books.length} 部作品 · 累计 ${library.books.fold<int>(0, (total, book) => total + book.wordCount)} 字';
 
   ButtonStyle _toolbarButtonStyle(BuildContext context) => ButtonStyle(
-    backgroundColor: const WidgetStatePropertyAll(Colors.transparent),
+    backgroundColor: WidgetStateProperty.resolveWith((states) {
+      if (states.contains(WidgetState.hovered) ||
+          states.contains(WidgetState.pressed)) {
+        return hoverSurfaceColor(context);
+      }
+      return Colors.transparent;
+    }),
     shape: const WidgetStatePropertyAll(
       RoundedRectangleBorder(
-        borderRadius: BorderRadius.all(Radius.circular(4)),
+        borderRadius: BorderRadius.all(Radius.circular(6)),
       ),
     ),
     iconSize: const WidgetStatePropertyAll(16),
@@ -493,195 +476,227 @@ class _ShelfPageState extends State<ShelfPage> {
     _focus.requestFocus();
   }
 
-  Widget _searchAnchor() => Focus(
-    canRequestFocus: false,
-    onFocusChange: (focused) {
-      if (!focused) _closeSearch();
-    },
-    // Leave one instance of the button in the overlay in both states so that
-    // its focus and hit target follow the animation without a widget swap.
-    child: OverlayPortal.overlayChildLayoutBuilder(
-      controller: _searchOverlay,
-      child: const SizedBox.expand(),
-      overlayChildBuilder: (context, info) => Stack(
-        children: [
-          Positioned.fromRect(
-            rect: MatrixUtils.transformRect(
-              info.childPaintTransform,
-              Offset.zero & info.childSize,
-            ),
-            child: _floatingSearch(),
-          ),
-        ],
-      ),
-    ),
-  );
-
-  Widget _floatingSearch() => LayoutBuilder(
-    builder: (context, constraints) {
-      final expandedWidth = math.min(_searchMaxWidth, constraints.maxWidth);
-      final buttonWidth = math.min(_toolbarButtonSize, expandedWidth);
-      final expandableWidth = expandedWidth - buttonWidth;
-      final duration = reducedMotion(context, motionSlow);
-      final target = _searchOpen ? 1.0 : 0.0;
-      return TweenAnimationBuilder<double>(
-        tween: Tween(end: target),
-        duration: duration,
-        child: Tooltip(
-          message: _searchOpen ? '关闭搜索' : '搜索作品',
-          child: IconButton(
-            key: const ValueKey('shelf-search-button'),
-            focusNode: _searchButtonFocus,
-            icon: const Icon(FluentIcons.search),
-            style: _toolbarButtonStyle(context),
-            onPressed: _toggleSearch,
-          ),
-        ),
-        builder: (context, value, button) {
-          final progress = duration == Duration.zero ? target : value;
-          // 输入框先露出来，图标稍后跟上。两者以原按钮右缘为锚点。
-          final width =
-              buttonWidth + expandableWidth * _searchReveal.transform(progress);
-          final travel = expandableWidth * _searchSlide.transform(progress);
-          return Align(
-            alignment: Alignment.centerRight,
-            child: TapRegion(
-              groupId: _searchTapGroup,
-              enabled: _searchOpen,
-              onTapUpOutside: (_) => _closeSearch(),
-              child: Stack(
-                alignment: Alignment.centerRight,
-                children: [
-                  if (_searchOpen || progress > 0)
-                    SizedBox(
-                      width: width,
-                      child: ExcludeFocus(
-                        excluding: !_searchOpen,
-                        child: ExcludeSemantics(
-                          excluding: !_searchOpen,
-                          child: IgnorePointer(
-                            ignoring: !_searchOpen,
-                            child: _searchBox(
-                              context,
-                              math.min(width, width - travel + 4),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  Padding(
-                    padding: EdgeInsets.only(right: travel),
-                    child: SizedBox(
-                      width: buttonWidth,
-                      height: _toolbarButtonSize,
-                      child: button,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          );
-        },
-      );
-    },
-  );
-
-  Widget _shelfActions(BuildContext context) {
+  Widget _shelfActions(BuildContext context, {required bool compact}) {
     final style = _toolbarButtonStyle(context);
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Builder(
-          builder: (anchor) => Tooltip(
-            message: '排序',
-            child: IconButton(
-              key: const ValueKey('shelf-sort'),
-              icon: const Icon(FluentIcons.sort),
-              style: style,
-              onPressed: () => _sortBooks(anchor),
+        SizedBox(
+          width: compact ? 156 : 210,
+          height: _toolbarButtonSize,
+          child: _searchBox(context),
+        ),
+        const SizedBox(width: 8),
+        SizedBox.square(
+          dimension: _toolbarButtonSize,
+          child: Builder(
+            builder: (anchor) => Tooltip(
+              message: '排序',
+              child: IconButton(
+                key: const ValueKey('shelf-sort'),
+                icon: const Icon(FluentIcons.sort),
+                style: style,
+                onPressed: () => _sortBooks(anchor),
+              ),
             ),
           ),
         ),
-        const SizedBox(width: 8),
-        SettingsMenuButton(
-          key: _settingsKey,
-          editor: widget.editor,
-          exporter: widget.exporter,
-          settings: widget.settings,
-          i18n: widget.i18n,
-          platform: widget.platform,
-          paths: widget.paths,
-          uiGuards: widget.uiGuards,
-          style: style,
-          enabled: !widget.exporter.busy,
-          beforeOpen: () async {
-            _focus.requestFocus();
-            return true;
-          },
-        ),
-        const SizedBox(width: 8),
-        Tooltip(
-          message: '新建作品',
-          child: IconButton(
-            key: const ValueKey('shelf-create'),
-            icon: const Icon(FluentIcons.add),
+        const SizedBox(width: 6),
+        SizedBox.square(
+          dimension: _toolbarButtonSize,
+          child: SettingsMenuButton(
+            key: _settingsKey,
+            editor: widget.editor,
+            exporter: widget.exporter,
+            settings: widget.settings,
+            i18n: widget.i18n,
+            platform: widget.platform,
+            paths: widget.paths,
+            uiGuards: widget.uiGuards,
             style: style,
+            enabled: !widget.exporter.busy,
+            beforeOpen: () async {
+              _focus.requestFocus();
+              return true;
+            },
+          ),
+        ),
+        const SizedBox(width: 10),
+        SizedBox(
+          height: _toolbarButtonSize,
+          child: FilledButton(
+            key: const ValueKey('shelf-create'),
+            style: ButtonStyle(
+              padding: const WidgetStatePropertyAll(
+                EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+              ),
+              shape: WidgetStatePropertyAll(
+                RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+              ),
+            ),
             onPressed: widget.exporter.busy ? null : _createBook,
+            child: const Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(FluentIcons.add, size: 13),
+                SizedBox(width: 6),
+                Text(
+                  '新建作品',
+                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
+                ),
+              ],
+            ),
           ),
         ),
       ],
     );
   }
 
-  Widget _shelfToolbar(BuildContext context, LibraryController library) => Row(
-    children: [
-      Expanded(
-        child: Stack(
+  Widget _shelfToolbar(BuildContext context, LibraryController library) =>
+      LayoutBuilder(
+        builder: (context, constraints) {
+          final compact = constraints.maxWidth < 760;
+          return Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      '全部作品',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: _shelfTitleStyle(context),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      _shelfSummary(library),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: mutedTextColor(context),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 12),
+              _shelfActions(context, compact: compact),
+            ],
+          );
+        },
+      );
+
+  Widget _shelfBody(
+    BuildContext context,
+    LibraryController library,
+    List<BookSummary> books,
+  ) {
+    if (library.loading) {
+      return const Center(child: ProgressRing());
+    }
+    if (library.books.isEmpty) {
+      return Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
           children: [
-            Padding(
-              padding: const EdgeInsets.only(right: _toolbarButtonSize + 16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+            Icon(
+              FluentIcons.reading_mode,
+              size: 36,
+              color: mutedTextColor(context),
+            ),
+            const SizedBox(height: 16),
+            Text(
+              '书斋尚空',
+              style: TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.w600,
+                color: bodyTextColor(context),
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              '落笔开启你的第一部作品',
+              style: TextStyle(fontSize: 13, color: mutedTextColor(context)),
+            ),
+            const SizedBox(height: 20),
+            FilledButton(
+              key: const ValueKey('shelf-empty-create'),
+              style: ButtonStyle(
+                padding: const WidgetStatePropertyAll(
+                  EdgeInsets.symmetric(horizontal: 18, vertical: 9),
+                ),
+                shape: WidgetStatePropertyAll(
+                  RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                ),
+              ),
+              onPressed: widget.exporter.busy ? null : _createBook,
+              child: const Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
+                  Icon(FluentIcons.add, size: 13),
+                  SizedBox(width: 6),
                   Text(
-                    '全部作品',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: _shelfTitleStyle(context),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    _shelfSummary(library),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: bodyTextColor(context),
-                    ),
+                    '创建第一部作品',
+                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
                   ),
                 ],
               ),
             ),
-            Positioned.fill(child: _searchAnchor()),
           ],
         ),
-      ),
-      const SizedBox(width: 8),
-      _shelfActions(context),
-    ],
-  );
+      );
+    }
+    if (books.isEmpty) {
+      return Center(
+        child: Text(
+          '未找到匹配的作品',
+          style: TextStyle(fontSize: 14, color: mutedTextColor(context)),
+        ),
+      );
+    }
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final width = math.max(1.0, constraints.maxWidth);
+        final columns =
+            ((width + _bookCardSpacing) / (_bookCardWidth + _bookCardSpacing))
+                .floor()
+                .clamp(2, 8);
+        return GridView.builder(
+          key: const ValueKey('shelf-book-grid'),
+          padding: const EdgeInsets.fromLTRB(0, 8, 0, 32),
+          gridDelegate: _FixedCardGridDelegate(
+            crossAxisCount: columns,
+            crossAxisSpacing: _bookCardSpacing,
+            mainAxisSpacing: 26,
+            mainAxisExtent: math.min(_bookCardWidth, width) * 4 / 3,
+          ),
+          itemCount: books.length,
+          itemBuilder: (context, index) {
+            final summary = books[index];
+            return _BookCard(
+              key: _cards.putIfAbsent(summary.id, GlobalKey.new),
+              summary: summary,
+              stats: library.statsLine(summary),
+              selected: index == _selected,
+              onTap: () => _openBook(summary),
+              onMenu: (position) {
+                setState(() => _selected = index);
+                _menu(summary, position);
+              },
+            );
+          },
+        );
+      },
+    );
+  }
 
   @override
-  Widget build(BuildContext context) => Listener(
-    onPointerSignal: (event) {
-      if (event is PointerScrollEvent) _closeSearch();
-    },
-    onPointerPanZoomStart: (_) => _closeSearch(),
-    child: _shelfContent(context),
-  );
-
-  Widget _shelfContent(BuildContext context) {
+  Widget build(BuildContext context) {
     final library = widget.library;
     final books = _visibleBooks;
     return Container(
@@ -699,101 +714,31 @@ class _ShelfPageState extends State<ShelfPage> {
                 leading: const WindowBrand(),
                 draggableLeading: true,
               ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(28, 20, 28, 12),
-              child: _shelfToolbar(context, library),
-            ),
-            Divider(
-              style: DividerThemeData(
-                horizontalMargin: const EdgeInsetsDirectional.symmetric(
-                  horizontal: 28,
-                ),
-                thickness: 1,
-                decoration: BoxDecoration(color: hairlineColor(context)),
-              ),
-            ),
             Expanded(
-              child: library.loading
-                  ? const Center(child: ProgressRing())
-                  : LayoutBuilder(
-                      builder: (context, constraints) {
-                        final width = math.max(
-                          1,
-                          math.min(1600, constraints.maxWidth) - 56,
-                        );
-                        final columns =
-                            ((width + _bookCardSpacing) /
-                                    (_bookCardWidth + _bookCardSpacing))
-                                .floor()
-                                .clamp(2, 8);
-                        return GridView.builder(
-                          key: const ValueKey('shelf-book-grid'),
-                          padding: const EdgeInsets.fromLTRB(28, 20, 28, 32),
-                          gridDelegate: _FixedCardGridDelegate(
-                            crossAxisCount: columns,
-                            crossAxisSpacing: _bookCardSpacing,
-                            mainAxisSpacing: 26,
-                            mainAxisExtent:
-                                math.min(_bookCardWidth, width) * 4 / 3,
-                          ),
-                          itemCount: books.length + 1,
-                          itemBuilder: (context, index) {
-                            if (index == books.length) {
-                              return _newBookTile(context);
-                            }
-                            final summary = books[index];
-                            return _BookCard(
-                              key: _cards.putIfAbsent(
-                                summary.id,
-                                GlobalKey.new,
-                              ),
-                              summary: summary,
-                              stats: library.statsLine(summary),
-                              selected: index == _selected,
-                              onTap: () => _openBook(summary),
-                              onMenu: (position) {
-                                setState(() => _selected = index);
-                                _menu(summary, position);
-                              },
-                            );
-                          },
-                        );
-                      },
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 1180),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 32),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(0, 24, 0, 16),
+                          child: _shelfToolbar(context, library),
+                        ),
+                        Expanded(child: _shelfBody(context, library, books)),
+                      ],
                     ),
+                  ),
+                ),
+              ),
             ),
           ],
         ),
       ),
     );
   }
-}
-
-class _DashedBorderPainter extends CustomPainter {
-  const _DashedBorderPainter(this.color);
-  final Color color;
-  @override
-  void paint(Canvas canvas, Size size) {
-    final path = Path()
-      ..addRRect(
-        RRect.fromRectAndRadius(Offset.zero & size, const Radius.circular(6)),
-      );
-    final paint = Paint()
-      ..color = color
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1;
-    for (final metric in path.computeMetrics()) {
-      for (double offset = 0; offset < metric.length; offset += 10) {
-        canvas.drawPath(
-          metric.extractPath(offset, math.min(offset + 5, metric.length)),
-          paint,
-        );
-      }
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant _DashedBorderPainter oldDelegate) =>
-      color != oldDelegate.color;
 }
 
 class _FixedCardGridDelegate extends SliverGridDelegate {
@@ -824,82 +769,6 @@ class _FixedCardGridDelegate extends SliverGridDelegate {
       crossAxisSpacing != old.crossAxisSpacing ||
       mainAxisSpacing != old.mainAxisSpacing ||
       mainAxisExtent != old.mainAxisExtent;
-}
-
-class _NewBookTile extends StatefulWidget {
-  const _NewBookTile({required this.onPressed});
-  final VoidCallback? onPressed;
-
-  @override
-  State<_NewBookTile> createState() => _NewBookTileState();
-}
-
-class _NewBookTileState extends State<_NewBookTile> {
-  bool _hovered = false;
-  bool _focused = false;
-
-  @override
-  Widget build(BuildContext context) {
-    final enabled = widget.onPressed != null;
-    final active = enabled && (_hovered || _focused);
-    final dark = FluentTheme.of(context).brightness == Brightness.dark;
-    final accent = dark ? accentSoftColor(context) : accentColor(context);
-    return MouseRegion(
-      cursor: enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
-      child: Focus(
-        canRequestFocus: false,
-        onFocusChange: (focused) => setState(() => _focused = focused),
-        child: Tooltip(
-          message: '创建新作品',
-          child: AnimatedContainer(
-            duration: reducedMotion(context, motionBase),
-            decoration: BoxDecoration(
-              color: active
-                  ? Color.lerp(
-                      cardSurfaceColor(context),
-                      accent,
-                      dark ? .12 : .05,
-                    )
-                  : cardSurfaceColor(context),
-              borderRadius: BorderRadius.circular(6),
-            ),
-            child: CustomPaint(
-              foregroundPainter: _DashedBorderPainter(
-                active ? accent : hairlineColor(context),
-              ),
-              // Activate the focused tile before the shelf's ancestor Enter
-              // shortcut can open the currently selected existing book.
-              child: Shortcuts(
-                shortcuts: const {
-                  SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
-                  SingleActivator(LogicalKeyboardKey.numpadEnter):
-                      ActivateIntent(),
-                },
-                child: Button(
-                  key: const ValueKey('shelf-new-book-tile'),
-                  style: borderlessRowStyle(
-                    background: Colors.transparent,
-                    foreground: active ? accent : mutedTextColor(context),
-                  ),
-                  onPressed: widget.onPressed,
-                  child: const Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Icon(FluentIcons.add, size: 28),
-                      SizedBox(height: 12),
-                      Text('新建作品'),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
 }
 
 class _BookCard extends StatefulWidget {

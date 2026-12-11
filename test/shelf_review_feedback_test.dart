@@ -77,13 +77,17 @@ void main() {
         isFalse,
       );
 
-      final search = tester.getRect(
-        find.byKey(const ValueKey('shelf-search-button')),
-      );
+      final search = tester.getRect(find.byKey(const ValueKey('shelf-search')));
       final recent = tester.getRect(find.byKey(const ValueKey('shelf-sort')));
       final settings = tester.getRect(find.byType(SettingsMenuButton));
-      final create = tester.getRect(find.byKey(const ValueKey('shelf-create')));
-      expect(search.size, recent.size);
+      final createFinder = find.byKey(const ValueKey('shelf-create'));
+      final create = tester.getRect(createFinder);
+      expect(tester.widget(createFinder), isA<FilledButton>());
+      expect(
+        find.descendant(of: createFinder, matching: find.text('新建作品')),
+        findsOneWidget,
+      );
+      expect(search.height, closeTo(recent.height, 1));
       expect(search.right, lessThanOrEqualTo(recent.left));
       expect(recent.right, lessThanOrEqualTo(settings.left));
       expect(settings.right, lessThanOrEqualTo(create.left));
@@ -166,16 +170,13 @@ void main() {
     await tester.pumpAndSettle();
 
     final cover = find.byKey(ValueKey('book-cover-${summary.id}'));
-    final newTile = find.byKey(const ValueKey('shelf-new-book-tile'));
-    for (final target in [cover, newTile]) {
-      final animatedContainer = find
-          .ancestor(of: target, matching: find.byType(AnimatedContainer))
-          .first;
-      expect(
-        tester.widget<AnimatedContainer>(animatedContainer).duration,
-        Duration.zero,
-      );
-    }
+    final animatedContainer = find
+        .ancestor(of: cover, matching: find.byType(AnimatedContainer))
+        .first;
+    expect(
+      tester.widget<AnimatedContainer>(animatedContainer).duration,
+      Duration.zero,
+    );
     final menu = find.byKey(ValueKey('book-menu-${summary.id}'));
     final menuMotion = find
         .ancestor(of: menu, matching: find.byType(AnimatedOpacity))

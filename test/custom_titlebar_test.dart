@@ -156,9 +156,7 @@ void main() {
       expect(
         tester.getCenter(target).dy,
         closeTo(
-          tester
-              .getCenter(find.byKey(const ValueKey('shelf-search-button')))
-              .dy,
+          tester.getCenter(find.byKey(const ValueKey('shelf-search'))).dy,
           1,
         ),
       );

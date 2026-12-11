@@ -122,8 +122,6 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('shelf-grid-view')), findsNothing);
     expect(find.byKey(const ValueKey('shelf-list-view')), findsNothing);
-    await tester.tap(find.byKey(const ValueKey('shelf-search-button')));
-    await tester.pumpAndSettle();
     await tester.enterText(find.byKey(const ValueKey('shelf-search')), 'alp');
     await tester.pump();
     expect(find.text('Beta'), findsNothing);
@@ -140,11 +138,11 @@ void main() {
   });
 
   testWidgets(
-    'new-book dashed tile exists on empty shelf and opens creation dialog',
+    'empty shelf shows literary empty state and opens creation dialog',
     (tester) async {
       final h = await widgetHarness(tester);
       await tester.pumpWidget(FluentApp(home: shelfPage(app: h.app)));
-      await tester.tap(find.byKey(const ValueKey('shelf-new-book-tile')));
+      await tester.tap(find.byKey(const ValueKey('shelf-empty-create')));
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('book-title-input')), findsOneWidget);
       await tester.tap(find.text('取消'));

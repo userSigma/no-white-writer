@@ -52,25 +52,81 @@ void contained(Rect outer, Rect inner) {
 }
 
 void main() {
-  testWidgets('窗口缩放时搜索与其他三个工具按钮在顶栏右侧单排', (tester) async {
+  testWidgets('1180px居中容器无横贯分割线，窗口缩放时常驻搜索与软翠主按钮单排不重叠', (tester) async {
     final h = await widgetHarness(tester, width: 1600);
+    await tester.runAsync(() async {
+      await h.app.library.createBook('排版测试一');
+      await h.app.library.createBook('排版测试二');
+    });
     await tester.pumpWidget(NoWhiteWriterApp(app: h.app));
     await tester.pumpAndSettle();
-    final searchButton = find.byKey(const ValueKey('shelf-search-button'));
+
+    expect(find.byKey(const ValueKey('shelf-search-button')), findsNothing);
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('shelf-book-grid')),
+        matching: find.byType(Divider),
+      ),
+      findsNothing,
+    );
+    expect(
+      find.descendant(
+        of: find.byType(FluentApp),
+        matching: find.byWidgetPredicate(
+          (w) =>
+              w is Divider &&
+              w.style?.horizontalMargin ==
+                  const EdgeInsetsDirectional.symmetric(horizontal: 28),
+        ),
+      ),
+      findsNothing,
+    );
+
     final search = find.byKey(const ValueKey('shelf-search'));
-    final summary = find.textContaining('共 0 部作品');
-    expect(search, findsNothing);
-    expect(searchButton, findsOneWidget);
-    final initialTop = tester.getTopLeft(searchButton).dy;
+    final create = find.byKey(const ValueKey('shelf-create'));
+    final title = find.text('全部作品');
+    final summary = find.textContaining('共 2 部作品');
+    expect(search, findsOneWidget);
+    expect(tester.widget(create), isA<FilledButton>());
+    expect(
+      find.descendant(of: create, matching: find.byIcon(FluentIcons.add)),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: create, matching: find.text('新建作品')),
+      findsOneWidget,
+    );
+
+    // 1600px 下页头与网格均受 1180px 居中约束，左右留白对称（误差 <= 1px）
+    final titleRect1600 = tester.getRect(title);
+    final createRect1600 = tester.getRect(create);
+    final gridRect1600 = tester.getRect(
+      find.byKey(const ValueKey('shelf-book-grid')),
+    );
+    expect(createRect1600.right - titleRect1600.left, lessThanOrEqualTo(1180));
+    expect(gridRect1600.width, lessThanOrEqualTo(1180));
+    expect(titleRect1600.left, closeTo(1600 - createRect1600.right, 1));
+    expect(gridRect1600.left, closeTo(1600 - gridRect1600.right, 1));
+    expect(gridRect1600.left, closeTo(titleRect1600.left, 1));
+
+    final initialSearchCenterY = tester.getCenter(search).dy;
     for (final width in [1600.0, 1280.0, 900.0, 800.0]) {
       tester.view.physicalSize = Size(width, 820);
       await tester.pumpAndSettle();
-      final searchRect = tester.getRect(searchButton);
-      expect(searchRect.top, initialTop);
-      expect(searchRect.left, greaterThan(width / 2));
+      final searchRect = tester.getRect(search);
+      expect(searchRect.center.dy, closeTo(initialSearchCenterY, 1));
+      expect(searchRect.left, greaterThan(width / 2 - 120));
+      expect(
+        tester.renderObject<RenderParagraph>(title).didExceedMaxLines,
+        isFalse,
+      );
+      expect(
+        tester.renderObject<RenderParagraph>(summary).didExceedMaxLines,
+        isFalse,
+      );
       var right = tester.getRect(summary).right;
       for (final key in [
-        'shelf-search-button',
+        'shelf-search',
         'shelf-sort',
         'settings-button',
         'shelf-create',
@@ -79,108 +135,24 @@ void main() {
         final rect = tester.getRect(action);
         expect(rect.left, greaterThan(right));
         expect(rect.center.dy, closeTo(searchRect.center.dy, 1));
-        expect(rect.right, lessThanOrEqualTo(width - 28));
-        expect(
-          find.descendant(of: action, matching: find.byType(Icon)),
-          findsOneWidget,
-        );
-        expect(
-          find.descendant(of: action, matching: find.byType(Text)),
-          findsNothing,
-        );
+        expect(rect.right, lessThanOrEqualTo(width - 31));
+        right = rect.right;
+      }
+      for (final key in ['shelf-sort', 'settings-button']) {
+        final action = find.byKey(ValueKey(key));
         final style = tester.widget<IconButton>(action).style!;
         expect(style.backgroundColor!.resolve({}), Colors.transparent);
         expect(
           (style.shape!.resolve({})! as OutlinedBorder).side,
           BorderSide.none,
         );
-        right = rect.right;
       }
-      expect(right, closeTo(width - 28, 1));
       expect(tester.takeException(), isNull);
     }
     await finishWidget(tester, h);
   });
 
-  testWidgets('书架搜索框在原按钮处先向左展开，再带动图标左移', (tester) async {
-    final h = await widgetHarness(tester, width: 800);
-    await tester.pumpWidget(NoWhiteWriterApp(app: h.app));
-    await tester.pumpAndSettle();
-    final button = find.byKey(const ValueKey('shelf-search-button'));
-    final icon = find.descendant(of: button, matching: find.byType(Icon));
-    final search = find.byKey(const ValueKey('shelf-search'));
-    final anchors = [
-      find.text('全部作品'),
-      find.byKey(const ValueKey('shelf-sort')),
-      find.byKey(const ValueKey('settings-button')),
-      find.byKey(const ValueKey('shelf-create')),
-      find.byKey(const ValueKey('shelf-book-grid')),
-    ];
-    final originalRects = anchors.map(tester.getRect).toList();
-    final origin = tester.getRect(button);
-    final originalIcon = tester.getCenter(icon);
-
-    await tester.tap(button);
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 16));
-    final initialField = tester.getRect(search);
-    expect(initialField.left, lessThan(origin.left));
-    expect(initialField.right, closeTo(origin.right, 1));
-    expect(initialField.center.dy, closeTo(origin.center.dy, 1));
-    expect(tester.getCenter(icon).dx, closeTo(originalIcon.dx, 1));
-    expect(anchors.map(tester.getRect), orderedEquals(originalRects));
-
-    await tester.pump(const Duration(milliseconds: 64));
-    final midIcon = tester.getCenter(icon);
-    expect(midIcon.dx, lessThan(originalIcon.dx));
-    expect(midIcon.dy, originalIcon.dy);
-    expect(tester.getRect(search).left, lessThan(initialField.left));
-
-    await tester.pumpAndSettle();
-    final openField = tester.getRect(search);
-    expect(openField.right, closeTo(origin.right, 1));
-    expect(tester.getRect(button).left, closeTo(openField.left, 1));
-    expect(tester.getCenter(icon).dx, lessThan(midIcon.dx));
-    expect(anchors.map(tester.getRect), orderedEquals(originalRects));
-
-    await tester.tap(button);
-    await tester.pumpAndSettle();
-    expect(search, findsNothing);
-    expect(tester.getRect(button), origin);
-    expect(tester.takeException(), isNull);
-    await finishWidget(tester, h);
-  });
-
-  testWidgets('减少动画时搜索框与图标在首帧到位', (tester) async {
-    final h = await widgetHarness(tester, width: 800);
-    await tester.pumpWidget(
-      FluentApp(
-        builder: (context, child) => MediaQuery(
-          data: MediaQuery.of(context).copyWith(disableAnimations: true),
-          child: child!,
-        ),
-        home: shelfPage(app: h.app),
-      ),
-    );
-    await tester.pumpAndSettle();
-    final button = find.byKey(const ValueKey('shelf-search-button'));
-    final search = find.byKey(const ValueKey('shelf-search'));
-    final origin = tester.getRect(button);
-    await tester.tap(button);
-    await tester.pump();
-    final field = tester.getRect(search);
-    expect(field.right, closeTo(origin.right, 1));
-    expect(field.center.dy, closeTo(origin.center.dy, 1));
-    expect(tester.getRect(button).left, closeTo(field.left, 1));
-    expect(field.left, lessThan(origin.left));
-    await tester.tap(button);
-    await tester.pump();
-    expect(search, findsNothing);
-    expect(tester.getRect(button), origin);
-    await finishWidget(tester, h);
-  });
-
-  testWidgets('搜索按钮可从键盘打开，关闭时清除过滤并回到按钮', (tester) async {
+  testWidgets('常驻圆角胶囊搜索首帧可见，滚动与点击留白不关闭也不清空搜索词', (tester) async {
     final h = await widgetHarness(tester, width: 900);
     await tester.runAsync(() async {
       await h.app.library.createBook('Alpha');
@@ -188,125 +160,44 @@ void main() {
     });
     await tester.pumpWidget(NoWhiteWriterApp(app: h.app));
     await tester.pumpAndSettle();
-    final button = find.byKey(const ValueKey('shelf-search-button'));
+
     final search = find.byKey(const ValueKey('shelf-search'));
-    expect(button, findsOneWidget);
-    final buttonFocus = tester.widget<IconButton>(button).focusNode!;
-    buttonFocus.requestFocus();
-    await tester.pump();
-    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
-    await tester.pumpAndSettle();
     expect(search, findsOneWidget);
-    expect(tester.widget<TextBox>(search).focusNode!.hasFocus, isTrue);
+    expect(find.byKey(const ValueKey('shelf-search-button')), findsNothing);
+    expect(find.byKey(const ValueKey('shelf-search-clear')), findsNothing);
     expect(
-      tester.getCenter(search).dy,
-      closeTo(tester.getCenter(button).dy, 1),
+      find.descendant(of: search, matching: find.byIcon(FluentIcons.search)),
+      findsOneWidget,
     );
+    final box = tester.widget<TextBox>(search);
+    final unfocused = box.decoration!.resolve({});
+    expect(unfocused.borderRadius, BorderRadius.circular(8));
+    expect(unfocused.color, cardSurfaceColor(tester.element(search)));
+    expect(
+      (unfocused.border! as Border).top.color,
+      hairlineColor(tester.element(search)),
+    );
+    final focused = box.decoration!.resolve({WidgetState.focused});
+    expect(
+      (focused.border! as Border).top.color,
+      accentColor(tester.element(search)),
+    );
+
     await tester.enterText(search, 'alp');
     await tester.pump();
     expect(find.text('Alpha'), findsOneWidget);
     expect(find.text('Beta'), findsNothing);
+    expect(find.byKey(const ValueKey('shelf-search-clear')), findsOneWidget);
 
-    tester.view.physicalSize = const Size(800, 820);
-    await tester.pumpAndSettle();
-    expect(tester.widget<TextBox>(search).focusNode!.hasFocus, isTrue);
-    expect(find.text('alp'), findsOneWidget);
-
-    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-    await tester.pumpAndSettle();
-    expect(search, findsNothing);
-    expect(find.text('Beta'), findsOneWidget);
-    expect(buttonFocus.hasPrimaryFocus, isTrue);
-
-    await tester.tap(button);
-    await tester.pumpAndSettle();
-    expect(search, findsOneWidget);
-    expect(find.text('alp'), findsNothing);
-    await tester.enterText(search, 'bet');
-    await tester.pump();
-    expect(find.text('Alpha'), findsNothing);
-    await tester.tap(button);
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 50));
-    await tester.tap(button);
-    await tester.pumpAndSettle();
-    expect(tester.widget<TextBox>(search).focusNode!.hasFocus, isTrue);
-    expect(find.text('bet'), findsNothing);
-    expect(find.text('Alpha'), findsOneWidget);
-
-    await tester.tap(button);
-    await tester.pumpAndSettle();
-    expect(search, findsNothing);
-    expect(h.app.editor.book, isNull);
-    await finishWidget(tester, h);
-  });
-
-  testWidgets('搜索浮层在页面内容之上绘制并接收点击', (tester) async {
-    final h = await widgetHarness(tester, width: 800);
-    var backgroundClicks = 0;
-    await tester.pumpWidget(
-      FluentApp(
-        home: Stack(
-          fit: StackFit.expand,
-          children: [
-            shelfPage(app: h.app),
-            Positioned(
-              left: 400,
-              width: 100,
-              top: 0,
-              bottom: 0,
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: () => backgroundClicks++,
-                child: const ColoredBox(color: Color(0xFFFF0000)),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
-    final button = find.byKey(const ValueKey('shelf-search-button'));
-    final search = find.byKey(const ValueKey('shelf-search'));
-    await tester.tap(button);
-    await tester.pumpAndSettle();
-    final point = tester.getCenter(search);
-    expect(point.dx, inExclusiveRange(400, 500));
-    expect(search.hitTestable(), findsOneWidget);
-    await tester.tapAt(point, kind: PointerDeviceKind.mouse);
-    await tester.pumpAndSettle();
-    expect(backgroundClicks, 0);
-    expect(search, findsOneWidget);
-    expect(tester.widget<TextBox>(search).focusNode!.hasPrimaryFocus, isTrue);
-    await finishWidget(tester, h);
-  });
-
-  testWidgets('点击搜索区域以外的留白或滚动书架会收起搜索并清除过滤', (tester) async {
-    final h = await widgetHarness(tester, width: 900);
-    await tester.runAsync(() async {
-      await h.app.library.createBook('Alpha');
-      await h.app.library.createBook('Beta');
-    });
-    await tester.pumpWidget(NoWhiteWriterApp(app: h.app));
-    await tester.pumpAndSettle();
-    final button = find.byKey(const ValueKey('shelf-search-button'));
-    final search = find.byKey(const ValueKey('shelf-search'));
     final whitespace =
         tester.getBottomRight(find.byKey(const ValueKey('shelf-book-grid'))) -
         const Offset(20, 20);
-
-    await tester.tap(button);
-    await tester.pumpAndSettle();
-    await tester.enterText(search, 'alp');
-    await tester.pump();
-    expect(find.text('Beta'), findsNothing);
     await tester.tapAt(whitespace, kind: PointerDeviceKind.mouse);
     await tester.pumpAndSettle();
-    expect(search, findsNothing);
-    expect(find.text('Beta'), findsOneWidget);
+    expect(search, findsOneWidget);
+    expect(tester.widget<TextBox>(search).controller!.text, 'alp');
+    expect(find.text('Beta'), findsNothing);
 
-    await tester.tap(button);
-    await tester.pumpAndSettle();
     await tester.sendEventToBinding(
       PointerScrollEvent(
         position: whitespace,
@@ -314,67 +205,19 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(search, findsNothing);
-    await finishWidget(tester, h);
-  });
-
-  testWidgets('搜索框的文本菜单属于搜索区域，点击页面留白才收起', (tester) async {
-    final h = await widgetHarness(tester, width: 900);
-    await tester.pumpWidget(NoWhiteWriterApp(app: h.app));
-    await tester.pumpAndSettle();
-    final search = find.byKey(const ValueKey('shelf-search'));
-    final menu = find.byKey(const ValueKey('text-context-menu'));
-    await tester.tap(find.byKey(const ValueKey('shelf-search-button')));
-    await tester.pumpAndSettle();
-    await tester.enterText(search, 'alp');
-    await tester.pump();
-    final editable = tester.state<EditableTextState>(
-      find.descendant(of: search, matching: find.byType(EditableText)),
-    );
-    expect(editable.showToolbar(), isTrue);
-    await tester.pumpAndSettle();
-    await tester.tap(
-      find.byKey(const ValueKey('text-action-selectAll')),
-      kind: PointerDeviceKind.mouse,
-    );
-    await tester.pumpAndSettle();
     expect(search, findsOneWidget);
-    expect(editable.widget.focusNode.hasPrimaryFocus, isTrue);
-    expect(
-      editable.textEditingValue.selection,
-      const TextSelection(baseOffset: 0, extentOffset: 3),
-    );
+    expect(tester.widget<TextBox>(search).controller!.text, 'alp');
+    expect(find.text('Beta'), findsNothing);
 
-    editable.showToolbar();
+    await tester.tap(find.byKey(const ValueKey('shelf-search-clear')));
     await tester.pumpAndSettle();
-    expect(menu, findsOneWidget);
-    await tester.tapAt(const Offset(60, 700), kind: PointerDeviceKind.mouse);
-    await tester.pumpAndSettle();
-    expect(search, findsNothing);
-    expect(menu, findsNothing);
+    expect(tester.widget<TextBox>(search).controller!.text, isEmpty);
+    expect(find.byKey(const ValueKey('shelf-search-clear')), findsNothing);
+    expect(find.text('Beta'), findsOneWidget);
     await finishWidget(tester, h);
   });
 
-  testWidgets('Tab 移出搜索区域后自动收起并保留排序按钮焦点', (tester) async {
-    final h = await widgetHarness(tester, width: 900);
-    await tester.pumpWidget(NoWhiteWriterApp(app: h.app));
-    await tester.pumpAndSettle();
-    final button = find.byKey(const ValueKey('shelf-search-button'));
-    final search = find.byKey(const ValueKey('shelf-search'));
-    await tester.tap(button);
-    await tester.pumpAndSettle();
-    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
-    await tester.pumpAndSettle();
-    expect(search, findsNothing);
-    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
-    await tester.pumpAndSettle();
-    expect(find.text('按书名'), findsOneWidget);
-    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-    await tester.pumpAndSettle();
-    await finishWidget(tester, h);
-  });
-
-  testWidgets('点击过滤后的作品仍能打开该作品并收起搜索', (tester) async {
+  testWidgets('常驻搜索支持文本菜单，Escape 清空搜索并归还书架焦点', (tester) async {
     final h = await widgetHarness(tester, width: 900);
     await tester.runAsync(() async {
       await h.app.library.createBook('Alpha');
@@ -382,27 +225,89 @@ void main() {
     });
     await tester.pumpWidget(NoWhiteWriterApp(app: h.app));
     await tester.pumpAndSettle();
+
     final search = find.byKey(const ValueKey('shelf-search'));
-    await tester.tap(find.byKey(const ValueKey('shelf-search-button')));
+    final menu = find.byKey(const ValueKey('text-context-menu'));
+    await tester.tap(search);
     await tester.pumpAndSettle();
     await tester.enterText(search, 'alp');
     await tester.pump();
     expect(find.text('Beta'), findsNothing);
-    final click = await tester.startGesture(
-      tester.getCenter(find.text('Alpha')),
+
+    final editable = tester.state<EditableTextState>(
+      find.descendant(of: search, matching: find.byType(EditableText)),
+    );
+    expect(editable.showToolbar(), isTrue);
+    await tester.pumpAndSettle();
+    expect(menu, findsOneWidget);
+    await tester.tap(
+      find.byKey(const ValueKey('text-action-selectAll')),
       kind: PointerDeviceKind.mouse,
     );
     await tester.pumpAndSettle();
-    await click.up();
+    expect(editable.widget.focusNode.hasPrimaryFocus, isTrue);
+    expect(
+      editable.textEditingValue.selection,
+      const TextSelection(baseOffset: 0, extentOffset: 3),
+    );
+
+    // 组词中按 Escape 不清空搜索词
+    tester.testTextInput.updateEditingValue(
+      const TextEditingValue(
+        text: 'alp',
+        selection: TextSelection.collapsed(offset: 3),
+        composing: TextRange(start: 0, end: 3),
+      ),
+    );
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextBox>(search).controller!.text, 'alp');
+
+    // 结束组词后按 Escape 清空过滤并将焦点交回书架
+    tester.testTextInput.updateEditingValue(
+      const TextEditingValue(
+        text: 'alp',
+        selection: TextSelection.collapsed(offset: 3),
+      ),
+    );
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextBox>(search).controller!.text, isEmpty);
+    expect(tester.widget<TextBox>(search).focusNode!.hasFocus, isFalse);
+    expect(find.text('Beta'), findsOneWidget);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await finishIo(tester, until: () => editorReady(tester));
+    expect(h.app.editor.book, isNotNull);
+    await finishWidget(tester, h);
+  });
+
+  testWidgets('搜索过滤后点击作品仍能打开该作品', (tester) async {
+    final h = await widgetHarness(tester, width: 900);
+    await tester.runAsync(() async {
+      await h.app.library.createBook('Alpha');
+      await h.app.library.createBook('Beta');
+    });
+    await tester.pumpWidget(NoWhiteWriterApp(app: h.app));
+    await tester.pumpAndSettle();
+
+    final search = find.byKey(const ValueKey('shelf-search'));
+    await tester.enterText(search, 'alp');
+    await tester.pump();
+    expect(find.text('Beta'), findsNothing);
+    await tester.tap(find.text('Alpha'));
     await finishIo(tester, until: () => editorReady(tester));
     expect(h.app.editor.book?.title, 'Alpha');
+
     await tester.tap(find.byKey(const ValueKey('tab-home')));
     await finishIo(
       tester,
       until: () => find.text('Beta').evaluate().isNotEmpty,
     );
     await tester.pumpAndSettle();
-    expect(search, findsNothing);
+    expect(search, findsOneWidget);
     await finishWidget(tester, h);
   });
 
@@ -416,8 +321,6 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('shelf-book-grid')), findsOneWidget);
     expect(find.byKey(const ValueKey('shelf-book-list')), findsNothing);
-    await tester.tap(find.byKey(const ValueKey('shelf-search-button')));
-    await tester.pumpAndSettle();
     await tester.enterText(find.byKey(const ValueKey('shelf-search')), 'alp');
     await tester.pump();
     expect(find.text('Beta'), findsNothing);
@@ -433,7 +336,7 @@ void main() {
     await finishWidget(tester, h);
   });
 
-  testWidgets('统计时间与菜单收进165×220书框，新建外框完全等大', (tester) async {
+  testWidgets('统计时间与菜单收进165×220书框，且网格仅渲染作品卡片无末尾新建虚线框', (tester) async {
     final h = await widgetHarness(tester);
     final summary = (await tester.runAsync(
       () => h.app.library.createBook('保留书框尺寸'),
@@ -471,12 +374,11 @@ void main() {
       find.descendant(of: cover, matching: find.text('不白写作')),
       findsNothing,
     );
-    final creation = tester.getRect(
-      find.byKey(const ValueKey('shelf-new-book-tile')),
+    expect(find.byKey(const ValueKey('shelf-new-book-tile')), findsNothing);
+    final grid = tester.widget<GridView>(
+      find.byKey(const ValueKey('shelf-book-grid')),
     );
-    expect(creation.width, closeTo(coverRect.width, .001));
-    expect(creation.height, closeTo(coverRect.height, .001));
-    expect(creation.top, closeTo(coverRect.top, .001));
+    expect(grid.semanticChildCount, 1);
     expect(tester.takeException(), isNull);
     await finishWidget(tester, h);
   });
@@ -509,7 +411,8 @@ void main() {
             final row = a.top.compareTo(b.top);
             return row == 0 ? a.left.compareTo(b.left) : row;
           });
-      final columns = ((width - 56 + 20) / 185).floor().clamp(1, 8);
+      final available = (width < 1180 ? width : 1180.0) - 64;
+      final columns = ((available + 20) / 185).floor().clamp(1, 8);
       for (var i = 0; i < columns; i++) {
         expect(covers[i].size, const Size(165, 220));
         expect(covers[i].top, covers.first.top);
@@ -575,66 +478,42 @@ void main() {
     });
   }
 
-  testWidgets('新建外框在空书架保持3:4，悬停有真实底色和提示且尺寸不变', (tester) async {
-    final h = await widgetHarness(tester);
-    final boundary = GlobalKey();
-    await tester.pumpWidget(
-      RepaintBoundary(
-        key: boundary,
-        child: NoWhiteWriterApp(app: h.app),
-      ),
-    );
+  testWidgets('空书架展示温润书卷风空状态与主创建按钮', (tester) async {
+    final h = await widgetHarness(tester, width: 1280);
+    await tester.pumpWidget(NoWhiteWriterApp(app: h.app));
     await tester.pumpAndSettle();
-    final tile = find.byKey(const ValueKey('shelf-new-book-tile'));
-    final initialRect = tester.getRect(tile);
-    expect(initialRect.width, 165);
-    expect(initialRect.height, 220);
-    final probe = initialRect.topLeft + const Offset(10, 10);
-    final before = (await pixels(tester, boundary, [probe])).single;
-    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
-    await mouse.addPointer(location: const Offset(5, 100));
-    await mouse.moveTo(initialRect.center);
+    expect(find.byKey(const ValueKey('shelf-new-book-tile')), findsNothing);
+    expect(find.byKey(const ValueKey('shelf-book-grid')), findsNothing);
+    expect(find.text('书斋尚空'), findsOneWidget);
+    expect(find.text('落笔开启你的第一部作品'), findsOneWidget);
+    final emptyCreate = find.byKey(const ValueKey('shelf-empty-create'));
+    expect(emptyCreate, findsOneWidget);
+    expect(tester.widget(emptyCreate), isA<FilledButton>());
+    expect(tester.getCenter(emptyCreate).dx, closeTo(640, 1));
+    await tester.tap(emptyCreate);
     await tester.pumpAndSettle();
-    final hovered = (await pixels(tester, boundary, [probe])).single;
-    expect(hovered, isNot(before), reason: '不能只有透明背景而无悬停提示');
-    expect(tester.getRect(tile), initialRect);
-    await tester.pump(const Duration(seconds: 1));
-    expect(find.text('创建新作品'), findsOneWidget);
-    await mouse.moveTo(const Offset(5, 100));
-    await mouse.removePointer();
+    expect(find.byKey(const ValueKey('book-title-input')), findsOneWidget);
+    expect(h.app.editor.book, isNull);
+    await tester.tap(find.text('取消'));
     await tester.pumpAndSettle();
-    expect((await pixels(tester, boundary, [probe])).single, before);
     await finishWidget(tester, h);
   });
 
-  testWidgets('新建卡片可Tab聚焦，呈现提示底色并用Enter打开创建表单', (tester) async {
-    final h = await widgetHarness(tester);
+  testWidgets('搜索无匹配作品时展示温润空结果提示', (tester) async {
+    final h = await widgetHarness(tester, width: 1280);
     await tester.runAsync(() => h.app.library.createBook('已有作品'));
-    final boundary = GlobalKey();
-    await tester.pumpWidget(
-      RepaintBoundary(
-        key: boundary,
-        child: NoWhiteWriterApp(app: h.app),
-      ),
+    await tester.pumpWidget(NoWhiteWriterApp(app: h.app));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey('shelf-search')),
+      '不存在的书名',
     );
     await tester.pumpAndSettle();
-    final tile = find.byKey(const ValueKey('shelf-new-book-tile'));
-    final probe = tester.getTopLeft(tile) + const Offset(10, 10);
-    final before = (await pixels(tester, boundary, [probe])).single;
-    for (var i = 0; i < 30 && !Focus.of(tester.element(tile)).hasFocus; i++) {
-      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
-      await tester.pump(const Duration(milliseconds: 150));
-    }
-    expect(Focus.of(tester.element(tile)).hasFocus, isTrue);
-    // The focus frame starts AnimatedContainer; settle its ensuing paint frames.
-    await tester.pumpAndSettle();
-    expect((await pixels(tester, boundary, [probe])).single, isNot(before));
-    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
-    await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('book-title-input')), findsOneWidget);
-    expect(h.app.editor.book, isNull, reason: '不能误打开已有作品');
-    await tester.tap(find.text('取消'));
-    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('shelf-book-grid')), findsNothing);
+    expect(find.byKey(const ValueKey('shelf-empty-create')), findsNothing);
+    final message = find.text('未找到匹配的作品');
+    expect(message, findsOneWidget);
+    expect(tester.getCenter(message).dx, closeTo(640, 1));
     await finishWidget(tester, h);
   });
 
