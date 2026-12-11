@@ -32,6 +32,8 @@ void main() {
       expect(light.bodyText, const Color(0xFF262522));
       expect(light.mutedText, const Color(0xFF6E6A63));
       expect(light.hintText, const Color(0xFFA39E95));
+      expect(light.accentSoft, AppColors.faCui.withValues(alpha: 0.55));
+      expect(light.accentSoft, isNot(AppColors.saveClean));
       expect(
         contrastRatio(light.hintText, light.background),
         inInclusiveRange(2.4, 3.6),
@@ -47,6 +49,7 @@ void main() {
       expect(dark.bodyText, const Color(0xFFECE8E1));
       expect(dark.mutedText, const Color(0xFF9E9D99));
       expect(dark.hintText, const Color(0xFF6B6C72));
+      expect(dark.accentSoft, AppColors.faCui.withValues(alpha: 0.55));
       expect(
         dark.cardSurface.computeLuminance(),
         greaterThan(dark.background.computeLuminance()),

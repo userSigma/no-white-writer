@@ -188,8 +188,9 @@ class AppThemeData {
       : _legibleFill(menuSurface, accent, 0.14, bodyText);
 
   /// 强调色的柔化变体（保存中状态点等）。
-  Color get accentSoft =>
-      builtin ? AppColors.faCui : Color.lerp(accent, background, 0.22)!;
+  Color get accentSoft => builtin
+      ? AppColors.faCui.withValues(alpha: 0.55)
+      : Color.lerp(accent, background, 0.22)!;
 }
 
 Color _readableForegroundOnSurfaces(Color preferred, List<Color> surfaces) {
