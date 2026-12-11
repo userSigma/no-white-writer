@@ -267,10 +267,7 @@ class _ColorFieldState extends State<_ColorField> {
             padding: const EdgeInsets.only(top: 4),
             child: Text(
               t(context, 'settings.theme.hex.invalid'),
-              style: TextStyle(
-                fontSize: 11,
-                color: FluentTheme.of(context).accentColor.darkest,
-              ),
+              style: TextStyle(fontSize: 11, color: dangerColor(context)),
             ),
           ),
       ],

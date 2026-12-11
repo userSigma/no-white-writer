@@ -623,6 +623,14 @@ void main() {
     );
     expect(find.byKey(const ValueKey('settings-menu')), findsOneWidget);
     expect(find.textContaining('设置保存失败'), findsWidgets);
+    final errorFinder = find.byKey(const ValueKey('settings-save-error'));
+    final errorText = tester.widget<Text>(errorFinder);
+    final errorContext = tester.element(errorFinder);
+    expect(errorText.style?.color, dangerColor(errorContext));
+    expect(
+      errorText.style?.color,
+      isNot(FluentTheme.of(errorContext).accentColor.darkest),
+    );
     await _selectCategory(tester, 'about');
     expect(find.textContaining('设置保存失败'), findsWidgets);
     writer.fail = false;

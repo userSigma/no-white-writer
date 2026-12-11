@@ -11,9 +11,9 @@ import 'hover_actions.dart';
 import 'chapter_catalog_menus.dart';
 import 'chapter_drag_interaction.dart';
 import 'chapter_volume_name_editor.dart';
+import 'theme/tokens.dart';
 
 export 'chapter_volume_name_editor.dart' show ChapterPaneDraft;
-import 'theme/tokens.dart';
 
 /// 宽屏侧栏与窄屏浮层共用；纯交互，磁盘变更仅经 workspace 排他入口。
 class ChapterPane extends StatefulWidget {

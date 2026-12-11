@@ -1,6 +1,7 @@
 import 'package:fluent_ui/fluent_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:no_white_writer/ui/settings/custom_theme_dialog.dart';
+import 'package:no_white_writer/ui/theme/tokens.dart';
 
 void main() {
   testWidgets('独立主题对话框保留 HEX、预览与返回草稿，不直接改写设置', (tester) async {
@@ -37,7 +38,15 @@ void main() {
     // 无效输入只提示，不覆盖上一份合法颜色，也不丢失其他草稿字段。
     await tester.enterText(find.byType(TextBox).at(2), 'invalid');
     await tester.pump();
-    expect(find.textContaining('HEX 无效'), findsOneWidget);
+    final invalidFinder = find.textContaining('HEX 无效');
+    expect(invalidFinder, findsOneWidget);
+    final invalidText = tester.widget<Text>(invalidFinder);
+    final invalidContext = tester.element(invalidFinder);
+    expect(invalidText.style?.color, dangerColor(invalidContext));
+    expect(
+      invalidText.style?.color,
+      isNot(FluentTheme.of(invalidContext).accentColor.darkest),
+    );
     await tester.tap(find.text('创建并应用'));
     await tester.pumpAndSettle();
     expect(result, isNotNull);

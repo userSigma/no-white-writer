@@ -255,6 +255,15 @@ void main() {
         expect(input, findsOneWidget);
         expect(tester.widget<TextBox>(input).controller!.text, '');
         expect(find.textContaining('forms fault'), findsWidgets);
+        final dialogErrorFinder = find.descendant(
+          of: find.byType(ContentDialog),
+          matching: find.textContaining('forms fault'),
+        );
+        expect(dialogErrorFinder, findsOneWidget);
+        final dialogErrorText = tester.widget<Text>(dialogErrorFinder);
+        final dialogErrorContext = tester.element(dialogErrorFinder);
+        expect(dialogErrorText.style?.fontSize, 12);
+        expect(dialogErrorText.style?.color, dangerColor(dialogErrorContext));
         expect(c.title, '原章名');
       } finally {
         writer.fail = false;

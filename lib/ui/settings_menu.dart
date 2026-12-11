@@ -548,10 +548,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
     Text(
       t(context, 'settings.saveError', {'error': error}),
       key: const ValueKey('settings-save-error'),
-      style: TextStyle(
-        fontSize: 12,
-        color: FluentTheme.of(context).accentColor.darkest,
-      ),
+      style: TextStyle(fontSize: 12, color: dangerColor(context)),
     ),
     const SizedBox(height: 4),
     Button(

@@ -11,6 +11,7 @@ import 'context_menu.dart';
 import 'export_actions.dart';
 import 'menu_surface.dart';
 import 'text_context_menu.dart';
+import 'theme/tokens.dart';
 import 'numbering_settings_dialog.dart';
 
 /// Menus capture stable export IDs and dispatch edits through the workspace.
@@ -393,7 +394,11 @@ class _NameDialogState extends State<_NameDialog> {
               onSubmitted: (_) => submit(),
               contextMenuBuilder: buildAppTextContextMenu,
             ),
-            if (_error != null) Text(_error!),
+            if (_error != null)
+              Text(
+                _error!,
+                style: TextStyle(color: dangerColor(context), fontSize: 12),
+              ),
           ],
         ),
         actions: [
