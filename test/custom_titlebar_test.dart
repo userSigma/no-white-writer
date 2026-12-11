@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:no_white_writer/app.dart';
 import 'package:no_white_writer/core/platform/platform_services.dart';
+import 'package:no_white_writer/ui/window_title_bar.dart';
 
 import 'support/fake_platform.dart';
 
@@ -12,7 +13,14 @@ import 'support/widget_harness.dart';
 void main() {
   testWidgets('窗口品牌使用已打包的新Logo并保持比例', (tester) async {
     final h = await widgetHarness(tester, width: 900);
-    await tester.pumpWidget(NoWhiteWriterApp(app: h.app));
+    await tester.pumpWidget(
+      FluentApp(
+        home: WindowTitleBar(
+          platform: h.app.platform,
+          leading: const WindowBrand(),
+        ),
+      ),
+    );
     await tester.pumpAndSettle();
     final logo = find.descendant(
       of: find.byKey(const ValueKey('window-brand')),
@@ -106,7 +114,8 @@ void main() {
     );
     final bar = find.byKey(const ValueKey('window-title-bar'));
     expect(bar, findsOneWidget);
-    expect(tester.getSize(bar).height, 36);
+    expect(windowTitleBarHeight, 40);
+    expect(tester.getSize(bar).height, 40);
     expect(
       tester
           .widget<FluentApp>(find.byType(FluentApp))
@@ -115,7 +124,7 @@ void main() {
       reason: '调试标记不能覆盖右上角自绘窗口按钮',
     );
     for (final key in [
-      'window-brand',
+      'tab-home',
       'window-minimize',
       'window-maximize',
       'window-close',
@@ -124,6 +133,20 @@ void main() {
       expect(target, findsOneWidget);
       expect(tester.getCenter(target).dy, closeTo(tester.getCenter(bar).dy, 1));
     }
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('tab-home')),
+        matching: find.text('书架'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('tab-home')),
+        matching: find.byIcon(FluentIcons.library),
+      ),
+      findsOneWidget,
+    );
     for (final target in [
       find.byKey(const ValueKey('shelf-create')),
       find.byKey(const ValueKey('shelf-sort')),
@@ -161,6 +184,7 @@ void main() {
       await finishIo(tester, until: () => editorReady(tester));
       final bar = find.byKey(const ValueKey('window-title-bar'));
       expect(bar, findsOneWidget);
+      expect(tester.getSize(bar).height, 40);
       final homeTab = find.byKey(const ValueKey('tab-home'));
       final bookTab = find.byKey(ValueKey('tab-book-${book.id}'));
       expect(

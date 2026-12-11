@@ -5,7 +5,7 @@ import 'package:fluent_ui/fluent_ui.dart';
 import '../core/platform/platform_services.dart';
 import 'theme/tokens.dart';
 
-const double windowTitleBarHeight = 36;
+const double windowTitleBarHeight = 40;
 const double _buttonWidth = 46;
 
 /// Keep one set of window buttons above Navigator's modal barriers. Page-local

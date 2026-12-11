@@ -26,7 +26,7 @@ class _FailBookSaveWriter extends AtomicFileWriter {
 }
 
 void main() {
-  testWidgets('冷启动仅固定主页标签（Logo+不白写作且不可关闭），开多本书各开新标签且同书切章不新建', (tester) async {
+  testWidgets('冷启动仅固定紧凑「书架」标签（不可关闭），开多本书各开新标签且同书切章不新建', (tester) async {
     final h = await widgetHarness(tester, width: 1280);
     final bookASummary = (await tester.runAsync(() async {
       final a = await h.app.library.createBook('长夜将明');
@@ -41,15 +41,36 @@ void main() {
     await tester.pumpWidget(NoWhiteWriterApp(app: h.app));
     await tester.pumpAndSettle();
 
-    // 固定主页标签存在，包含品牌与 Logo，且不可关闭。
+    // 固定「书架」标签存在，使用图书馆图标 + 书架文本，且不可关闭。
+    final titleBar = find.byKey(const ValueKey('window-title-bar'));
+    expect(tester.getSize(titleBar).height, 40);
     final homeTab = find.byKey(const ValueKey('tab-home'));
     expect(homeTab, findsOneWidget);
+    expect(
+      find.descendant(of: homeTab, matching: find.byIcon(FluentIcons.library)),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: homeTab, matching: find.text('书架')),
+      findsOneWidget,
+    );
     expect(
       find.descendant(
         of: homeTab,
         matching: find.byKey(const ValueKey('window-brand')),
       ),
-      findsOneWidget,
+      findsNothing,
+    );
+    final homeSurface = find.byKey(const ValueKey('tab-home-surface'));
+    final homeSurfaceRect = tester.getRect(homeSurface);
+    expect(homeSurfaceRect.top, 6);
+    expect(homeSurfaceRect.bottom, 40);
+    final homeBox = tester.widget<Container>(homeSurface);
+    final homeDec = homeBox.decoration! as BoxDecoration;
+    expect(homeDec.color, paperOrInk(tester.element(homeSurface)));
+    expect(
+      homeDec.borderRadius,
+      const BorderRadius.vertical(top: Radius.circular(8)),
     );
     expect(find.byKey(ValueKey('tab-close-${bookASummary.id}')), findsNothing);
     expect(find.byKey(ValueKey('tab-book-${bookASummary.id}')), findsNothing);
@@ -235,13 +256,46 @@ void main() {
       );
     }
 
-    // 激活中间标签 书二，再关闭非激活标签 书一 -> 仍停留在 书二。
+    // 激活中间标签 书二：未悬停的非激活标签 书一 的关闭按钮隐藏且拦截点击。
     await tester.tap(find.byKey(ValueKey('tab-book-${b.id}')));
     await finishIo(
       tester,
       until: () => h.app.editor.book?.id == b.id && editorReady(tester),
     );
-    await tester.tap(find.byKey(ValueKey('tab-close-${a.id}')));
+    final closeA = find.byKey(ValueKey('tab-close-${a.id}'));
+    final opacityBeforeHover = tester.widget<AnimatedOpacity>(
+      find.ancestor(of: closeA, matching: find.byType(AnimatedOpacity)).first,
+    );
+    final ignoreBeforeHover = tester.widget<IgnorePointer>(
+      find.ancestor(of: closeA, matching: find.byType(IgnorePointer)).first,
+    );
+    expect(opacityBeforeHover.opacity, 0.0);
+    expect(ignoreBeforeHover.ignoring, isTrue);
+    await tester.tapAt(tester.getCenter(closeA));
+    await tester.pumpAndSettle();
+    expect(find.byKey(ValueKey('tab-book-${a.id}')), findsOneWidget);
+
+    // 悬停非激活标签 书一 后显示关闭按钮并可点击关闭，仍停留在 书二。
+    final hoverPointer = await tester.createGesture(
+      kind: PointerDeviceKind.mouse,
+    );
+    await hoverPointer.addPointer(location: Offset.zero);
+    addTearDown(hoverPointer.removePointer);
+    await hoverPointer.moveTo(
+      tester.getCenter(find.byKey(ValueKey('tab-book-surface-${a.id}'))),
+    );
+    await tester.pumpAndSettle();
+    final opacityAfterHover = tester.widget<AnimatedOpacity>(
+      find.ancestor(of: closeA, matching: find.byType(AnimatedOpacity)).first,
+    );
+    final ignoreAfterHover = tester.widget<IgnorePointer>(
+      find.ancestor(of: closeA, matching: find.byType(IgnorePointer)).first,
+    );
+    expect(opacityAfterHover.opacity, 1.0);
+    expect(ignoreAfterHover.ignoring, isFalse);
+    await tester.tap(closeA);
+    await tester.pumpAndSettle();
+    await hoverPointer.moveTo(Offset.zero);
     await tester.pumpAndSettle();
     expect(find.byKey(ValueKey('tab-book-${a.id}')), findsNothing);
     expect(h.app.editor.book?.id, b.id);
@@ -376,7 +430,7 @@ void main() {
     await finishWidget(tester, h);
   });
 
-  testWidgets('主页入口保持标题栏样式（无标签卡片边框），开启语义树往返重开同一书本标签不崩溃', (tester) async {
+  testWidgets('书架标签激活时连通画布、非激活时退回透明底槽，开启语义树往返重开同一书本标签不崩溃', (tester) async {
     final semantics = tester.ensureSemantics();
     try {
       final h = await widgetHarness(tester, width: 1280);
@@ -387,21 +441,35 @@ void main() {
       await tester.pumpWidget(NoWhiteWriterApp(app: h.app));
       await tester.pumpAndSettle();
 
-      // 主页入口承担主页标签功能，但呈现为透明无边框的标题栏品牌样式。
-      final homeSurface = tester.widget<DecoratedBox>(
-        find.byKey(const ValueKey('tab-home-surface')),
+      // 书架激活时表面填充画布色、顶6底40，无下边框。
+      final homeSurfaceFinder = find.byKey(const ValueKey('tab-home-surface'));
+      final activeHomeSurface = tester.widget<Container>(homeSurfaceFinder);
+      final activeHomeDec = activeHomeSurface.decoration! as BoxDecoration;
+      expect(
+        activeHomeDec.color,
+        paperOrInk(tester.element(homeSurfaceFinder)),
       );
-      final homeDecoration = homeSurface.decoration as BoxDecoration;
-      expect(homeDecoration.color, Colors.transparent);
-      expect(homeDecoration.border, isNull);
+      expect(
+        activeHomeDec.borderRadius,
+        const BorderRadius.vertical(top: Radius.circular(8)),
+      );
+      expect(activeHomeDec.border, isNull);
+      expect(tester.getRect(homeSurfaceFinder).top, 6);
+      expect(tester.getRect(homeSurfaceFinder).bottom, 40);
 
-      // 首次从书架打开书本。
+      // 首次从书架打开书本 -> 书架标签退回非激活胶囊态。
       await tester.tap(find.text('往返回归书').first);
       await finishIo(
         tester,
         until: () => h.app.editor.book?.id == book.id && editorReady(tester),
       );
       expect(find.byKey(ValueKey('tab-book-${book.id}')), findsOneWidget);
+      final inactiveHomeSurface = tester.widget<Container>(homeSurfaceFinder);
+      final inactiveHomeDec = inactiveHomeSurface.decoration! as BoxDecoration;
+      expect(inactiveHomeDec.color, Colors.transparent);
+      expect(inactiveHomeDec.borderRadius, BorderRadius.circular(6));
+      expect(tester.getRect(homeSurfaceFinder).top, 6);
+      expect(tester.getRect(homeSurfaceFinder).bottom, 36);
 
       // 连续多轮：切回主页 -> 再次点击书本标签页，验证语义树与状态均稳定。
       for (int i = 0; i < 3; i++) {
@@ -427,7 +495,9 @@ void main() {
     }
   });
 
-  testWidgets('点击切换激活页签位置零偏移，激活/未激活态同尺寸同圆角且左提示条留有合理内边距', (tester) async {
+  testWidgets('点击切换激活页签位置零偏移，激活页签顶6底40连通画布且取消左竖条，非激活页签仅悬停显隐关闭按钮', (
+    tester,
+  ) async {
     final h = await widgetHarness(tester, width: 1280);
     final a = (await tester.runAsync(() => h.app.library.createBook('甲书')))!;
     final b = (await tester.runAsync(() => h.app.library.createBook('乙书')))!;
@@ -452,6 +522,8 @@ void main() {
     final tabBFinder = find.byKey(ValueKey('tab-book-${b.id}'));
     final surfaceAFinder = find.byKey(ValueKey('tab-book-surface-${a.id}'));
     final surfaceBFinder = find.byKey(ValueKey('tab-book-surface-${b.id}'));
+    final closeAFinder = find.byKey(ValueKey('tab-close-${a.id}'));
+    final closeBFinder = find.byKey(ValueKey('tab-close-${b.id}'));
     final titleAFinder = find.descendant(
       of: surfaceAFinder,
       matching: find.text('甲书'),
@@ -461,7 +533,11 @@ void main() {
       matching: find.text('乙书'),
     );
 
-    // 记录「乙书激活」时两张页签、底面及书名文字的精确位置。
+    // 取消左竖条。
+    expect(find.byKey(ValueKey('tab-book-indicator-${a.id}')), findsNothing);
+    expect(find.byKey(ValueKey('tab-book-indicator-${b.id}')), findsNothing);
+
+    // 记录「乙书激活」时两张页签与书名横坐标的精确位置。
     final Rect tabAWhenBActive = tester.getRect(tabAFinder);
     final Rect tabBWhenBActive = tester.getRect(tabBFinder);
     final Rect surfaceAWhenBActive = tester.getRect(surfaceAFinder);
@@ -469,14 +545,46 @@ void main() {
     final double titleALeftWhenBActive = tester.getTopLeft(titleAFinder).dx;
     final double titleBLeftWhenBActive = tester.getTopLeft(titleBFinder).dx;
 
-    // 悬停未激活的甲书，验证未激活高亮形态与激活态白底形态尺寸、圆角与裁切方式完全一致。
+    // 激活页签 乙书 顶6底40连通画布，关闭按钮可见可点；未激活非悬停 甲书 顶6底36，关闭按钮隐藏且不可点。
+    expect(surfaceBWhenBActive.top, 6);
+    expect(surfaceBWhenBActive.bottom, 40);
+    expect(surfaceAWhenBActive.top, 6);
+    expect(surfaceAWhenBActive.bottom, 36);
+
+    final activeCloseOpacity = tester.widget<AnimatedOpacity>(
+      find
+          .ancestor(of: closeBFinder, matching: find.byType(AnimatedOpacity))
+          .first,
+    );
+    final activeCloseIgnore = tester.widget<IgnorePointer>(
+      find
+          .ancestor(of: closeBFinder, matching: find.byType(IgnorePointer))
+          .first,
+    );
+    expect(activeCloseOpacity.opacity, 1.0);
+    expect(activeCloseIgnore.ignoring, isFalse);
+
+    final inactiveCloseOpacity = tester.widget<AnimatedOpacity>(
+      find
+          .ancestor(of: closeAFinder, matching: find.byType(AnimatedOpacity))
+          .first,
+    );
+    final inactiveCloseIgnore = tester.widget<IgnorePointer>(
+      find
+          .ancestor(of: closeAFinder, matching: find.byType(IgnorePointer))
+          .first,
+    );
+    expect(inactiveCloseOpacity.opacity, 0.0);
+    expect(inactiveCloseIgnore.ignoring, isTrue);
+
+    // 悬停未激活的甲书，验证悬停圆角底色与关闭按钮显露。
     final hoverPointer = await tester.createGesture(
       kind: PointerDeviceKind.mouse,
     );
     await hoverPointer.addPointer(location: Offset.zero);
     addTearDown(hoverPointer.removePointer);
     await hoverPointer.moveTo(tester.getCenter(surfaceAFinder));
-    await tester.pump();
+    await tester.pumpAndSettle();
 
     final Container activeContainer = tester.widget<Container>(surfaceBFinder);
     final Container hoveredInactiveContainer = tester.widget<Container>(
@@ -487,13 +595,13 @@ void main() {
     final BoxDecoration inactiveDec =
         hoveredInactiveContainer.decoration! as BoxDecoration;
 
-    expect(surfaceBWhenBActive.size, surfaceAWhenBActive.size);
-    expect(surfaceBWhenBActive.top, surfaceAWhenBActive.top);
-    expect(surfaceBWhenBActive.bottom, surfaceAWhenBActive.bottom);
     expect(activeContainer.clipBehavior, Clip.antiAlias);
     expect(hoveredInactiveContainer.clipBehavior, Clip.antiAlias);
-    expect(activeDec.borderRadius, BorderRadius.circular(5));
-    expect(activeDec.borderRadius, inactiveDec.borderRadius);
+    expect(
+      activeDec.borderRadius,
+      const BorderRadius.vertical(top: Radius.circular(8)),
+    );
+    expect(inactiveDec.borderRadius, BorderRadius.circular(6));
     expect(activeDec.border, isNull);
     expect(inactiveDec.border, isNull);
     expect(activeDec.color, paperOrInk(tester.element(surfaceBFinder)));
@@ -501,28 +609,22 @@ void main() {
       inactiveDec.color,
       tabHoverSurfaceColor(tester.element(surfaceAFinder)),
     );
+    final hoveredCloseOpacity = tester.widget<AnimatedOpacity>(
+      find
+          .ancestor(of: closeAFinder, matching: find.byType(AnimatedOpacity))
+          .first,
+    );
+    final hoveredCloseIgnore = tester.widget<IgnorePointer>(
+      find
+          .ancestor(of: closeAFinder, matching: find.byType(IgnorePointer))
+          .first,
+    );
+    expect(hoveredCloseOpacity.opacity, 1.0);
+    expect(hoveredCloseIgnore.ignoring, isFalse);
 
-    // 强调提示条位于激活页签左侧且距左边界留有 6px 间距（大于 5px 圆角，不侵占圆角），
-    // 竖向居中且位于书名文字左侧；未激活页签提示条宽为 0。
-    final Rect activeIndicator = tester.getRect(
-      find.byKey(ValueKey('tab-book-indicator-${b.id}')),
-    );
-    final Rect inactiveIndicator = tester.getRect(
-      find.byKey(ValueKey('tab-book-indicator-${a.id}')),
-    );
-    expect(activeIndicator.left - surfaceBWhenBActive.left, closeTo(6, 0.01));
-    expect(activeIndicator.width, 3);
-    expect(activeIndicator.height, greaterThan(activeIndicator.width));
-    expect(
-      activeIndicator.center.dy,
-      closeTo(surfaceBWhenBActive.center.dy, 0.5),
-    );
-    expect(titleBLeftWhenBActive, greaterThan(activeIndicator.right + 4));
-    expect(inactiveIndicator.width, 0);
-
-    // 点击激活首张书籍页签（甲书）：所有页签、底面及书名横坐标均不得发生任何位移。
+    // 点击激活首张书籍页签（甲书）：所有页签与书名横坐标均不得发生任何位移，且甲书连通画布。
     await hoverPointer.moveTo(Offset.zero);
-    await tester.pump();
+    await tester.pumpAndSettle();
     await tester.tap(tabAFinder);
     await finishIo(
       tester,
@@ -530,12 +632,14 @@ void main() {
     );
     expect(tester.getRect(tabAFinder), tabAWhenBActive);
     expect(tester.getRect(tabBFinder), tabBWhenBActive);
-    expect(tester.getRect(surfaceAFinder), surfaceAWhenBActive);
-    expect(tester.getRect(surfaceBFinder), surfaceBWhenBActive);
+    expect(tester.getRect(surfaceAFinder).top, 6);
+    expect(tester.getRect(surfaceAFinder).bottom, 40);
+    expect(tester.getRect(surfaceBFinder).top, 6);
+    expect(tester.getRect(surfaceBFinder).bottom, 36);
     expect(tester.getTopLeft(titleAFinder).dx, titleALeftWhenBActive);
     expect(tester.getTopLeft(titleBFinder).dx, titleBLeftWhenBActive);
 
-    // 点击返回主页：所有书籍页签位置依然完全不动。
+    // 点击返回书架：所有书籍页签位置依然完全不动，且书架标签顶6底40连通画布。
     await tester.tap(find.byKey(const ValueKey('tab-home')));
     await finishIo(
       tester,
@@ -543,10 +647,15 @@ void main() {
     );
     expect(tester.getRect(tabAFinder), tabAWhenBActive);
     expect(tester.getRect(tabBFinder), tabBWhenBActive);
-    expect(tester.getRect(surfaceAFinder), surfaceAWhenBActive);
-    expect(tester.getRect(surfaceBFinder), surfaceBWhenBActive);
+    expect(tester.getRect(surfaceBFinder).top, 6);
+    expect(tester.getRect(surfaceBFinder).bottom, 36);
     expect(tester.getTopLeft(titleAFinder).dx, titleALeftWhenBActive);
     expect(tester.getTopLeft(titleBFinder).dx, titleBLeftWhenBActive);
+    final homeSurfaceRect = tester.getRect(
+      find.byKey(const ValueKey('tab-home-surface')),
+    );
+    expect(homeSurfaceRect.top, 6);
+    expect(homeSurfaceRect.bottom, 40);
 
     await finishWidget(tester, h);
   });

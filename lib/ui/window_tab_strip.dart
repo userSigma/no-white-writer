@@ -6,17 +6,18 @@ import 'package:flutter/gestures.dart'
 
 import '../core/platform/platform_services.dart';
 import '../state/workspace_tabs_controller.dart';
+import 'motion.dart';
 import 'theme/tokens.dart';
 import 'window_title_bar.dart';
 
 const double _preferredBookTabWidth = 168;
 const double _minBookTabWidth = 112;
 const double _minDragAreaWidth = 48;
-const double _tabCornerRadius = 5;
-const double _tabIndicatorWidth = 3;
-const double _tabIndicatorLeftInset = 6;
-const double _tabIndicatorVerticalInset = 7;
-const double _tabTitleLeftPadding = 15;
+const double _activeTabCornerRadius = 8;
+const double _inactiveTabCornerRadius = 6;
+const double _tabTopInset = 6;
+const double _inactiveTabBottomInset = 4;
+const double _tabTitleLeftPadding = 12;
 
 /// 浏览器式顶栏标签条：左侧为标题栏样式的固定主页入口（不可关闭，点击返回主页），
 /// 右侧为可关闭的书籍标签页与保留可拖动空白区。
@@ -122,7 +123,8 @@ class _WindowTabStripState extends State<WindowTabStrip> {
         const SizedBox(width: 6),
         _PinnedHomeTab(
           active: homeActive,
-          showTrailingDivider: widget.tabs.isNotEmpty && !firstBookActive,
+          showTrailingDivider:
+              !homeActive && widget.tabs.isNotEmpty && !firstBookActive,
           disabled: widget.disabled,
           onSelect: widget.onSelectHome,
         ),
@@ -223,8 +225,115 @@ class _WindowTabStripState extends State<WindowTabStrip> {
   }
 }
 
-/// 固定主页入口：承担主页标签页的点击返回功能，但视觉保持扁平标题栏品牌样式
-/// （无标签卡片框、无顶部强调条，保留顶栏底部分隔线连续贯通）。
+/// 画布连通标签表面：激活态顶6底40、上圆角8px、填充主画布底色并绘制左/顶/右1px发丝线（底边无描边以无缝覆盖顶栏底线）；
+/// 非激活态退回顶6底36的圆角胶囊底槽，保证节点结构在状态切换间完全一致。
+class _ConnectedTabSurface extends StatelessWidget {
+  const _ConnectedTabSurface({
+    required this.surfaceKey,
+    required this.active,
+    required this.hovered,
+    required this.child,
+  });
+
+  final Key surfaceKey;
+  final bool active;
+  final bool hovered;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final Color background = active
+        ? paperOrInk(context)
+        : (hovered ? tabHoverSurfaceColor(context) : Colors.transparent);
+    final BorderRadius borderRadius = active
+        ? const BorderRadius.vertical(
+            top: Radius.circular(_activeTabCornerRadius),
+          )
+        : BorderRadius.circular(_inactiveTabCornerRadius);
+
+    return Padding(
+      padding: active
+          ? const EdgeInsets.only(top: _tabTopInset)
+          : const EdgeInsets.fromLTRB(
+              2,
+              _tabTopInset,
+              2,
+              _inactiveTabBottomInset,
+            ),
+      child: CustomPaint(
+        foregroundPainter: active
+            ? _ConnectedTabBorderPainter(
+                color: hairlineColor(context),
+                radius: _activeTabCornerRadius,
+              )
+            : null,
+        child: Container(
+          key: surfaceKey,
+          clipBehavior: Clip.antiAlias,
+          decoration: BoxDecoration(
+            color: background,
+            borderRadius: borderRadius,
+          ),
+          child: Padding(
+            padding: EdgeInsets.only(
+              bottom: active ? _inactiveTabBottomInset : 0,
+            ),
+            child: child,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 沿激活页签左、左上圆弧、顶、右上圆弧与右边绘制 1px 发丝线，底边留白以与正文画布融为一体。
+class _ConnectedTabBorderPainter extends CustomPainter {
+  const _ConnectedTabBorderPainter({required this.color, required this.radius});
+
+  final Color color;
+  final double radius;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (size.width <= 1 || size.height <= 1) return;
+    const double strokeWidth = 1.0;
+    const double half = strokeWidth / 2;
+    final double left = half;
+    final double top = half;
+    final double right = size.width - half;
+    final double bottom = size.height;
+    final double r = math.max(0, radius - half);
+
+    final Path path = Path()
+      ..moveTo(left, bottom)
+      ..lineTo(left, top + r)
+      ..arcToPoint(
+        Offset(left + r, top),
+        radius: Radius.circular(r),
+        clockwise: true,
+      )
+      ..lineTo(right - r, top)
+      ..arcToPoint(
+        Offset(right, top + r),
+        radius: Radius.circular(r),
+        clockwise: true,
+      )
+      ..lineTo(right, bottom);
+
+    final Paint paint = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = strokeWidth;
+
+    canvas.drawPath(path, paint);
+  }
+
+  @override
+  bool shouldRepaint(_ConnectedTabBorderPainter oldDelegate) =>
+      oldDelegate.color != color || oldDelegate.radius != radius;
+}
+
+/// 固定书架标签：紧凑展示书架图标与「书架」文本，激活时与主画布连通。
 class _PinnedHomeTab extends StatefulWidget {
   const _PinnedHomeTab({
     required this.active,
@@ -250,7 +359,10 @@ class _PinnedHomeTabState extends State<_PinnedHomeTab> {
     final Color border = hairlineColor(context);
     final bool active = widget.active;
     final bool clickable = !widget.disabled && !active;
-    final String label = active ? '主页' : '返回主页';
+    final String label = active ? '书架' : '返回书架';
+    final Color foreground = active || _hovered
+        ? bodyTextColor(context)
+        : mutedTextColor(context);
 
     return Row(
       mainAxisSize: MainAxisSize.min,
@@ -275,20 +387,33 @@ class _PinnedHomeTabState extends State<_PinnedHomeTab> {
                 key: const ValueKey('tab-home'),
                 behavior: HitTestBehavior.opaque,
                 onTap: widget.disabled ? null : widget.onSelect,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 4),
-                  child: DecoratedBox(
-                    key: const ValueKey('tab-home-surface'),
-                    decoration: BoxDecoration(
-                      color: clickable && _hovered
-                          ? tabHoverSurfaceColor(context)
-                          : Colors.transparent,
-                      borderRadius: BorderRadius.circular(4),
-                    ),
+                child: _ConnectedTabSurface(
+                  surfaceKey: const ValueKey('tab-home-surface'),
+                  active: active,
+                  hovered: clickable && _hovered,
+                  child: Padding(
+                    padding: EdgeInsets.symmetric(horizontal: active ? 12 : 10),
                     child: Center(
-                      child: WindowBrand(
-                        textColor: bodyTextColor(context),
-                        fontWeight: FontWeight.w600,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            FluentIcons.library,
+                            size: 14,
+                            color: foreground,
+                          ),
+                          const SizedBox(width: 6),
+                          Text(
+                            '书架',
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: active
+                                  ? FontWeight.w600
+                                  : FontWeight.w400,
+                              color: foreground,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ),
@@ -298,7 +423,7 @@ class _PinnedHomeTabState extends State<_PinnedHomeTab> {
           ),
         ),
         // 始终保留固定宽度的分隔槽位，仅切换颜色显示/隐藏，避免激活首张书籍标签时
-        // 整排书籍标签向左/向右发生 9px 横向位移。
+        // 整排书籍标签向左/向右发生横向位移。
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 4),
           child: Center(
@@ -306,7 +431,9 @@ class _PinnedHomeTabState extends State<_PinnedHomeTab> {
               width: 1,
               height: 14,
               child: ColoredBox(
-                color: widget.showTrailingDivider ? border : Colors.transparent,
+                color: widget.showTrailingDivider && !_hovered
+                    ? border
+                    : Colors.transparent,
               ),
             ),
           ),
@@ -349,9 +476,8 @@ class _BookTabTileState extends State<_BookTabTile> {
   @override
   Widget build(BuildContext context) {
     final Color border = hairlineColor(context);
-    final Color activeBg = paperOrInk(context);
-    final Color hoverBg = tabHoverSurfaceColor(context);
     final bool active = widget.active;
+    final bool showClose = active || _hovered || _closeHovered;
 
     final Widget closeButton = Semantics(
       button: true,
@@ -391,6 +517,15 @@ class _BookTabTileState extends State<_BookTabTile> {
             ),
           ),
         ),
+      ),
+    );
+
+    final Widget closeSlot = IgnorePointer(
+      ignoring: !showClose,
+      child: AnimatedOpacity(
+        opacity: showClose ? 1.0 : 0.0,
+        duration: reducedMotion(context, motionFast),
+        child: closeButton,
       ),
     );
 
@@ -450,43 +585,16 @@ class _BookTabTileState extends State<_BookTabTile> {
                   : SystemMouseCursors.click,
               onEnter: (_) => setState(() => _hovered = true),
               onExit: (_) => setState(() => _hovered = false),
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(2, 3, 2, 3),
-                child: Container(
-                  key: ValueKey('tab-book-surface-${widget.tab.bookId}'),
-                  clipBehavior: Clip.antiAlias,
-                  decoration: BoxDecoration(
-                    color: active
-                        ? activeBg
-                        : (_hovered ? hoverBg : Colors.transparent),
-                    borderRadius: BorderRadius.circular(_tabCornerRadius),
+              child: _ConnectedTabSurface(
+                surfaceKey: ValueKey('tab-book-surface-${widget.tab.bookId}'),
+                active: active,
+                hovered: !widget.disabled && _hovered,
+                child: Padding(
+                  padding: EdgeInsets.only(
+                    left: active ? 2 : 0,
+                    right: active ? 8 : 6,
                   ),
-                  child: Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      Positioned(
-                        key: ValueKey(
-                          'tab-book-indicator-${widget.tab.bookId}',
-                        ),
-                        left: _tabIndicatorLeftInset,
-                        top: _tabIndicatorVerticalInset,
-                        bottom: _tabIndicatorVerticalInset,
-                        width: active ? _tabIndicatorWidth : 0,
-                        child: DecoratedBox(
-                          decoration: BoxDecoration(
-                            color: accentColor(context),
-                            borderRadius: BorderRadius.circular(
-                              _tabIndicatorWidth / 2,
-                            ),
-                          ),
-                        ),
-                      ),
-                      Padding(
-                        padding: const EdgeInsets.only(right: 6),
-                        child: Row(children: [selectArea, closeButton]),
-                      ),
-                    ],
-                  ),
+                  child: Row(children: [selectArea, closeSlot]),
                 ),
               ),
             ),
