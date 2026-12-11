@@ -345,7 +345,7 @@ void main() {
       );
 
       // 关闭并重开设置浮窗：仍显示待重启的目标路径与提示
-      await tester.tap(find.byKey(const ValueKey('settings-done')));
+      await tester.tap(find.byKey(const ValueKey('settings-close')));
       await finishIo(
         tester,
         until: () =>

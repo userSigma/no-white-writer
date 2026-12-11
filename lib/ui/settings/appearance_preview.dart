@@ -1,6 +1,7 @@
 import 'package:fluent_ui/fluent_ui.dart';
 
 import '../../core/i18n/i18n.dart';
+import '../theme/app_font.dart';
 import '../theme/tokens.dart';
 
 /// Uses the same derived colors and typography as the live writing surface.
@@ -39,7 +40,7 @@ class WritingThemePreview extends StatelessWidget {
             children: <Widget>[
               Text(
                 t(context, 'settings.preview.chapter'),
-                style: TextStyle(
+                style: kLiteraryTextStyle.copyWith(
                   fontSize: 18,
                   fontWeight: FontWeight.w600,
                   color: theme.accentText,
@@ -51,8 +52,7 @@ class WritingThemePreview extends StatelessWidget {
                 key: const ValueKey('settings-theme-preview-body'),
                 maxLines: 3,
                 overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontFamily: 'LXGWWenKaiGB',
+                style: kLiteraryTextStyle.copyWith(
                   fontSize: fontSize,
                   height: lineHeight,
                   letterSpacing: 0.2,

@@ -3,6 +3,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:no_white_writer/app.dart';
+import 'package:no_white_writer/ui/theme/app_font.dart';
 import 'package:no_white_writer/ui/theme/tokens.dart';
 
 import 'support/app_harness.dart';
@@ -36,11 +37,19 @@ Future<void> selectReviewCategory(WidgetTester tester, String category) async {
 
 void main() {
   for (final width in <double>[900, 1280]) {
-    testWidgets('外观显示实时写作预览且完成按钮始终可达 $width', (tester) async {
+    testWidgets('外观显示实时写作预览且关闭按钮始终可达 $width', (tester) async {
       final h = await openReviewSettings(tester, width: width);
       expect(
         find.byKey(const ValueKey('settings-theme-preview')),
         findsOneWidget,
+      );
+      final chapter = find.descendant(
+        of: find.byKey(const ValueKey('settings-theme-preview')),
+        matching: find.text('雨停之后'),
+      );
+      expect(
+        tester.widget<Text>(chapter).style?.fontFamily,
+        kLiteraryFontFamily,
       );
       final preview = find.byKey(const ValueKey('settings-theme-preview-body'));
       expect(
@@ -52,9 +61,12 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.widget<Text>(preview).style!.fontSize, 22);
       expect(tester.widget<Text>(preview).style!.height, 2.1);
-      final done = tester.getRect(find.byKey(const ValueKey('settings-done')));
-      expect(done.bottom, lessThanOrEqualTo(700));
-      expect(done.right, lessThanOrEqualTo(width));
+      expect(find.byKey(const ValueKey('settings-done')), findsNothing);
+      final close = tester.getRect(
+        find.byKey(const ValueKey('settings-close')),
+      );
+      expect(close.bottom, lessThanOrEqualTo(700));
+      expect(close.right, lessThanOrEqualTo(width));
       expect(tester.takeException(), isNull);
       await finishWidget(tester, h);
     });
@@ -140,7 +152,7 @@ void main() {
     await finishWidget(tester, h);
   });
 
-  testWidgets('设置分类选中使用主题色且有持久标记', (tester) async {
+  testWidgets('设置分类选中胶囊使用主题强调文字色，移除竖线标记', (tester) async {
     final h = await openReviewSettings(tester);
     final current = find.byKey(const ValueKey('settings-category-appearance'));
     final theme = appThemeOf(tester.element(current));
@@ -154,8 +166,13 @@ void main() {
     );
     expect(
       find.byKey(const ValueKey('settings-category-marker-appearance')),
-      findsOneWidget,
+      findsNothing,
     );
+    final activeText = tester.widget<Text>(
+      find.descendant(of: current, matching: find.text('外观')),
+    );
+    expect(activeText.style?.color, theme.accentText);
+    expect(activeText.style?.fontWeight, FontWeight.w600);
     await finishWidget(tester, h);
   });
 

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:fluent_ui/fluent_ui.dart';
 
@@ -7,6 +8,7 @@ import '../../core/models.dart';
 import '../../state/settings_controller.dart';
 import '../breakpoints.dart';
 import '../menu_surface.dart';
+import '../theme/tokens.dart';
 import 'custom_theme_dialog.dart';
 import 'settings_row.dart';
 
@@ -31,8 +33,6 @@ class CustomThemeSection extends StatefulWidget {
 }
 
 class _CustomThemeSectionState extends State<CustomThemeSection> {
-  bool _manageOpen = false;
-
   @override
   void initState() {
     super.initState();
@@ -125,108 +125,81 @@ class _CustomThemeSectionState extends State<CustomThemeSection> {
     widget.settings.deleteCustomTheme(theme.id);
   }
 
+  void _selectMode(String mode) {
+    if (!widget.blocked) widget.settings.setThemeMode(mode);
+  }
+
   @override
   Widget build(BuildContext context) {
     final settings = widget.settings.settings;
-    final themeEntries = <(String, String)>[
-      ('system', t(context, 'settings.theme.system')),
-      ('light', t(context, 'settings.theme.light')),
-      ('dark', t(context, 'settings.theme.dark')),
-      for (final CustomTheme theme in settings.customThemes)
-        ('custom:${theme.id}', theme.name),
-    ];
+    final systemPreview = AppThemeData.builtinFor(
+      MediaQuery.platformBrightnessOf(context),
+    );
     return SettingsRow(
       label: t(context, 'settings.theme'),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          LayoutBuilder(
-            builder: (context, constraints) {
-              final picker = ComboBox<String>(
-                key: const ValueKey('settings-theme'),
-                isExpanded: true,
-                value:
-                    themeEntries.any((entry) => entry.$1 == settings.themeMode)
-                    ? settings.themeMode
-                    : null,
-                items: [
-                  for (final entry in themeEntries)
-                    ComboBoxItem(value: entry.$1, child: Text(entry.$2)),
-                ],
-                onChanged: widget.blocked
-                    ? null
-                    : (mode) {
-                        if (mode != null) widget.settings.setThemeMode(mode);
-                      },
-              );
-              final manage = Button(
-                key: const ValueKey('settings-theme-manage'),
-                onPressed: widget.blocked
-                    ? null
-                    : () => setState(() => _manageOpen = !_manageOpen),
-                child: Text(t(context, 'settings.theme.manage')),
-              );
-              if (Breakpoints.isCompact(context)) {
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [picker, const SizedBox(height: 8), manage],
-                );
-              }
-              return Row(
-                children: [
-                  Expanded(child: picker),
-                  const SizedBox(width: 8),
-                  Flexible(child: manage),
-                ],
-              );
-            },
-          ),
-          if (_manageOpen) ...<Widget>[
-            const SizedBox(height: 8),
-            Button(
-              key: const ValueKey('settings-theme-create'),
-              onPressed:
-                  widget.blocked ||
-                      settings.customThemes.length >=
-                          SettingsController.customThemeLimit
-                  ? null
-                  : () => unawaited(_createCustomTheme()),
-              child: Text(t(context, 'settings.theme.newCustom')),
-            ),
-            const SizedBox(height: 8),
-            for (final CustomTheme theme in settings.customThemes)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 3),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: <Widget>[
-                    Text(theme.name),
-                    const SizedBox(height: 8),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: <Widget>[
-                        Button(
-                          key: ValueKey('custom-theme-rename-${theme.id}'),
-                          onPressed: widget.blocked
-                              ? null
-                              : () => unawaited(_renameCustomTheme(theme)),
-                          child: Text(t(context, 'common.rename')),
-                        ),
-                        Button(
-                          key: ValueKey('custom-theme-delete-${theme.id}'),
-                          onPressed: widget.blocked
-                              ? null
-                              : () => unawaited(_deleteCustomTheme(theme)),
-                          child: Text(t(context, 'common.delete')),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
+      stacked: true,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final double cardWidth = math.min(132.0, constraints.maxWidth);
+          return Wrap(
+            spacing: 10,
+            runSpacing: 10,
+            children: <Widget>[
+              _ThemeSwatchCard(
+                key: const ValueKey('theme-card-system'),
+                width: cardWidth,
+                label: t(context, 'settings.theme.system'),
+                preview: systemPreview,
+                selected: settings.themeMode == 'system',
+                onTap: widget.blocked ? null : () => _selectMode('system'),
               ),
-          ],
-        ],
+              _ThemeSwatchCard(
+                key: const ValueKey('theme-card-light'),
+                width: cardWidth,
+                label: t(context, 'settings.theme.light'),
+                preview: AppThemeData.light,
+                selected: settings.themeMode == 'light',
+                onTap: widget.blocked ? null : () => _selectMode('light'),
+              ),
+              _ThemeSwatchCard(
+                key: const ValueKey('theme-card-dark'),
+                width: cardWidth,
+                label: t(context, 'settings.theme.dark'),
+                preview: AppThemeData.dark,
+                selected: settings.themeMode == 'dark',
+                onTap: widget.blocked ? null : () => _selectMode('dark'),
+              ),
+              for (final CustomTheme theme in settings.customThemes)
+                _ThemeSwatchCard(
+                  key: ValueKey('theme-card-custom-${theme.id}'),
+                  width: cardWidth,
+                  label: theme.name,
+                  preview: AppThemeData.fromCustom(theme),
+                  selected: settings.themeMode == 'custom:${theme.id}',
+                  onTap: widget.blocked
+                      ? null
+                      : () => _selectMode('custom:${theme.id}'),
+                  customId: theme.id,
+                  onRename: widget.blocked
+                      ? null
+                      : () => unawaited(_renameCustomTheme(theme)),
+                  onDelete: widget.blocked
+                      ? null
+                      : () => unawaited(_deleteCustomTheme(theme)),
+                ),
+              if (settings.customThemes.length <
+                  SettingsController.customThemeLimit)
+                _CreateThemeCard(
+                  key: const ValueKey('settings-theme-create'),
+                  width: cardWidth,
+                  label: t(context, 'settings.theme.newCustom'),
+                  onTap: widget.blocked
+                      ? null
+                      : () => unawaited(_createCustomTheme()),
+                ),
+            ],
+          );
+        },
       ),
     );
   }
@@ -236,4 +209,338 @@ class _CustomThemeSectionState extends State<CustomThemeSection> {
     widget.settings.removeListener(_refresh);
     super.dispose();
   }
+}
+
+class _ThemeSwatchCard extends StatefulWidget {
+  const _ThemeSwatchCard({
+    super.key,
+    required this.width,
+    required this.label,
+    required this.preview,
+    required this.selected,
+    required this.onTap,
+    this.customId,
+    this.onRename,
+    this.onDelete,
+  });
+
+  final double width;
+  final String label;
+  final AppThemeData preview;
+  final bool selected;
+  final VoidCallback? onTap;
+  final String? customId;
+  final VoidCallback? onRename;
+  final VoidCallback? onDelete;
+
+  @override
+  State<_ThemeSwatchCard> createState() => _ThemeSwatchCardState();
+}
+
+class _ThemeSwatchCardState extends State<_ThemeSwatchCard> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final bool selected = widget.selected;
+    final bool isCustom = widget.customId != null;
+    final bool actionsFull =
+        _hovered || selected || !Breakpoints.isLarge(context);
+    return MouseRegion(
+      cursor: widget.onTap != null
+          ? SystemMouseCursors.click
+          : SystemMouseCursors.basic,
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: widget.onTap,
+        child: Semantics(
+          button: true,
+          selected: selected,
+          label: widget.label,
+          child: SizedBox(
+            width: widget.width,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 74),
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 120),
+                padding: const EdgeInsets.all(6),
+                decoration: BoxDecoration(
+                  color: selected
+                      ? activeSurfaceColor(context)
+                      : (_hovered
+                            ? hoverSurfaceColor(context)
+                            : cardSurfaceColor(context)),
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(
+                    color: selected
+                        ? accentColor(context)
+                        : hairlineColor(context),
+                    width: selected ? 1.5 : 1,
+                  ),
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: <Widget>[
+                    _SwatchPreviewStrip(preview: widget.preview),
+                    const SizedBox(height: 6),
+                    if (isCustom)
+                      Text(
+                        widget.label,
+                        softWrap: true,
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: selected
+                              ? FontWeight.w600
+                              : FontWeight.normal,
+                          color: selected
+                              ? accentTextColor(context)
+                              : bodyTextColor(context),
+                        ),
+                      )
+                    else
+                      Row(
+                        children: <Widget>[
+                          Expanded(
+                            child: Text(
+                              widget.label,
+                              softWrap: true,
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: selected
+                                    ? FontWeight.w600
+                                    : FontWeight.normal,
+                                color: selected
+                                    ? accentTextColor(context)
+                                    : bodyTextColor(context),
+                              ),
+                            ),
+                          ),
+                          if (selected)
+                            Icon(
+                              FluentIcons.check_mark,
+                              size: 10,
+                              color: accentTextColor(context),
+                            ),
+                        ],
+                      ),
+                    if (isCustom) ...<Widget>[
+                      const SizedBox(height: 4),
+                      AnimatedOpacity(
+                        duration: const Duration(milliseconds: 120),
+                        opacity: actionsFull ? 1 : 0.55,
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.end,
+                          children: <Widget>[
+                            if (selected)
+                              Padding(
+                                padding: const EdgeInsets.only(right: 4),
+                                child: Icon(
+                                  FluentIcons.check_mark,
+                                  size: 10,
+                                  color: accentTextColor(context),
+                                ),
+                              ),
+                            const Spacer(),
+                            IconButton(
+                              key: ValueKey(
+                                'custom-theme-rename-${widget.customId}',
+                              ),
+                              icon: Icon(
+                                FluentIcons.edit,
+                                size: 11,
+                                color: mutedTextColor(context),
+                              ),
+                              style: const ButtonStyle(
+                                padding: WidgetStatePropertyAll(
+                                  EdgeInsets.all(4),
+                                ),
+                              ),
+                              onPressed: widget.onRename,
+                            ),
+                            const SizedBox(width: 2),
+                            IconButton(
+                              key: ValueKey(
+                                'custom-theme-delete-${widget.customId}',
+                              ),
+                              icon: Icon(
+                                FluentIcons.delete,
+                                size: 11,
+                                color: dangerColor(context),
+                              ),
+                              style: const ButtonStyle(
+                                padding: WidgetStatePropertyAll(
+                                  EdgeInsets.all(4),
+                                ),
+                              ),
+                              onPressed: widget.onDelete,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SwatchPreviewStrip extends StatelessWidget {
+  const _SwatchPreviewStrip({required this.preview});
+
+  final AppThemeData preview;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    height: 34,
+    decoration: BoxDecoration(
+      color: preview.background,
+      borderRadius: BorderRadius.circular(5),
+      border: Border.all(color: preview.hairline),
+    ),
+    clipBehavior: Clip.antiAlias,
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        Container(
+          height: 8,
+          color: preview.troughSurface,
+          padding: const EdgeInsets.symmetric(horizontal: 5),
+          alignment: AlignmentDirectional.centerEnd,
+          child: Container(
+            width: 4,
+            height: 4,
+            decoration: BoxDecoration(
+              color: preview.accent,
+              shape: BoxShape.circle,
+            ),
+          ),
+        ),
+        Expanded(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+            child: Row(
+              children: <Widget>[
+                Expanded(
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      Container(
+                        height: 3,
+                        width: 34,
+                        decoration: BoxDecoration(
+                          color: preview.bodyText.withValues(alpha: 0.78),
+                          borderRadius: BorderRadius.circular(1.5),
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Container(
+                        height: 2.5,
+                        width: 22,
+                        decoration: BoxDecoration(
+                          color: preview.mutedText.withValues(alpha: 0.72),
+                          borderRadius: BorderRadius.circular(1.5),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Container(
+                  width: 6,
+                  height: 6,
+                  decoration: BoxDecoration(
+                    color: preview.accent,
+                    shape: BoxShape.circle,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
+class _CreateThemeCard extends StatefulWidget {
+  const _CreateThemeCard({
+    super.key,
+    required this.width,
+    required this.label,
+    required this.onTap,
+  });
+
+  final double width;
+  final String label;
+  final VoidCallback? onTap;
+
+  @override
+  State<_CreateThemeCard> createState() => _CreateThemeCardState();
+}
+
+class _CreateThemeCardState extends State<_CreateThemeCard> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) => MouseRegion(
+    cursor: widget.onTap != null
+        ? SystemMouseCursors.click
+        : SystemMouseCursors.basic,
+    onEnter: (_) => setState(() => _hovered = true),
+    onExit: (_) => setState(() => _hovered = false),
+    child: GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: widget.onTap,
+      child: Semantics(
+        button: true,
+        label: widget.label,
+        child: SizedBox(
+          width: widget.width,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 74),
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 120),
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
+              decoration: BoxDecoration(
+                color: _hovered
+                    ? hoverSurfaceColor(context)
+                    : Colors.transparent,
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: hairlineColor(context)),
+              ),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  Icon(
+                    FluentIcons.add,
+                    size: 14,
+                    color: mutedTextColor(context),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    widget.label,
+                    textAlign: TextAlign.center,
+                    softWrap: true,
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      color: mutedTextColor(context),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
 }

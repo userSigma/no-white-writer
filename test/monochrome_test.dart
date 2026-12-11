@@ -1,6 +1,5 @@
 import 'package:fluent_ui/fluent_ui.dart';
 import 'package:flutter/gestures.dart';
-import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart' show TextField;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:no_white_writer/app.dart';
@@ -108,19 +107,27 @@ void main() {
         find.byKey(const ValueKey('settings-category-appearance')),
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('settings-theme')));
+      expect(find.byKey(const ValueKey('theme-card-system')), findsOneWidget);
+      expect(find.byKey(const ValueKey('theme-card-light')), findsOneWidget);
+      expect(find.byKey(const ValueKey('theme-card-dark')), findsOneWidget);
+      expect(find.text('浅色'), findsOneWidget);
+      expect(find.text('深色'), findsOneWidget);
+      final targetMode = b == Brightness.light ? 'dark' : 'light';
+      await tester.tap(find.byKey(ValueKey('theme-card-$targetMode')));
       await finishIo(tester);
-      // ComboBox 弹层同时渲染选中项与下拉项，标签会出现两处。
-      expect(find.text('浅色'), findsWidgets);
-      expect(find.text('深色'), findsWidgets);
+      expect(h.app.settings.themeMode, targetMode);
+      await tester.tap(
+        find.byKey(
+          ValueKey('theme-card-${b == Brightness.light ? 'light' : 'dark'}'),
+        ),
+      );
+      await finishIo(tester);
       final headings = tester
           .widgetList<Text>(find.byType(Text))
           .where(
             (t) => t.style?.color == AppThemeData.builtinFor(b).accentText,
           );
-      expect(headings, isNotEmpty, reason: '设置标题使用对应明暗主题的可读强调文字色');
-      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-      await finishIo(tester);
+      expect(headings, isNotEmpty, reason: '激活分类使用对应明暗主题的可读强调文字色');
       await tester.tap(find.byKey(const ValueKey('settings-category-files')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('settings-open-data-path')));

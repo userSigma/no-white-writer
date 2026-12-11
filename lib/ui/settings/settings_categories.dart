@@ -84,32 +84,17 @@ class _SettingsCategoriesState extends State<SettingsCategories> {
               ),
               backgroundColor: WidgetStatePropertyAll(background),
             ),
-            child: Row(
-              children: <Widget>[
-                Container(
-                  key: active
-                      ? ValueKey('settings-category-marker-${category.name}')
-                      : null,
-                  width: 2,
-                  height: 16,
-                  decoration: BoxDecoration(
-                    color: active
-                        ? accentTextColor(context)
-                        : Colors.transparent,
-                    borderRadius: BorderRadius.circular(1),
-                  ),
+            child: Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: Text(
+                t(context, category.labelKey),
+                style: TextStyle(
+                  color: active
+                      ? accentTextColor(context)
+                      : bodyTextColor(context),
+                  fontWeight: active ? FontWeight.w600 : FontWeight.normal,
                 ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    t(context, category.labelKey),
-                    style: TextStyle(
-                      color: bodyTextColor(context),
-                      fontWeight: active ? FontWeight.w600 : FontWeight.normal,
-                    ),
-                  ),
-                ),
-              ],
+              ),
             ),
           ),
         ),

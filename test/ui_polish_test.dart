@@ -181,7 +181,7 @@ void main() {
     await finishWidget(tester, h);
   });
 
-  testWidgets('设置下拉撑满靠左、显示单位、完成为次级按钮', (tester) async {
+  testWidgets('设置定宽下拉靠左对齐显示单位、主题色卡与极简关闭', (tester) async {
     final h = await widgetHarness(tester);
     h.app.settings.setFontSize(18);
     h.app.settings.setLineHeight(1.9);
@@ -201,9 +201,11 @@ void main() {
           find.byKey(const ValueKey('settings-menu')).evaluate().isNotEmpty,
     );
     await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('theme-card-system')), findsOneWidget);
+    expect(find.byKey(const ValueKey('theme-card-light')), findsOneWidget);
+    expect(find.byKey(const ValueKey('theme-card-dark')), findsOneWidget);
     for (final key in [
       'settings-language',
-      'settings-theme',
       'settings-font-size',
       'settings-line-height',
     ]) {
@@ -214,12 +216,13 @@ void main() {
         await tester.pumpAndSettle();
       }
       final combo = find.byKey(ValueKey(key));
-      if (key == 'settings-language' || key == 'settings-theme') {
+      if (key == 'settings-language') {
         expect(tester.widget<ComboBox<String>>(combo).isExpanded, isTrue);
       } else {
         expect(tester.widget<ComboBox<double>>(combo).isExpanded, isTrue);
       }
       final bounds = tester.renderObject<RenderBox>(combo);
+      expect(bounds.size.width, closeTo(168, 1));
       final label = find
           .descendant(of: combo, matching: find.byType(Text))
           .first;
@@ -248,10 +251,8 @@ void main() {
     }
     expect(find.text('18 px'), findsOneWidget);
     expect(find.text('1.9 倍'), findsOneWidget);
-    expect(
-      tester.widget(find.byKey(const ValueKey('settings-done'))),
-      isA<Button>(),
-    );
+    expect(find.byKey(const ValueKey('settings-done')), findsNothing);
+    expect(find.byKey(const ValueKey('settings-close')), findsOneWidget);
     expect(tester.takeException(), isNull);
     await finishWidget(tester, h);
   });

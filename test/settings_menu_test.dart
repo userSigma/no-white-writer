@@ -6,7 +6,9 @@ import 'package:fluent_ui/fluent_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:no_white_writer/app.dart';
+import 'package:no_white_writer/core/models.dart';
 import 'package:no_white_writer/core/storage/atomic_file_writer.dart';
+import 'package:no_white_writer/state/settings_controller.dart';
 import 'package:no_white_writer/ui/theme/tokens.dart';
 
 import 'support/page_harness.dart';
@@ -153,6 +155,17 @@ void main() {
         .first;
     final box = tester.renderObject<RenderBox>(surface);
     expect(box.size.width, closeTo(800, 1));
+    final dialogContainer = tester.widget<Container>(surface);
+    final decoration = dialogContainer.decoration! as BoxDecoration;
+    expect(decoration.color, AppThemeData.light.menuSurface);
+    expect(decoration.borderRadius, BorderRadius.circular(10));
+    expect(
+      (decoration.border! as Border).top.color,
+      AppThemeData.light.hairline,
+    );
+    final dialogTitle = tester.widget<Text>(find.text('设置').last);
+    expect(dialogTitle.style?.color, AppThemeData.light.bodyText);
+    expect(dialogTitle.style?.fontWeight, FontWeight.w600);
     final navigation = find.byKey(const ValueKey('settings-categories'));
     final content = find.byKey(const ValueKey('settings-category-content'));
     expect(
@@ -163,17 +176,24 @@ void main() {
       expect(find.text(label), findsOneWidget);
     }
     expect(find.byKey(const ValueKey('settings-language')), findsOneWidget);
-    expect(find.byKey(const ValueKey('settings-theme')), findsOneWidget);
+    expect(
+      tester.getSize(find.byKey(const ValueKey('settings-language'))).width,
+      closeTo(168, 1),
+    );
+    expect(
+      tester.getRect(find.byKey(const ValueKey('settings-language'))).right,
+      closeTo(tester.getRect(content).right, 2),
+    );
+    expect(find.byKey(const ValueKey('settings-theme')), findsNothing);
+    expect(find.byKey(const ValueKey('settings-theme-manage')), findsNothing);
+    expect(find.byKey(const ValueKey('theme-card-system')), findsOneWidget);
+    expect(find.byKey(const ValueKey('theme-card-light')), findsOneWidget);
+    expect(find.byKey(const ValueKey('theme-card-dark')), findsOneWidget);
+    expect(find.byKey(const ValueKey('settings-theme-create')), findsOneWidget);
     expect(find.byKey(const ValueKey('settings-font-size')), findsNothing);
     expect(find.byKey(const ValueKey('settings-data-path')), findsNothing);
     expect(find.byKey(const ValueKey('settings-export-path')), findsNothing);
     final navPosition = tester.getTopLeft(navigation);
-    final theme = tester.getRect(find.byKey(const ValueKey('settings-theme')));
-    final manage = tester.getRect(
-      find.byKey(const ValueKey('settings-theme-manage')),
-    );
-    expect(manage.top, closeTo(theme.top, 1));
-    expect(manage.left, greaterThan(theme.right));
     await _selectCategory(tester, 'editor');
     for (final key in [
       'settings-font-size',
@@ -183,7 +203,15 @@ void main() {
     ]) {
       expect(find.byKey(ValueKey(key)), findsOneWidget);
     }
-    expect(find.byKey(const ValueKey('settings-theme')), findsNothing);
+    expect(
+      tester.getSize(find.byKey(const ValueKey('settings-font-size'))).width,
+      closeTo(168, 1),
+    );
+    expect(
+      tester.getSize(find.byKey(const ValueKey('settings-line-height'))).width,
+      closeTo(168, 1),
+    );
+    expect(find.byKey(const ValueKey('theme-card-light')), findsNothing);
     await tester.tap(find.byKey(const ValueKey('settings-auto-indent')));
     await tester.pumpAndSettle();
     await _selectCategory(tester, 'files');
@@ -192,10 +220,14 @@ void main() {
     expect(find.text('系统目录'), findsOneWidget);
     expect(
       find.byKey(const ValueKey('settings-system-data-dir')),
-      findsOneWidget,
+      findsNothing,
     );
     expect(
       find.byKey(const ValueKey('settings-system-logs-dir')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey('settings-open-data-path')),
       findsOneWidget,
     );
     expect(find.byKey(const ValueKey('settings-font-size')), findsNothing);
@@ -216,10 +248,7 @@ void main() {
       find.byKey(const ValueKey('settings-close')).hitTestable(),
       findsOneWidget,
     );
-    expect(
-      find.byKey(const ValueKey('settings-done')).hitTestable(),
-      findsOneWidget,
-    );
+    expect(find.byKey(const ValueKey('settings-done')), findsNothing);
     expect(tester.takeException(), isNull);
     await finishWidget(tester, h);
   });
@@ -256,9 +285,8 @@ void main() {
       expect(bounds.bottom, lessThanOrEqualTo(size.height));
       if (size.width < 560) expect(bounds.width, greaterThan(280));
       final close = find.byKey(const ValueKey('settings-close'));
-      final done = find.byKey(const ValueKey('settings-done'));
       expect(close.hitTestable(), findsOneWidget);
-      expect(done.hitTestable(), findsOneWidget);
+      expect(find.byKey(const ValueKey('settings-done')), findsNothing);
       for (final category in ['appearance', 'editor', 'files', 'about']) {
         await _selectCategory(tester, category);
         final navigation = tester.getRect(
@@ -275,9 +303,8 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(close.hitTestable(), findsOneWidget);
-      expect(done.hitTestable(), findsOneWidget);
       expect(tester.takeException(), isNull);
-      await tester.tap(done);
+      await tester.tap(close);
       await finishIo(tester);
       expect(find.byKey(const ValueKey('settings-menu')), findsNothing);
       await finishWidget(tester, h);
@@ -309,10 +336,7 @@ void main() {
           find.byKey(const ValueKey('settings-close')).hitTestable(),
           findsOneWidget,
         );
-        expect(
-          find.byKey(const ValueKey('settings-done')).hitTestable(),
-          findsOneWidget,
-        );
+        expect(find.byKey(const ValueKey('settings-done')), findsNothing);
         expect(tester.takeException(), isNull, reason: category);
       }
       await finishWidget(tester, h);
@@ -352,20 +376,12 @@ void main() {
     await finishWidget(tester, h);
   });
 
-  testWidgets('主题管理区集中新建、重命名和删除且保持原有流程', (tester) async {
+  testWidgets('主题色卡网格集中新建、重命名和删除且保持原有流程', (tester) async {
     final h = await widgetHarness(tester);
     await tester.pumpWidget(FluentApp(home: shelfPage(app: h.app)));
     await _openSettings(tester);
-    expect(find.byKey(const ValueKey('settings-theme-create')), findsNothing);
-    final manage = find.byKey(const ValueKey('settings-theme-manage'));
-    await tester.tap(manage);
-    await tester.pumpAndSettle();
     final create = find.byKey(const ValueKey('settings-theme-create'));
     expect(create, findsOneWidget);
-    expect(
-      tester.getTopLeft(create).dy,
-      greaterThan(tester.getBottomLeft(manage).dy),
-    );
     await tester.tap(create);
     await tester.pumpAndSettle();
     final createName = find
@@ -380,6 +396,10 @@ void main() {
     final theme = h.app.settings.settings.customThemes.single;
     expect(theme.name, '布局主题');
     expect(h.app.settings.themeMode, 'custom:${theme.id}');
+    expect(
+      find.byKey(ValueKey('theme-card-custom-${theme.id}')),
+      findsOneWidget,
+    );
     final rename = find.byKey(ValueKey('custom-theme-rename-${theme.id}'));
     await tester.ensureVisible(rename);
     await tester.tap(rename);
@@ -402,35 +422,46 @@ void main() {
     await finishIo(tester);
     expect(h.app.settings.settings.customThemes, isEmpty);
     expect(h.app.settings.themeMode, 'system');
-    await tester.tap(manage);
+    expect(find.byKey(ValueKey('theme-card-custom-${theme.id}')), findsNothing);
+    var extra = 1;
+    while (h.app.settings.settings.customThemes.length <
+        SettingsController.customThemeLimit) {
+      h.app.settings.settings.customThemes.add(
+        CustomTheme(
+          id: 'limit-${extra++}',
+          background: 0xFFFAF9F5,
+          accent: 0xFF006D87,
+          name: '上限测试 $extra',
+        ),
+      );
+    }
+    h.app.settings.setThemeMode('light');
     await tester.pumpAndSettle();
     expect(create, findsNothing);
     await finishWidget(tester, h);
   });
 
-  for (final closeKey in ['settings-close', 'settings-done']) {
-    testWidgets('$closeKey 保存失败不关闭，重试成功后才关闭', (tester) async {
-      final writer = _SettingsWriter();
-      final h = await widgetHarness(tester, writer: writer);
-      await tester.pumpWidget(FluentApp(home: shelfPage(app: h.app)));
-      await _openSettings(tester);
-      writer.fail = true;
-      h.app.settings.setFontSize(22);
-      try {
-        await tester.tap(find.byKey(ValueKey(closeKey)));
-        await finishIo(tester);
-        expect(find.byKey(const ValueKey('settings-menu')), findsOneWidget);
-        expect(find.textContaining('设置保存失败'), findsWidgets);
-      } finally {
-        writer.fail = false;
-      }
-      await tester.tap(find.byKey(ValueKey(closeKey)));
+  testWidgets('settings-close 保存失败不关闭，重试成功后才关闭', (tester) async {
+    final writer = _SettingsWriter();
+    final h = await widgetHarness(tester, writer: writer);
+    await tester.pumpWidget(FluentApp(home: shelfPage(app: h.app)));
+    await _openSettings(tester);
+    writer.fail = true;
+    h.app.settings.setFontSize(22);
+    try {
+      await tester.tap(find.byKey(const ValueKey('settings-close')));
       await finishIo(tester);
-      expect(find.byKey(const ValueKey('settings-menu')), findsNothing);
-      expect((await tester.runAsync(h.app.settingsStore.load))!.fontSize, 22);
-      await finishWidget(tester, h);
-    });
-  }
+      expect(find.byKey(const ValueKey('settings-menu')), findsOneWidget);
+      expect(find.textContaining('设置保存失败'), findsWidgets);
+    } finally {
+      writer.fail = false;
+    }
+    await tester.tap(find.byKey(const ValueKey('settings-close')));
+    await finishIo(tester);
+    expect(find.byKey(const ValueKey('settings-menu')), findsNothing);
+    expect((await tester.runAsync(h.app.settingsStore.load))!.fontSize, 22);
+    await finishWidget(tester, h);
+  });
 
   testWidgets('验收入口自动弹出同一设置浮窗，不出现旧设置页面', (tester) async {
     final h = await widgetHarness(tester);
@@ -453,9 +484,7 @@ void main() {
     await tester.pumpWidget(FluentApp(home: shelfPage(app: h.app)));
     await _openSettings(tester);
 
-    await tester.tap(find.byKey(const ValueKey('settings-theme')));
-    await finishIo(tester);
-    await tester.tap(find.text('深色'));
+    await tester.tap(find.byKey(const ValueKey('theme-card-dark')));
     await finishIo(tester);
     expect(h.app.settings.themeMode, 'dark');
 
@@ -501,12 +530,12 @@ void main() {
     final h = await widgetHarness(tester);
     await tester.pumpWidget(FluentApp(home: shelfPage(app: h.app)));
     await _openSettings(tester);
-    await tester.tap(find.byKey(const ValueKey('settings-theme')));
+    await tester.tap(find.byKey(const ValueKey('settings-language')));
     await finishIo(tester);
-    expect(find.text('浅色'), findsOneWidget);
+    expect(find.text('English (en)'), findsOneWidget);
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await finishIo(tester);
-    expect(find.text('浅色'), findsNothing);
+    expect(find.text('English (en)'), findsNothing);
     expect(find.byKey(const ValueKey('settings-menu')), findsOneWidget);
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await finishIo(tester);
@@ -526,9 +555,7 @@ void main() {
       ).menuColor,
       AppThemeData.light.menuSurface,
     );
-    await tester.tap(find.byKey(const ValueKey('settings-theme')));
-    await finishIo(tester);
-    await tester.tap(find.text('深色'));
+    await tester.tap(find.byKey(const ValueKey('theme-card-dark')));
     await finishIo(tester);
     expect(h.app.settings.themeMode, 'dark');
     expect(
@@ -554,13 +581,22 @@ void main() {
     expect(box.readOnly, isTrue);
     expect(find.text('系统目录'), findsOneWidget);
     expect(
-      (tester.getTopLeft(find.text('数据目录')).dy -
-              tester
-                  .getTopLeft(find.byKey(const ValueKey('settings-data-path')))
-                  .dy)
-          .abs(),
+      find.byKey(const ValueKey('settings-system-data-dir')),
+      findsNothing,
+    );
+    final labelRect = tester.getRect(find.text('数据目录'));
+    final pathRect = tester.getRect(
+      find.byKey(const ValueKey('settings-data-path')),
+    );
+    expect(
+      labelRect.bottom,
+      lessThanOrEqualTo(pathRect.top),
+      reason: '数据目录改为堆叠行，标签位于输入框上方',
+    );
+    expect(
+      (labelRect.left - pathRect.left).abs(),
       lessThan(1),
-      reason: '数据目录标签应与首行输入框对齐',
+      reason: '数据目录标签与输入框左对齐',
     );
     await tester.tap(find.byKey(const ValueKey('settings-system-logs-dir')));
     await finishIo(tester);
@@ -575,7 +611,7 @@ void main() {
     await _openSettings(tester);
     writer.fail = true;
     h.app.settings.setFontSize(22);
-    await tester.tap(find.byKey(const ValueKey('settings-done')));
+    await tester.tap(find.byKey(const ValueKey('settings-close')));
     await finishIo(
       tester,
       until: () =>
@@ -614,12 +650,6 @@ void main() {
     expect(
       tester
           .widget<IconButton>(find.byKey(const ValueKey('settings-close')))
-          .onPressed,
-      isNull,
-    );
-    expect(
-      tester
-          .widget<Button>(find.byKey(const ValueKey('settings-done')))
           .onPressed,
       isNull,
     );

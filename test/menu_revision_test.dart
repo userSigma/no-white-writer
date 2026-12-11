@@ -543,8 +543,6 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('settings-theme-manage')));
-    await tester.pumpAndSettle();
     await tester.tap(
       find.byKey(ValueKey('custom-theme-delete-${customTheme.id}')),
     );

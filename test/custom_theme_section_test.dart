@@ -3,7 +3,9 @@ import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:no_white_writer/core/i18n/i18n.dart';
 import 'package:no_white_writer/core/models.dart';
+import 'package:no_white_writer/state/settings_controller.dart';
 import 'package:no_white_writer/ui/settings/custom_theme_section.dart';
+import 'package:no_white_writer/ui/theme/tokens.dart';
 
 import 'support/page_harness.dart';
 import 'support/widget_harness.dart';
@@ -26,9 +28,30 @@ void main() {
       ),
     );
 
-    await tester.tap(find.byKey(const ValueKey('settings-theme-manage')));
+    expect(find.byKey(const ValueKey('theme-card-system')), findsOneWidget);
+    expect(find.byKey(const ValueKey('theme-card-light')), findsOneWidget);
+    expect(find.byKey(const ValueKey('theme-card-dark')), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('theme-card-light')));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('新建自定义主题…'));
+    expect(h.app.settings.themeMode, 'light');
+
+    final lightDecor =
+        tester
+                .widget<AnimatedContainer>(
+                  find
+                      .descendant(
+                        of: find.byKey(const ValueKey('theme-card-light')),
+                        matching: find.byType(AnimatedContainer),
+                      )
+                      .first,
+                )
+                .decoration!
+            as BoxDecoration;
+    expect((lightDecor.border! as Border).top.color, AppThemeData.light.accent);
+    expect((lightDecor.border! as Border).top.width, 1.5);
+
+    await tester.tap(find.byKey(const ValueKey('settings-theme-create')));
     await tester.pumpAndSettle();
     expect(modalChanges, [true]);
     expect(find.text('正文预览 Aa'), findsOneWidget);
@@ -48,8 +71,28 @@ void main() {
     expect(theme.background, 0xFFAABBCC);
     expect(theme.accent, 0xFF123456);
     expect(h.app.settings.themeMode, 'custom:${theme.id}');
+    expect(
+      find.byKey(ValueKey('theme-card-custom-${theme.id}')),
+      findsOneWidget,
+    );
     expect(notice, contains('纸色'));
     expect(tester.takeException(), isNull);
+
+    var extra = 1;
+    while (h.app.settings.settings.customThemes.length <
+        SettingsController.customThemeLimit) {
+      h.app.settings.settings.customThemes.add(
+        CustomTheme(
+          id: 'limit-${extra++}',
+          background: 0xFFFAF9F5,
+          accent: 0xFF006D87,
+          name: '更多主题 $extra',
+        ),
+      );
+    }
+    h.app.settings.setThemeMode('system');
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('settings-theme-create')), findsNothing);
     await finishWidget(tester, h);
   });
 
@@ -121,11 +164,7 @@ void main() {
               tester.getRect(navigation).right,
               lessThan(tester.getRect(content).left),
             );
-            final manage = find.byKey(const ValueKey('settings-theme-manage'));
-            await tester.ensureVisible(manage);
-            await tester.tap(manage);
-            await tester.pumpAndSettle();
-            expect(tester.takeException(), isNull, reason: '展开已有主题管理列表');
+            expect(tester.takeException(), isNull, reason: '展开已有主题色卡网格');
 
             for (final theme in themes) {
               final label = find.descendant(

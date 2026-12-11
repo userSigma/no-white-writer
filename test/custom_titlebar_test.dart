@@ -77,7 +77,7 @@ void main() {
       findsOneWidget,
     );
     expect(find.byKey(const ValueKey('window-close')), findsOneWidget);
-    await tester.tap(find.byKey(const ValueKey('settings-done')));
+    await tester.tap(find.byKey(const ValueKey('settings-close')));
     await finishIo(
       tester,
       until: () =>
