@@ -130,7 +130,7 @@ void main() {
           await finishIo(tester, until: () => editorReady(tester));
           if (width < 1200) {
             expect(find.byKey(const ValueKey('settings-button')), findsNothing);
-            await tester.tap(find.byKey(const ValueKey('sidebar-edge-handle')));
+            await tester.tap(find.byKey(const ValueKey('sidebar-toggle')));
             await tester.pumpAndSettle();
           }
         }

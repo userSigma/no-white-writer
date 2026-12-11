@@ -112,14 +112,14 @@ void main() {
       ),
     );
     await finishIo(tester, until: () => editorReady(tester));
-    final collapse = find.byKey(const ValueKey('sidebar-edge-handle'));
+    final collapse = find.byKey(const ValueKey('sidebar-toggle'));
     expect(collapse, findsOneWidget);
     await tester.tap(collapse);
     await tester.pumpAndSettle();
-    expect(find.text('新建卷'), findsNothing);
+    expect(find.byKey(const ValueKey('add-volume')), findsNothing);
     tester.view.physicalSize = const Size(900, 600);
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('sidebar-edge-handle')));
+    await tester.tap(find.byKey(const ValueKey('sidebar-toggle')));
     await tester.pumpAndSettle();
     final v = book.volumes.first;
     await tester.tap(find.byKey(ValueKey('toggle-volume-${v.id}')));
@@ -134,7 +134,7 @@ void main() {
     expect(find.byKey(const ValueKey('chapter-pane-barrier')), findsNothing);
     tester.view.physicalSize = const Size(1280, 820);
     await tester.pumpAndSettle();
-    expect(find.text('新建卷'), findsNothing);
+    expect(find.byKey(const ValueKey('add-volume')), findsNothing);
     await tester.tap(collapse);
     await tester.pumpAndSettle();
     expect(
@@ -207,6 +207,154 @@ void main() {
     );
     expect(find.byKey(const ValueKey('chapter-number')), findsOneWidget);
     expect(find.text('第001章'), findsOneWidget);
+    await finishWidget(tester, h);
+  });
+
+  testWidgets('三段圆角目录树：固定顶栏含+与菜单、卷去灰块、6px圆角行、仅激活章显示字数、页脚顶线', (tester) async {
+    final h = await widgetHarness(tester);
+    final BookIndex book = (await tester.runAsync(() async {
+      final s = await h.app.library.createBook('三段目录');
+      final b = await h.app.library.openBook(s);
+      final v = b.volumes.first;
+      await h.app.library.structure.appendChapter(b, v, title: '第二章标题');
+      await h.app.library.setVolumeExpanded(b, v.id, true);
+      return b;
+    }))!;
+    final v = book.volumes.first;
+    final activeChapter = v.chapters.first;
+    final inactiveChapter = v.chapters.last;
+
+    await tester.pumpWidget(
+      FluentApp(
+        theme: buildFluentTheme(AppThemeData.light),
+        home: editorPage(app: h.app, book: book),
+      ),
+    );
+    await finishIo(tester, until: () => editorReady(tester));
+
+    final host = find.byKey(const ValueKey('chapter-pane-host'));
+    final listView = find.descendant(of: host, matching: find.byType(ListView));
+    expect(listView, findsOneWidget);
+
+    // 1. 固定顶栏包含书名、统计、IconButton(add-volume, FluentIcons.add)、book-menu-button 与底部 1px hairline 分隔线。
+    final addVolume = find.byKey(const ValueKey('add-volume'));
+    expect(addVolume, findsOneWidget);
+    expect(tester.widget(addVolume), isA<IconButton>());
+    expect(
+      find.descendant(of: listView, matching: addVolume),
+      findsNothing,
+      reason: 'add-volume 应固定在顶栏，不在滚动列表内',
+    );
+    expect(
+      find.descendant(of: addVolume, matching: find.byIcon(FluentIcons.add)),
+      findsOneWidget,
+    );
+    expect(find.byKey(const ValueKey('book-menu-button')), findsOneWidget);
+    final headerContainer = tester.widget<Container>(
+      find
+          .ancestor(
+            of: addVolume,
+            matching: find.byWidgetPredicate(
+              (w) =>
+                  w is Container &&
+                  w.decoration is BoxDecoration &&
+                  (w.decoration! as BoxDecoration).border is Border,
+            ),
+          )
+          .first,
+    );
+    final headerBorder =
+        (headerContainer.decoration! as BoxDecoration).border! as Border;
+    expect(headerBorder.bottom.width, 1);
+    expect(headerBorder.bottom.color, hairlineColor(tester.element(host)));
+
+    // 2. 卷标题不再使用冷灰 ColoredBox (subtleFillColorSecondary)。
+    final volumeToggle = find.byKey(ValueKey('toggle-volume-${v.id}'));
+    final volumeColoredBoxes = tester.widgetList<ColoredBox>(
+      find.descendant(
+        of: find.byKey(ValueKey('volume-${v.id}')),
+        matching: find.byType(ColoredBox),
+      ),
+    );
+    for (final box in volumeColoredBoxes) {
+      expect(
+        box.color,
+        isNot(
+          FluentTheme.of(tester.element(host))
+              .resources
+              .subtleFillColorSecondary,
+        ),
+      );
+    }
+    expect(
+      find.ancestor(
+        of: volumeToggle,
+        matching: find.byWidgetPredicate(
+          (w) =>
+              w is Container &&
+              w.decoration is BoxDecoration &&
+              (w.decoration! as BoxDecoration).borderRadius ==
+                  BorderRadius.circular(6),
+        ),
+      ),
+      findsWidgets,
+    );
+
+    // 3. 章节行使用 6px 圆角 BoxDecoration，激活行使用 activeSurfaceColor，按钮左内边距 22px。
+    final activeRow = tester.widget<Container>(
+      find.byKey(ValueKey('chapter-row-${activeChapter.id}')),
+    );
+    final activeDeco = activeRow.decoration! as BoxDecoration;
+    expect(activeDeco.borderRadius, BorderRadius.circular(6));
+    expect(activeDeco.color, activeSurfaceColor(tester.element(host)));
+
+    final inactiveRow = tester.widget<Container>(
+      find.byKey(ValueKey('chapter-row-${inactiveChapter.id}')),
+    );
+    final inactiveDeco = inactiveRow.decoration! as BoxDecoration;
+    expect(inactiveDeco.borderRadius, BorderRadius.circular(6));
+    expect(inactiveDeco.color, isNull);
+
+    final activeBtn = tester.widget<Button>(
+      find.byKey(ValueKey('select-chapter-${activeChapter.id}')),
+    );
+    expect(
+      activeBtn.style?.padding?.resolve({}),
+      const EdgeInsets.fromLTRB(22, 0, 8, 0),
+    );
+
+    // 4. 仅激活章节在行内展示字数；未激活章节不在行内渲染字数，而是通过 Tooltip 暴露字数。
+    final activeTexts = find.descendant(
+      of: find.byKey(ValueKey('select-chapter-${activeChapter.id}')),
+      matching: find.byType(Text),
+    );
+    expect(activeTexts, findsNWidgets(2));
+    expect(tester.widget<Text>(activeTexts.at(1)).data, '0 字');
+
+    final inactiveSelect = find.byKey(
+      ValueKey('select-chapter-${inactiveChapter.id}'),
+    );
+    final inactiveTexts = find.descendant(
+      of: inactiveSelect,
+      matching: find.byType(Text),
+    );
+    expect(inactiveTexts, findsOneWidget);
+    final inactiveTooltip = tester.widget<Tooltip>(
+      find
+          .ancestor(of: inactiveTexts.first, matching: find.byType(Tooltip))
+          .first,
+    );
+    expect(inactiveTooltip.message, contains('0 字'));
+
+    // 5. 固定底栏具有 1px 顶部 hairline 边框。
+    final footer = tester.widget<Container>(
+      find.byKey(const ValueKey('sidebar-footer')),
+    );
+    final footerBorder =
+        (footer.decoration! as BoxDecoration).border! as Border;
+    expect(footerBorder.top.width, 1);
+    expect(footerBorder.top.color, hairlineColor(tester.element(host)));
+
     await finishWidget(tester, h);
   });
 }

@@ -168,7 +168,7 @@ void main() {
         );
         await finishIo(tester, until: () => editorReady(tester));
         if (width < 1200) {
-          await tester.tap(find.byKey(const ValueKey('sidebar-edge-handle')));
+          await tester.tap(find.byKey(const ValueKey('sidebar-toggle')));
           await tester.pumpAndSettle();
         }
         final volume = book.volumes.first, chapter = volume.chapters.first;
@@ -183,7 +183,9 @@ void main() {
         final row = tester.widget<Container>(
           find.byKey(ValueKey('chapter-row-${chapter.id}')),
         );
-        expect(row.color, isNotNull);
+        final rowDeco = row.decoration as BoxDecoration?;
+        expect(rowDeco?.color, isNotNull);
+        expect(rowDeco?.borderRadius, BorderRadius.circular(6));
         await tapWithMouse(
           tester,
           find.byKey(ValueKey('chapter-menu-${chapter.id}')),

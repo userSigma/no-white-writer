@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:fluent_ui/fluent_ui.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:no_white_writer/core/storage/atomic_file_writer.dart';
 import 'package:no_white_writer/state/editor_controller.dart';
@@ -61,7 +62,7 @@ Future<AppHarness> _workspace(
   );
   await finishIo(tester, until: () => editorReady(tester));
   if (width < 1200) {
-    await tester.tap(find.byKey(const ValueKey('sidebar-edge-handle')));
+    await tester.tap(find.byKey(const ValueKey('sidebar-toggle')));
     await tester.pumpAndSettle();
   }
   return h;
@@ -115,14 +116,18 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(tester.getRect(find.byKey(_status)), before);
-      await tester.tap(find.byKey(const ValueKey('sidebar-edge-handle')));
+      if (width < 1200) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      } else {
+        await tester.tap(find.byKey(const ValueKey('sidebar-toggle')));
+      }
       await tester.pumpAndSettle();
       expect(find.byKey(_status), findsNothing);
       expect(find.byKey(_words), findsNothing);
       expect(find.byKey(_status, skipOffstage: false), findsOneWidget);
       h.app.editor.text.text = '实时更新';
       await tester.pump();
-      await tester.tap(find.byKey(const ValueKey('sidebar-edge-handle')));
+      await tester.tap(find.byKey(const ValueKey('sidebar-toggle')));
       await tester.pumpAndSettle();
       _expectFooterStatus(tester);
       expect(tester.widget<Text>(find.byKey(_words)).data, '4 字');

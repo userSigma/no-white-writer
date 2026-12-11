@@ -23,7 +23,7 @@ void main() {
       await finishIo(tester, until: () => editorReady(tester));
       final homeTab = find.byKey(const ValueKey('tab-home'));
       final bookTab = find.byKey(ValueKey('tab-book-${book.id}'));
-      final handle = find.byKey(const ValueKey('sidebar-edge-handle'));
+      final handle = find.byKey(const ValueKey('sidebar-toggle'));
       expect(tester.getRect(homeTab).top, lessThan(36));
       expect(
         tester.getRect(homeTab).right,
@@ -70,10 +70,6 @@ void main() {
       lessThan(2),
     );
     expect(find.byKey(const ValueKey('add-volume')), findsOneWidget);
-    final header = find.ancestor(of: toggle, matching: find.byType(Row)).first;
-    final volumeTitle = find
-        .descendant(of: header, matching: find.byType(Text))
-        .first;
     final chapterTexts = find.descendant(
       of: find.byKey(ValueKey('select-chapter-${c.id}')),
       matching: find.byType(Text),
@@ -94,9 +90,9 @@ void main() {
     }
 
     expect(
-      glyphLeft(chapterTitle) - glyphLeft(volumeTitle),
-      inInclusiveRange(12, 16),
-      reason: '测量真实字形，而不是被按钮居中样式占满的文字容器',
+      glyphLeft(chapterTitle) - tester.getRect(row).left,
+      inInclusiveRange(22, 26),
+      reason: '测量真实字形，确认 22px 左侧缩进',
     );
     expect(
       (tester.getCenter(chapterTitle).dy - tester.getCenter(count).dy).abs(),

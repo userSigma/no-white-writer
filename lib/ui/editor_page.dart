@@ -21,7 +21,7 @@ import 'chapter_pane.dart';
 import 'format.dart';
 import 'settings_menu.dart';
 import 'shelf_page.dart';
-import 'sidebar_edge_handle.dart';
+import 'sidebar_toggle_button.dart';
 import 'sidebar_transition.dart';
 import 'text_context_menu.dart';
 import 'theme/tokens.dart';
@@ -257,6 +257,13 @@ class _EditorPageState extends State<EditorPage> {
       bindings: <ShortcutActivator, VoidCallback>{
         const SingleActivator(LogicalKeyboardKey.keyS, control: true): () =>
             editor.flush(),
+        const SingleActivator(LogicalKeyboardKey.backslash, control: true): () {
+          if (_paneOpen) {
+            _closePane();
+          } else {
+            _openPane();
+          }
+        },
         const SingleActivator(LogicalKeyboardKey.escape): _closePane,
       },
       child: LayoutBuilder(
@@ -279,11 +286,14 @@ class _EditorPageState extends State<EditorPage> {
 
   Widget _footer(BuildContext context) {
     final bool blocked = workspace.editingLocked || _paneDraft.value;
-    return SizedBox(
+    return Container(
       key: const ValueKey('sidebar-footer'),
       height: math.max(
         46,
         MediaQuery.textScalerOf(context).scale(12) * 2.4 + 10,
+      ),
+      decoration: BoxDecoration(
+        border: Border(top: BorderSide(color: hairlineColor(context))),
       ),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 6),
@@ -308,9 +318,63 @@ class _EditorPageState extends State<EditorPage> {
     );
   }
 
-  /// 目录始终挂在正文上方的同一层；展开、收起都不改变正文布局。
+  Widget _buildSidebarFrame(
+    BuildContext context, {
+    required bool hidden,
+    required bool isWidePush,
+  }) => Offstage(
+    offstage: hidden,
+    child: TickerMode(
+      enabled: !hidden,
+      child: IgnorePointer(
+        ignoring: !_paneOpen,
+        child: ExcludeFocus(
+          excluding: !_paneOpen,
+          child: Container(
+            key: const ValueKey('chapter-pane-frame'),
+            decoration: BoxDecoration(
+              color: isWidePush
+                  ? troughSurfaceColor(context)
+                  : menuSurfaceColor(context),
+              border: Border(right: BorderSide(color: hairlineColor(context))),
+              boxShadow: isWidePush
+                  ? null
+                  : const [
+                      BoxShadow(
+                        color: Color(0x22000000),
+                        blurRadius: 14,
+                        offset: Offset(4, 0),
+                      ),
+                    ],
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(
+                  child: ChapterPane(
+                    key: const ValueKey('chapter-pane-host'),
+                    workspace: workspace,
+                    expanded: _expanded,
+                    onCreated: _created,
+                    draft: _paneDraft,
+                    exporter: widget.exporter,
+                    selectDirectory: widget.platform.selectDirectory,
+                    fallbackExportDirectory: widget.paths.documentsRoot.path,
+                    revealPath: widget.platform.revealInFileManager,
+                  ),
+                ),
+                _footer(context),
+              ],
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+
+  /// 宽屏以推开式异色无阴影侧栏展示，窄屏退化为浮层抽屉；共用同一个目录实例。
   Widget _body(double width) {
-    final paneWidth = math.min(width, width >= 1280 ? 280.0 : 240.0);
+    final double paneWidth = _wide ? 264.0 : math.min(width, 248.0);
     return SidebarValueBuilder(
       expanded: _paneOpen,
       builder: (context, value) {
@@ -318,9 +382,35 @@ class _EditorPageState extends State<EditorPage> {
         return Stack(
           fit: StackFit.expand,
           children: [
-            _writingArea(context),
-            if (!_paneOpen)
-              Positioned(right: 16, bottom: 12, child: _compactStatus(context)),
+            Positioned(
+              key: const ValueKey('writing-canvas-layer'),
+              left: _wide ? paneWidth * value : 0,
+              top: 0,
+              right: 0,
+              bottom: 0,
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  _writingArea(context),
+                  Positioned(
+                    left: 12,
+                    top: 12,
+                    child: SidebarToggleButton(
+                      key: const ValueKey('sidebar-toggle'),
+                      expanded: _paneOpen,
+                      disabled: _carrierBlocked,
+                      onToggle: _paneOpen ? _closePane : _openPane,
+                    ),
+                  ),
+                  if (!_paneOpen)
+                    Positioned(
+                      right: 16,
+                      bottom: 12,
+                      child: _compactStatus(context),
+                    ),
+                ],
+              ),
+            ),
             // 窄窗中目录会盖住部分正文，点击目录外可先收起。
             if (!_wide && !hidden)
               Positioned.fill(
@@ -341,69 +431,10 @@ class _EditorPageState extends State<EditorPage> {
               width: paneWidth,
               child: SizedBox(
                 key: const ValueKey('sidebar-frame'),
-                child: Offstage(
-                  offstage: hidden,
-                  child: TickerMode(
-                    enabled: !hidden,
-                    child: IgnorePointer(
-                      ignoring: !_paneOpen,
-                      child: ExcludeFocus(
-                        excluding: !_paneOpen,
-                        child: Container(
-                          key: const ValueKey('chapter-pane-frame'),
-                          decoration: BoxDecoration(
-                            color: paperOrInk(context),
-                            border: Border(
-                              right: BorderSide(color: hairlineColor(context)),
-                            ),
-                            boxShadow: const [
-                              BoxShadow(
-                                color: Color(0x22000000),
-                                blurRadius: 14,
-                                offset: Offset(4, 0),
-                              ),
-                            ],
-                          ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              Expanded(
-                                child: ChapterPane(
-                                  key: const ValueKey('chapter-pane-host'),
-                                  workspace: workspace,
-                                  expanded: _expanded,
-                                  onCreated: _created,
-                                  draft: _paneDraft,
-                                  exporter: widget.exporter,
-                                  selectDirectory:
-                                      widget.platform.selectDirectory,
-                                  fallbackExportDirectory:
-                                      widget.paths.documentsRoot.path,
-                                  revealPath:
-                                      widget.platform.revealInFileManager,
-                                ),
-                              ),
-                              _footer(context),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-            Positioned(
-              key: const ValueKey('sidebar-edge-handle-layer'),
-              left: paneWidth * value,
-              top: 0,
-              bottom: 0,
-              child: Center(
-                child: SidebarEdgeHandle(
-                  key: const ValueKey('sidebar-edge-handle'),
-                  expanded: _paneOpen,
-                  disabled: _carrierBlocked,
-                  onToggle: _paneOpen ? _closePane : _openPane,
+                child: _buildSidebarFrame(
+                  context,
+                  hidden: hidden,
+                  isWidePush: _wide,
                 ),
               ),
             ),

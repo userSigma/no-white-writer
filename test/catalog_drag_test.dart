@@ -70,7 +70,7 @@ void main() {
       );
       await finishIo(tester, until: () => editorReady(tester));
       if (width < 1200) {
-        await tester.tap(find.byKey(const ValueKey('sidebar-edge-handle')));
+        await tester.tap(find.byKey(const ValueKey('sidebar-toggle')));
         await tester.pumpAndSettle();
       }
       await tapWithMouse(

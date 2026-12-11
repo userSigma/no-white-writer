@@ -195,7 +195,7 @@ void main() {
       expect(find.byKey(const ValueKey('toggle-sidebar')), findsNothing);
       expect(find.byKey(const ValueKey('open-chapter-pane')), findsNothing);
       expect(find.byKey(const ValueKey('back-to-shelf')), findsNothing);
-      final handle = find.byKey(const ValueKey('sidebar-edge-handle'));
+      final handle = find.byKey(const ValueKey('sidebar-toggle'));
       expect(handle, findsOneWidget);
       expect(find.descendant(of: bar, matching: handle), findsNothing);
       final status = find.byKey(const ValueKey('editor-save-status'));

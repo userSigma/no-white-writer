@@ -210,7 +210,7 @@ void main() {
     expect(find.byKey(const ValueKey('add-volume')), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('book-menu-button')));
     await tester.pumpAndSettle();
-    expect(find.text('新建卷'), findsNWidgets(2));
+    expect(find.text('新建卷'), findsOneWidget);
     expect(find.text('自动章节序号设置'), findsOneWidget);
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pumpAndSettle();
@@ -243,7 +243,7 @@ void main() {
     tester.view.physicalSize = const Size(900, 600);
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('chapter-pane-frame')), findsOneWidget);
-    expect(find.byKey(const ValueKey('sidebar-edge-handle')), findsOneWidget);
+    expect(find.byKey(const ValueKey('sidebar-toggle')), findsOneWidget);
     // 缩到窄窗时目录仍展开，并保留管理入口。
     expect(find.byKey(const ValueKey('add-volume')), findsOneWidget);
     expect(find.byKey(const ValueKey('book-menu-button')), findsOneWidget);
@@ -288,7 +288,7 @@ void main() {
 
       Future<void> openPane() async {
         if (width < 1200 && paneBarrier.evaluate().isEmpty) {
-          await tester.tap(find.byKey(const ValueKey('sidebar-edge-handle')));
+          await tester.tap(find.byKey(const ValueKey('sidebar-toggle')));
           await tester.pumpAndSettle();
         }
       }

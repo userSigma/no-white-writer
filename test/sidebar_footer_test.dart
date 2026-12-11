@@ -37,7 +37,7 @@ void main() {
     testWidgets('$width 主页标签位于左上，收起后主页导航仍可达且隐藏设置', (tester) async {
       final h = await _workspace(tester, width);
       if (width < 1200) {
-        await tester.tap(find.byKey(const ValueKey('sidebar-edge-handle')));
+        await tester.tap(find.byKey(const ValueKey('sidebar-toggle')));
         await tester.pumpAndSettle();
       }
       final pane = tester.getRect(
@@ -97,7 +97,7 @@ void main() {
       if (width < 1200) {
         await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       } else {
-        await tester.tap(find.byKey(const ValueKey('sidebar-edge-handle')));
+        await tester.tap(find.byKey(const ValueKey('sidebar-toggle')));
       }
       await tester.pumpAndSettle();
       expect(
@@ -114,7 +114,7 @@ void main() {
   testWidgets('窄窗加号新建后 Escape 关闭目录并聚焦新章标题', (tester) async {
     final h = await _workspace(tester, 900);
     final volume = h.app.editor.book!.volumes.first;
-    await tester.tap(find.byKey(const ValueKey('sidebar-edge-handle')));
+    await tester.tap(find.byKey(const ValueKey('sidebar-toggle')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(ValueKey('toggle-volume-${volume.id}')));
     await finishIo(tester);
@@ -144,7 +144,7 @@ void main() {
   testWidgets('窄目录展开时平台返回先关闭目录而不离开作品', (tester) async {
     final h = await _workspace(tester, 900);
     final chapterId = h.app.editor.chapter!.id;
-    await tester.tap(find.byKey(const ValueKey('sidebar-edge-handle')));
+    await tester.tap(find.byKey(const ValueKey('sidebar-toggle')));
     await tester.pumpAndSettle();
     await tester.binding.handlePopRoute();
     await finishIo(tester);
@@ -155,11 +155,7 @@ void main() {
     await finishWidget(tester, h);
   });
 
-  for (final control in [
-    'sidebar-edge-handle',
-    'tab-home',
-    'settings-button',
-  ]) {
+  for (final control in ['sidebar-toggle', 'tab-home', 'settings-button']) {
     testWidgets('真实标题组词点击 $control 不转移焦点或提交草稿', (tester) async {
       final h = await _workspace(tester, 1280);
       final index = h.app.paths.bookFile(h.app.editor.book!.id);

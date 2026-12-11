@@ -2,18 +2,19 @@ import 'package:fluent_ui/fluent_ui.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart' show TextField;
 import 'package:no_white_writer/app.dart';
-import 'package:no_white_writer/ui/sidebar_edge_handle.dart';
+import 'package:no_white_writer/ui/theme/tokens.dart';
 
 import 'support/page_harness.dart';
 import 'support/widget_harness.dart';
 
 void main() {
   for (final width in [1280.0, 900.0]) {
-    testWidgets('编辑页取消顶栏侧栏按钮，改由侧栏右边缘居中窄短竖条触发 ($width)', (tester) async {
+    testWidgets('编辑页使用左上角 30x30 静谧切换按钮与 Ctrl+\\ 快捷键 ($width)', (tester) async {
       final h = await widgetHarness(tester, width: width, height: 700);
       final book = (await tester.runAsync(() async {
-        final summary = await h.app.library.createBook('边缘触发器');
+        final summary = await h.app.library.createBook('静谧切换');
         return h.app.library.openBook(summary);
       }))!;
 
@@ -25,64 +26,61 @@ void main() {
       );
       await finishIo(tester, until: () => editorReady(tester));
 
-      // 原顶栏左侧侧栏与返回按钮均已取消。
+      // 原顶栏左侧侧栏、返回按钮及旧竖条边缘手柄均已取消。
       expect(find.byKey(const ValueKey('toggle-sidebar')), findsNothing);
       expect(find.byKey(const ValueKey('open-chapter-pane')), findsNothing);
       expect(find.byKey(const ValueKey('close-chapter-pane')), findsNothing);
       expect(find.byKey(const ValueKey('back-to-shelf')), findsNothing);
       expect(find.byKey(const ValueKey('pane-back-to-shelf')), findsNothing);
+      expect(find.byKey(const ValueKey('sidebar-edge-handle')), findsNothing);
+      expect(
+        find.byKey(const ValueKey('sidebar-edge-handle-bar')),
+        findsNothing,
+      );
 
-      final handle = find.byKey(const ValueKey('sidebar-edge-handle'));
-      final bar = find.byKey(const ValueKey('sidebar-edge-handle-bar'));
+      final toggle = find.byKey(const ValueKey('sidebar-toggle'));
       final titleBar = tester.getRect(
         find.byKey(const ValueKey('window-title-bar')),
       );
-      expect(handle, findsOneWidget);
-      expect(bar, findsOneWidget);
+      expect(toggle, findsOneWidget);
 
-      // 触发器垂直居中于编辑内容区（顶栏以下至窗口底边）。
-      final expectedCenterY = titleBar.bottom + (700 - titleBar.bottom) / 2;
-      final handleRect = tester.getRect(handle);
-      expect(handleRect.center.dy, closeTo(expectedCenterY, 1));
-      expect(handleRect.width, SidebarEdgeHandle.hitWidth);
-      expect(handleRect.height, SidebarEdgeHandle.hitHeight);
-
-      // 常态为窄短竖条（宽 4、高 36）。
-      final restBarSize = tester.getSize(bar);
-      expect(restBarSize.width, 4);
-      expect(restBarSize.height, 36);
+      final toggleRect = tester.getRect(toggle);
+      expect(toggleRect.width, 30);
+      expect(toggleRect.height, 30);
+      expect(toggleRect.top, closeTo(titleBar.bottom + 12, 0.5));
 
       if (width >= 1200) {
-        // 宽屏默认展开：紧贴侧栏右边缘（280px）。
+        // 宽屏默认展开：位于正文画布左上角 (left == 264 + 12 = 276)。
         final paneRect = tester.getRect(
           find.byKey(const ValueKey('chapter-pane-frame')),
         );
-        expect(handleRect.left, closeTo(paneRect.right, 0.5));
+        expect(paneRect.width, 264);
+        expect(toggleRect.left, closeTo(paneRect.right + 12, 0.5));
         expect(
           find.byKey(const ValueKey('editor-compact-status')),
           findsNothing,
         );
 
-        // 悬停高亮加宽加长。
+        // 悬停出现 hoverSurfaceColor 背景和正文色图标。
         final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
         await mouse.addPointer(location: const Offset(500, 300));
-        await mouse.moveTo(handleRect.center);
+        await mouse.moveTo(toggleRect.center);
         await tester.pumpAndSettle();
-        expect(tester.getSize(bar).width, 5);
-        expect(tester.getSize(bar).height, 44);
+        final box = tester.widget<AnimatedContainer>(
+          find.descendant(of: toggle, matching: find.byType(AnimatedContainer)),
+        );
+        final decoration = box.decoration! as BoxDecoration;
+        expect(decoration.color, hoverSurfaceColor(tester.element(toggle)));
+        expect(decoration.borderRadius, BorderRadius.circular(6));
         await mouse.removePointer();
         await tester.pumpAndSettle();
 
-        // 点击收起：触发器跟随滑至编辑区最左侧正中（x = 0），右下角出现轻量悬浮状态。
-        await tester.tap(handle);
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 80));
-        final midLeft = tester.getRect(handle).left;
-        expect(midLeft, greaterThan(0));
-        expect(midLeft, lessThan(280));
+        // 点击收起：画布占据全宽，按钮位于 x = 12，右下角出现轻量悬浮状态。
+        await tester.tap(toggle);
         await tester.pumpAndSettle();
 
-        expect(tester.getRect(handle).left, closeTo(0, 0.5));
+        expect(tester.getRect(toggle).left, closeTo(12, 0.5));
+        expect(tester.getRect(toggle).top, closeTo(titleBar.bottom + 12, 0.5));
         expect(find.byKey(const ValueKey('chapter-pane-frame')), findsNothing);
         final compact = find.byKey(const ValueKey('editor-compact-status'));
         expect(compact, findsOneWidget);
@@ -97,37 +95,52 @@ void main() {
           findsNothing,
         );
 
-        // 再次点击展开：滑回 280px 且右下角悬浮状态隐藏。
-        await tester.tap(handle);
+        // Ctrl+\ 再次展开：回到 276px 且右下角悬浮状态隐藏。
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+        await tester.sendKeyEvent(LogicalKeyboardKey.backslash);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
         await tester.pumpAndSettle();
-        expect(tester.getRect(handle).left, closeTo(280, 0.5));
+        expect(tester.getRect(toggle).left, closeTo(276, 0.5));
         expect(compact, findsNothing);
+
+        // Ctrl+\ 再次收起。
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+        await tester.sendKeyEvent(LogicalKeyboardKey.backslash);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('chapter-pane-frame')), findsNothing);
       } else {
-        // 窄屏默认收起：触发器位于左缘 x = 0，右下角显示紧凑状态。
-        expect(handleRect.left, closeTo(0, 0.5));
+        // 窄屏默认收起：按钮位于左缘 x = 12，右下角显示紧凑状态。
+        expect(toggleRect.left, closeTo(12, 0.5));
         expect(find.byKey(const ValueKey('chapter-pane-frame')), findsNothing);
         expect(
           find.byKey(const ValueKey('editor-compact-status')),
           findsOneWidget,
         );
 
-        // 点击展开：滑至 240px 且紧贴侧栏右边缘。
-        await tester.tap(handle);
+        // 点击展开：打开 248px 浮层抽屉和遮罩。
+        await tester.tap(toggle);
         await tester.pumpAndSettle();
         final paneRect = tester.getRect(
           find.byKey(const ValueKey('chapter-pane-frame')),
         );
-        expect(tester.getRect(handle).left, closeTo(paneRect.right, 0.5));
+        expect(paneRect.width, 248);
+        expect(
+          find.byKey(const ValueKey('chapter-pane-barrier')),
+          findsOneWidget,
+        );
         expect(
           find.byKey(const ValueKey('editor-compact-status')),
           findsNothing,
         );
 
-        // 再次点击收起：回到 x = 0。
-        await tester.tap(handle);
+        // Ctrl+\ 收起浮层抽屉。
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+        await tester.sendKeyEvent(LogicalKeyboardKey.backslash);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
         await tester.pumpAndSettle();
-        expect(tester.getRect(handle).left, closeTo(0, 0.5));
         expect(find.byKey(const ValueKey('chapter-pane-frame')), findsNothing);
+        expect(tester.getRect(toggle).left, closeTo(12, 0.5));
       }
 
       expect(tester.takeException(), isNull);
@@ -135,7 +148,7 @@ void main() {
     });
   }
 
-  testWidgets('侧栏边缘触发器支持键盘聚焦并响应 Enter/Space 切换', (tester) async {
+  testWidgets('左上角切换按钮支持键盘聚焦并响应 Enter/Space 切换', (tester) async {
     final h = await widgetHarness(tester, width: 1280, height: 700);
     final book = (await tester.runAsync(() async {
       final summary = await h.app.library.createBook('键盘触发');
@@ -150,10 +163,10 @@ void main() {
     );
     await finishIo(tester, until: () => editorReady(tester));
 
-    final handle = find.byKey(const ValueKey('sidebar-edge-handle'));
+    final toggle = find.byKey(const ValueKey('sidebar-toggle'));
     final focus = Focus.of(
       tester.element(
-        find.descendant(of: handle, matching: find.byType(GestureDetector)),
+        find.descendant(of: toggle, matching: find.byType(GestureDetector)),
       ),
     );
     focus.requestFocus();
@@ -162,12 +175,61 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('chapter-pane-frame')), findsNothing);
-    expect(tester.getRect(handle).left, closeTo(0, 0.5));
+    expect(tester.getRect(toggle).left, closeTo(12, 0.5));
 
     await tester.sendKeyEvent(LogicalKeyboardKey.space);
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('chapter-pane-frame')), findsOneWidget);
-    expect(tester.getRect(handle).left, closeTo(280, 0.5));
+    expect(tester.getRect(toggle).left, closeTo(276, 0.5));
+    await finishWidget(tester, h);
+  });
+
+  testWidgets('点击切换按钮不抢占正文与组词焦点', (tester) async {
+    final h = await widgetHarness(tester, width: 1280, height: 700);
+    final book = (await tester.runAsync(() async {
+      final summary = await h.app.library.createBook('焦点保护');
+      return h.app.library.openBook(summary);
+    }))!;
+
+    await tester.pumpWidget(
+      NoWhiteWriterApp(
+        app: h.app,
+        home: workspaceShell(app: h.app, initialBook: book),
+      ),
+    );
+    await finishIo(tester, until: () => editorReady(tester));
+
+    final bodyField = find.byKey(const ValueKey('chapter-body'));
+    await tester.tap(bodyField);
+    await tester.pump();
+    expect(tester.widget<TextField>(bodyField).focusNode!.hasFocus, isTrue);
+
+    // 非组词态点击切换按钮：侧栏切换但正文焦点不丢失。
+    await tester.tap(find.byKey(const ValueKey('sidebar-toggle')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('chapter-pane-frame')), findsNothing);
+    expect(tester.widget<TextField>(bodyField).focusNode!.hasFocus, isTrue);
+
+    // 组词态点击切换按钮：不抢占焦点、不切换侧栏、组词态保留。
+    const composing = TextEditingValue(
+      text: '正在组词',
+      selection: TextSelection.collapsed(offset: 4),
+      composing: TextRange(start: 0, end: 4),
+    );
+    tester.testTextInput.updateEditingValue(composing);
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('sidebar-toggle')));
+    await tester.pumpAndSettle();
+    expect(h.app.editor.text.value, composing);
+    expect(find.byKey(const ValueKey('chapter-pane-frame')), findsNothing);
+    expect(tester.widget<TextField>(bodyField).focusNode!.hasFocus, isTrue);
+    tester.testTextInput.updateEditingValue(
+      const TextEditingValue(
+        text: '正在组词',
+        selection: TextSelection.collapsed(offset: 4),
+      ),
+    );
+    await tester.pump();
     await finishWidget(tester, h);
   });
 }

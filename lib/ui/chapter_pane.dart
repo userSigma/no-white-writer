@@ -150,115 +150,129 @@ class _ChapterPaneState extends State<ChapterPane> {
     onKeyEvent: _drag.onKeyEvent,
     child: AnimatedBuilder(
       animation: Listenable.merge([w, w.editor]),
-      builder: (context, _) => ListView(
-        controller: _drag.scroll,
-        padding: const EdgeInsets.fromLTRB(10, 12, 10, 24),
+      builder: (context, _) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          GestureDetector(
-            onSecondaryTapDown: (d) =>
-                _menus.bookMenu(context, d.globalPosition),
-            onLongPressStart: (d) => _menus.bookMenu(context, d.globalPosition),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 6),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      book.title,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w600,
-                        color: bodyTextColor(context),
-                      ),
+          _header(context),
+          Expanded(
+            child: ListView(
+              controller: _drag.scroll,
+              padding: const EdgeInsets.fromLTRB(4, 10, 4, 24),
+              children: [
+                if (w.error != null || _nameError != null)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(6, 0, 6, 10),
+                    child: InfoBar(
+                      title: Text(t(context, 'sidebar.errorTitle')),
+                      content: Text(_nameError ?? w.error!),
+                      severity: InfoBarSeverity.error,
                     ),
                   ),
-                  Builder(
-                    builder: (buttonContext) => Tooltip(
-                      message: t(context, 'sidebar.bookMenu'),
-                      child: IconButton(
-                        key: const ValueKey('book-menu-button'),
-                        icon: const Icon(FluentIcons.more, size: 14),
-                        onPressed: w.editingLocked || w.moving || _savingName
-                            ? null
-                            : () {
-                                final box =
-                                    buttonContext.findRenderObject()!
-                                        as RenderBox;
-                                _menus.bookMenu(
-                                  context,
-                                  box.localToGlobal(Offset(0, box.size.height)),
-                                );
-                              },
-                      ),
+                if (book.volumes.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: Text(t(context, 'sidebar.empty')),
+                  ),
+                if (w.moving) ...[
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 6),
+                    child: Text(
+                      w.moveMode == MoveMode.volumes
+                          ? t(context, 'sidebar.moveVolumeHint')
+                          : t(context, 'sidebar.moveChapterHint'),
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 6),
+                    child: Button(
+                      onPressed: w.editingLocked ? null : w.exitMove,
+                      child: Text(t(context, 'sidebar.finishMove')),
                     ),
                   ),
                 ],
-              ),
-            ),
-          ),
-          const SizedBox(height: 4),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 6),
-            child: Text(
-              t(context, 'sidebar.stats', {
-                'volumes': '${book.volumes.length}',
-                'chapters': '${book.allChapters.length}',
-                'words': formatWordCount(book.totalWordCount),
-              }),
-              style: TextStyle(fontSize: 10, color: mutedTextColor(context)),
-            ),
-          ),
-          const SizedBox(height: 14),
-          if (w.error != null || _nameError != null)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 10),
-              child: InfoBar(
-                title: Text(t(context, 'sidebar.errorTitle')),
-                content: Text(_nameError ?? w.error!),
-                severity: InfoBarSeverity.error,
-              ),
-            ),
-          if (book.volumes.isEmpty)
-            Padding(
-              padding: const EdgeInsets.all(12),
-              child: Text(t(context, 'sidebar.empty')),
-            ),
-          if (w.moving) ...[
-            Text(
-              w.moveMode == MoveMode.volumes
-                  ? t(context, 'sidebar.moveVolumeHint')
-                  : t(context, 'sidebar.moveChapterHint'),
-            ),
-            Button(
-              onPressed: w.editingLocked ? null : w.exitMove,
-              child: Text(t(context, 'sidebar.finishMove')),
-            ),
-          ],
-          if (w.moveMode == MoveMode.volumes) _drag.gap(context, null, 0),
-          for (int i = 0; i < book.volumes.length; i++) ...[
-            _volume(context, book.volumes[i]),
-            if (w.moveMode == MoveMode.volumes) _drag.gap(context, null, i + 1),
-          ],
-          const SizedBox(height: 8),
-          Button(
-            key: const ValueKey('add-volume'),
-            onPressed:
-                w.editingLocked ||
-                    w.moving ||
-                    _editingId != null ||
-                    w.editor.isComposing
-                ? null
-                : () => _menus.appendVolume(context),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Icon(FluentIcons.add, size: 12),
-                const SizedBox(width: 6),
-                Text(t(context, 'sidebar.newVolume')),
+                if (w.moveMode == MoveMode.volumes) _drag.gap(context, null, 0),
+                for (int i = 0; i < book.volumes.length; i++) ...[
+                  _volume(context, book.volumes[i]),
+                  if (w.moveMode == MoveMode.volumes)
+                    _drag.gap(context, null, i + 1),
+                ],
               ],
             ),
+          ),
+        ],
+      ),
+    ),
+  );
+
+  Widget _header(BuildContext context) => Container(
+    decoration: BoxDecoration(
+      border: Border(bottom: BorderSide(color: hairlineColor(context))),
+    ),
+    padding: const EdgeInsets.fromLTRB(14, 12, 8, 10),
+    child: GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onSecondaryTapDown: (d) => _menus.bookMenu(context, d.globalPosition),
+      onLongPressStart: (d) => _menus.bookMenu(context, d.globalPosition),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  book.title,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w600,
+                    color: bodyTextColor(context),
+                  ),
+                ),
+              ),
+              Tooltip(
+                message: t(context, 'sidebar.newVolume'),
+                child: IconButton(
+                  key: const ValueKey('add-volume'),
+                  icon: const Icon(FluentIcons.add, size: 13),
+                  onPressed:
+                      w.editingLocked ||
+                          w.moving ||
+                          _editingId != null ||
+                          w.editor.isComposing
+                      ? null
+                      : () => _menus.appendVolume(context),
+                ),
+              ),
+              Builder(
+                builder: (buttonContext) => Tooltip(
+                  message: t(context, 'sidebar.bookMenu'),
+                  child: IconButton(
+                    key: const ValueKey('book-menu-button'),
+                    icon: const Icon(FluentIcons.more, size: 14),
+                    onPressed: w.editingLocked || w.moving || _savingName
+                        ? null
+                        : () {
+                            final box =
+                                buttonContext.findRenderObject()! as RenderBox;
+                            _menus.bookMenu(
+                              context,
+                              box.localToGlobal(Offset(0, box.size.height)),
+                            );
+                          },
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Text(
+            t(context, 'sidebar.stats', {
+              'volumes': '${book.volumes.length}',
+              'chapters': '${book.allChapters.length}',
+              'words': formatWordCount(book.totalWordCount),
+            }),
+            style: TextStyle(fontSize: 11, color: mutedTextColor(context)),
           ),
         ],
       ),
@@ -286,75 +300,75 @@ class _ChapterPaneState extends State<ChapterPane> {
               volume,
               null,
               HoverActionRegion(
-                child: ColoredBox(
-                  color: FluentTheme.of(context)
-                      .resources
-                      .subtleFillColorSecondary,
-                  child: Row(
-                    children: [
-                      Tooltip(
-                        message: open
-                            ? t(context, 'sidebar.collapseVolume')
-                            : t(context, 'sidebar.expandVolume'),
-                        child: IconButton(
-                          key: ValueKey('toggle-volume-${volume.id}'),
-                          icon: Icon(
-                            open
-                                ? FluentIcons.chevron_down
-                                : FluentIcons.chevron_right,
-                            size: 12,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 6),
+                  child: _VolumeHeaderSurface(
+                    child: Row(
+                      children: [
+                        Tooltip(
+                          message: open
+                              ? t(context, 'sidebar.collapseVolume')
+                              : t(context, 'sidebar.expandVolume'),
+                          child: IconButton(
+                            key: ValueKey('toggle-volume-${volume.id}'),
+                            icon: Icon(
+                              open
+                                  ? FluentIcons.chevron_down
+                                  : FluentIcons.chevron_right,
+                              size: 12,
+                            ),
+                            onPressed: w.editingLocked || _editingId != null
+                                ? null
+                                : () => _toggle(volume),
                           ),
-                          onPressed: w.editingLocked || _editingId != null
-                              ? null
-                              : () => _toggle(volume),
                         ),
-                      ),
-                      Expanded(
-                        child: _editingId == volume.id
-                            ? ChapterVolumeNameField(
-                                editor: _nameEditor,
-                                volumeId: volume.id,
-                              )
-                            : Tooltip(
-                                message: title,
-                                child: Text(
-                                  title,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w600,
-                                    color: volume.title.trim().isEmpty
-                                        ? mutedTextColor(context)
-                                        : null,
+                        Expanded(
+                          child: _editingId == volume.id
+                              ? ChapterVolumeNameField(
+                                  editor: _nameEditor,
+                                  volumeId: volume.id,
+                                )
+                              : Tooltip(
+                                  message: title,
+                                  child: Text(
+                                    title,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w600,
+                                      color: volume.title.trim().isEmpty
+                                          ? mutedTextColor(context)
+                                          : null,
+                                    ),
                                   ),
                                 ),
-                              ),
-                      ),
-                      HoverAction(
-                        child: Tooltip(
-                          message: t(context, 'sidebar.newChapter'),
-                          child: IconButton(
-                            key: ValueKey('add-chapter-${volume.id}'),
-                            icon: const Icon(FluentIcons.add, size: 12),
-                            onPressed:
-                                w.editingLocked ||
-                                    w.moving ||
-                                    _editingId != null ||
-                                    w.editor.isComposing
-                                ? null
-                                : () => _menus.appendChapter(volume),
+                        ),
+                        HoverAction(
+                          child: Tooltip(
+                            message: t(context, 'sidebar.newChapter'),
+                            child: IconButton(
+                              key: ValueKey('add-chapter-${volume.id}'),
+                              icon: const Icon(FluentIcons.add, size: 12),
+                              onPressed:
+                                  w.editingLocked ||
+                                      w.moving ||
+                                      _editingId != null ||
+                                      w.editor.isComposing
+                                  ? null
+                                  : () => _menus.appendChapter(volume),
+                            ),
                           ),
                         ),
-                      ),
-                      if (w.moveMode == MoveMode.volumes)
-                        _drag.grip(context, volume, null)
-                      else
-                        _menuButton(
-                          'volume-menu-${volume.id}',
-                          (p) => _menus.volumeMenu(context, volume, p),
-                        ),
-                    ],
+                        if (w.moveMode == MoveMode.volumes)
+                          _drag.grip(context, volume, null)
+                        else
+                          _menuButton(
+                            'volume-menu-${volume.id}',
+                            (p) => _menus.volumeMenu(context, volume, p),
+                          ),
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -406,103 +420,142 @@ class _ChapterPaneState extends State<ChapterPane> {
       rawTitle: active ? w.editor.title.text : null,
       untitledLabel: t(context, 'common.untitledChapter'),
     );
+    final wordCountLabel = formatWordCount(
+      active ? w.editor.wordCount : chapter.wordCount,
+    );
     return HoverActionRegion(
       child: GestureDetector(
         onSecondaryTapDown: (d) =>
             _showChapterContextMenu(volume, chapter, d.globalPosition),
         onLongPressStart: (d) =>
             _showChapterContextMenu(volume, chapter, d.globalPosition),
-        child: Container(
-          key: ValueKey('chapter-row-${chapter.id}'),
-          height: 34,
-          color: active
-              ? activeSurfaceColor(context)
-              : _contextChapterId == chapter.id
-              ? hoverSurfaceColor(context)
-              : null,
-          child: Row(
-            children: [
-              SizedBox(
-                width: 2,
-                height: 18,
-                child: ColoredBox(
-                  key: ValueKey('chapter-context-marker-${chapter.id}'),
-                  color: _contextChapterId == chapter.id
-                      ? accentTextColor(context)
-                      : Colors.transparent,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+          child: Container(
+            key: ValueKey('chapter-row-${chapter.id}'),
+            height: 34,
+            decoration: BoxDecoration(
+              color: active
+                  ? activeSurfaceColor(context)
+                  : _contextChapterId == chapter.id
+                  ? hoverSurfaceColor(context)
+                  : null,
+              borderRadius: BorderRadius.circular(6),
+            ),
+            child: Row(
+              children: [
+                SizedBox(
+                  width: 2,
+                  height: 18,
+                  child: ColoredBox(
+                    key: ValueKey('chapter-context-marker-${chapter.id}'),
+                    color: _contextChapterId == chapter.id
+                        ? accentTextColor(context)
+                        : Colors.transparent,
+                  ),
                 ),
-              ),
-              Expanded(
-                child: Button(
-                  key: ValueKey('select-chapter-${chapter.id}'),
-                  style:
-                      borderlessRowStyle(
-                        background: Colors.transparent,
-                        foreground: active ? accentTextColor(context) : fg,
-                      ).copyWith(
-                        padding: const WidgetStatePropertyAll(
-                          EdgeInsets.fromLTRB(42, 0, 8, 0),
+                Expanded(
+                  child: Button(
+                    key: ValueKey('select-chapter-${chapter.id}'),
+                    style:
+                        borderlessRowStyle(
+                          background: Colors.transparent,
+                          foreground: active ? accentTextColor(context) : fg,
+                        ).copyWith(
+                          padding: const WidgetStatePropertyAll(
+                            EdgeInsets.fromLTRB(22, 0, 8, 0),
+                          ),
                         ),
-                      ),
-                  onPressed: w.editingLocked || _editingId != null
-                      ? null
-                      : () async {
-                          await w.select(volume, chapter);
-                        },
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Tooltip(
-                          message: title,
-                          child: Text(
-                            title,
-                            textAlign: TextAlign.start,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 13,
-                              fontWeight: active
-                                  ? FontWeight.w600
-                                  : FontWeight.normal,
-                              color:
-                                  effectiveChapterNumbering(w.book, volume) ==
-                                          null &&
-                                      (active
-                                              ? w.editor.title.text
-                                              : chapter.title)
-                                          .trim()
-                                          .isEmpty
-                                  ? mutedTextColor(context)
-                                  : null,
+                    onPressed: w.editingLocked || _editingId != null
+                        ? null
+                        : () async {
+                            await w.select(volume, chapter);
+                          },
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Tooltip(
+                            message: '$title · $wordCountLabel',
+                            child: Text(
+                              title,
+                              textAlign: TextAlign.start,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: active
+                                    ? FontWeight.w600
+                                    : FontWeight.normal,
+                                color:
+                                    effectiveChapterNumbering(w.book, volume) ==
+                                            null &&
+                                        (active
+                                                ? w.editor.title.text
+                                                : chapter.title)
+                                            .trim()
+                                            .isEmpty
+                                    ? mutedTextColor(context)
+                                    : null,
+                              ),
                             ),
                           ),
                         ),
-                      ),
-                      const SizedBox(width: 8),
-                      Text(
-                        formatWordCount(
-                          active ? w.editor.wordCount : chapter.wordCount,
-                        ),
-                        style: TextStyle(
-                          fontSize: 10,
-                          color: mutedTextColor(context),
-                        ),
-                      ),
-                    ],
+                        if (active) ...[
+                          const SizedBox(width: 8),
+                          Text(
+                            wordCountLabel,
+                            style: TextStyle(
+                              fontSize: 10,
+                              color: mutedTextColor(context),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
                   ),
                 ),
-              ),
-              if (w.moveMode == MoveMode.chapters)
-                _drag.grip(context, volume, chapter)
-              else
-                _menuButton(
-                  'chapter-menu-${chapter.id}',
-                  (p) => _menus.chapterMenu(context, volume, chapter, p),
-                ),
-            ],
+                if (w.moveMode == MoveMode.chapters)
+                  _drag.grip(context, volume, chapter)
+                else
+                  _menuButton(
+                    'chapter-menu-${chapter.id}',
+                    (p) => _menus.chapterMenu(context, volume, chapter, p),
+                  ),
+              ],
+            ),
           ),
         ),
       ),
     );
   }
+}
+
+class _VolumeHeaderSurface extends StatefulWidget {
+  const _VolumeHeaderSurface({required this.child});
+
+  final Widget child;
+
+  @override
+  State<_VolumeHeaderSurface> createState() => _VolumeHeaderSurfaceState();
+}
+
+class _VolumeHeaderSurfaceState extends State<_VolumeHeaderSurface> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) => MouseRegion(
+    onEnter: (_) {
+      if (!_hovered) setState(() => _hovered = true);
+    },
+    onExit: (_) {
+      if (_hovered) setState(() => _hovered = false);
+    },
+    child: Container(
+      decoration: BoxDecoration(
+        color: _hovered ? hoverSurfaceColor(context) : null,
+        borderRadius: BorderRadius.circular(6),
+      ),
+      child: widget.child,
+    ),
+  );
 }

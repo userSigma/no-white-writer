@@ -3,12 +3,12 @@ import 'package:fluent_ui/fluent_ui.dart';
 import 'motion.dart';
 import 'theme/tokens.dart';
 
-/// 侧栏右边缘垂直居中的窄短竖条触发器。
+/// 正文画布左上角 30×30 静谧目录侧栏切换按钮。
 ///
-/// 常态低存在感常驻，悬停或键盘聚焦时轻度加宽提亮并展示提示；
+/// 常态无背景、无边框，悬停或键盘聚焦时显现轻柔底色与焦点环；
 /// 指针点击不主动抢占文本焦点，保护输入法组词态。
-class SidebarEdgeHandle extends StatefulWidget {
-  const SidebarEdgeHandle({
+class SidebarToggleButton extends StatefulWidget {
+  const SidebarToggleButton({
     super.key,
     required this.expanded,
     required this.disabled,
@@ -19,14 +19,13 @@ class SidebarEdgeHandle extends StatefulWidget {
   final bool disabled;
   final VoidCallback onToggle;
 
-  static const double hitWidth = 14;
-  static const double hitHeight = 56;
+  static const double hitSize = 30;
 
   @override
-  State<SidebarEdgeHandle> createState() => _SidebarEdgeHandleState();
+  State<SidebarToggleButton> createState() => _SidebarToggleButtonState();
 }
 
-class _SidebarEdgeHandleState extends State<SidebarEdgeHandle> {
+class _SidebarToggleButtonState extends State<SidebarToggleButton> {
   bool _hovered = false;
   bool _focused = false;
   bool _pressed = false;
@@ -40,18 +39,18 @@ class _SidebarEdgeHandleState extends State<SidebarEdgeHandle> {
     final bool active = !widget.disabled && (_hovered || _focused || _pressed);
     final String label = widget.expanded ? '收起目录侧栏' : '展开目录侧栏';
     final Duration duration = reducedMotion(context, motionFast);
-    final Color restColor = Color.lerp(
-      paperOrInk(context),
-      mutedTextColor(context),
-      0.38,
-    )!;
-    final Color barColor = widget.disabled
-        ? restColor.withValues(alpha: 0.45)
+    final Color backgroundColor = widget.disabled
+        ? Colors.transparent
         : _pressed
-        ? accentColor(context)
+        ? activeSurfaceColor(context)
+        : (_hovered || _focused)
+        ? hoverSurfaceColor(context)
+        : Colors.transparent;
+    final Color iconColor = widget.disabled
+        ? mutedTextColor(context).withValues(alpha: 0.45)
         : active
-        ? accentTextColor(context)
-        : restColor;
+        ? bodyTextColor(context)
+        : mutedTextColor(context);
 
     return Semantics(
       button: true,
@@ -99,31 +98,17 @@ class _SidebarEdgeHandleState extends State<SidebarEdgeHandle> {
               child: AnimatedContainer(
                 duration: duration,
                 curve: Curves.easeOutCubic,
-                width: SidebarEdgeHandle.hitWidth,
-                height: SidebarEdgeHandle.hitHeight,
+                width: SidebarToggleButton.hitSize,
+                height: SidebarToggleButton.hitSize,
                 alignment: Alignment.center,
                 decoration: BoxDecoration(
-                  color: active
-                      ? hoverSurfaceColor(context).withValues(alpha: 0.9)
-                      : Colors.transparent,
-                  borderRadius: const BorderRadius.horizontal(
-                    right: Radius.circular(6),
-                  ),
+                  color: backgroundColor,
+                  borderRadius: BorderRadius.circular(6),
                   border: _focused && !widget.disabled
-                      ? Border.all(color: accentTextColor(context), width: 1.5)
+                      ? Border.all(color: accentColor(context), width: 1.5)
                       : null,
                 ),
-                child: AnimatedContainer(
-                  key: const ValueKey('sidebar-edge-handle-bar'),
-                  duration: duration,
-                  curve: Curves.easeOutCubic,
-                  width: active ? 5 : 4,
-                  height: active ? 44 : 36,
-                  decoration: BoxDecoration(
-                    color: barColor,
-                    borderRadius: BorderRadius.circular(3),
-                  ),
-                ),
+                child: Icon(FluentIcons.side_panel, size: 15, color: iconColor),
               ),
             ),
           ),
