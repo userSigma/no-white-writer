@@ -32,8 +32,19 @@ flutter:
   uses-material-design: true
   assets:
     - assets/fonts/OFL-LXGWWenKai.txt
+    - assets/fonts/LICENSE-HarmonyOS-Sans.txt
     - assets/branding/app_icon.png
   fonts:
     - family: LXGWWenKaiGB
       fonts:
         - asset: assets/fonts/LXGWWenKaiGB-Regular.ttf
+    - family: HarmonyOSSansSC
+      fonts:
+        - asset: assets/fonts/HarmonyOS_Sans_SC_Regular.ttf
+          weight: 400
+        - asset: assets/fonts/HarmonyOS_Sans_SC_Medium.ttf
+          weight: 500
+        - asset: assets/fonts/HarmonyOS_Sans_SC_Medium.ttf
+          weight: 600
+        - asset: assets/fonts/HarmonyOS_Sans_SC_Bold.ttf
+          weight: 700

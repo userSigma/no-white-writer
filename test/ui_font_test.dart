@@ -65,12 +65,35 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     await finishIo(tester, until: () => editorReady(tester));
 
-    expect(editableStyle(tester, 'chapter-body').fontFamily, 'LXGWWenKaiGB');
+    expect(
+      editableStyle(tester, 'chapter-body').fontFamily,
+      kLiteraryFontFamily,
+    );
     expect(
       editableStyle(tester, 'chapter-title').fontFamily,
       isNot('LXGWWenKaiGB'),
     );
     await finishWidget(tester, h);
+  });
+
+  test('器上无衬线与纸上文楷排印边界定义', () {
+    expect(kSystemUiFontFamily, 'HarmonyOSSansSC');
+    expect(kLiteraryFontFamily, 'LXGWWenKaiGB');
+    expect(
+      kSystemUiFontFallback,
+      containsAllInOrder(<String>[
+        'Segoe UI Variable Text',
+        'Segoe UI',
+        'Microsoft YaHei UI',
+      ]),
+    );
+    expect(kLiteraryTextStyle.fontFamily, 'LXGWWenKaiGB');
+    expect(
+      kSystemUiTextStyle.merge(kLiteraryTextStyle).fontFamily,
+      'LXGWWenKaiGB',
+    );
+    expect(kSystemUiFontFamily, isNot('LXGWWenKaiGB'));
+    expect(kSystemUiFontFallback, isNot(contains('LXGWWenKaiGB')));
   });
 
   test('显式声明字体族的样式不被界面默认覆盖', () {
