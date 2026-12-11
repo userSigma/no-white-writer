@@ -171,10 +171,8 @@ void main() {
       final body = tester.widget<TextField>(
         find.byKey(const ValueKey('chapter-body')),
       );
-      expect(
-        body.cursorColor,
-        b == Brightness.light ? AppColors.ruanCui : AppColors.faCui,
-      );
+      expect(body.cursorColor, AppColors.faCui);
+      expect(body.cursorWidth, 1.6);
       expect(
         tester
             .widgetList<Container>(find.byType(Container))

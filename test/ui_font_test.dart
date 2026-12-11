@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:no_white_writer/app.dart';
 import 'package:no_white_writer/ui/theme/app_font.dart';
+import 'package:no_white_writer/ui/theme/tokens.dart';
 
 import 'support/widget_harness.dart';
 
@@ -52,7 +53,7 @@ void main() {
     await finishWidget(tester, h);
   });
 
-  testWidgets('编辑区正文保留内置文楷，不被界面默认字体覆盖', (tester) async {
+  testWidgets('编辑区章号、大标题与正文均使用内置文楷，不被界面默认字体覆盖', (tester) async {
     final h = await widgetHarness(tester, width: 1280);
     await tester.runAsync(() => h.app.library.createBook('字体样章'));
     await tester.pumpWidget(NoWhiteWriterApp(app: h.app));
@@ -65,14 +66,19 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     await finishIo(tester, until: () => editorReady(tester));
 
-    expect(
-      editableStyle(tester, 'chapter-body').fontFamily,
-      kLiteraryFontFamily,
-    );
-    expect(
-      editableStyle(tester, 'chapter-title').fontFamily,
-      isNot('LXGWWenKaiGB'),
-    );
+    final TextStyle bodyStyle = editableStyle(tester, 'chapter-body');
+    expect(bodyStyle.fontFamily, kLiteraryFontFamily);
+
+    final TextStyle titleStyle = editableStyle(tester, 'chapter-title');
+    expect(titleStyle.fontFamily, kLiteraryFontFamily);
+    expect(titleStyle.fontSize, 26);
+
+    final Finder numberFinder = find.byKey(const ValueKey('chapter-number'));
+    expect(numberFinder, findsOneWidget);
+    final TextStyle numberStyle = renderedStyle(tester, numberFinder);
+    expect(numberStyle.fontFamily, kLiteraryFontFamily);
+    expect(numberStyle.fontSize, 14);
+    expect(numberStyle.color, mutedTextColor(tester.element(numberFinder)));
     await finishWidget(tester, h);
   });
 

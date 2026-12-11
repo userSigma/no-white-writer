@@ -3,7 +3,9 @@ import 'dart:math' as math;
 import 'package:fluent_ui/fluent_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart' show InputDecoration, TextField;
 import 'package:no_white_writer/app.dart';
+import 'package:no_white_writer/ui/theme/app_font.dart';
 import 'package:no_white_writer/ui/theme/tokens.dart';
 
 import 'support/app_harness.dart';
@@ -96,7 +98,137 @@ void main() {
       expect(h.app.editor.text.text, '窗外雨停了，纸页上的故事还在继续。');
       await finishWidget(tester, h);
     });
+
+    testWidgets('长卷稿纸无硬分割线，占位提示三级色且光标宽1.6 $theme', (tester) async {
+      final h = await openWriting(tester, theme);
+      final canvasFinder = find.byKey(const ValueKey('writing-canvas-layer'));
+      expect(canvasFinder, findsOneWidget);
+
+      final scrollFinder = find.byKey(const ValueKey('manuscript-scroll'));
+      expect(scrollFinder, findsOneWidget);
+      expect(tester.widget<SingleChildScrollView>(scrollFinder), isNotNull);
+
+      // 标题与正文之间不应再存在 1px 硬分割线。
+      final hardDividers = find.descendant(
+        of: scrollFinder,
+        matching: find.byWidgetPredicate(
+          (w) =>
+              w is Container &&
+              w.constraints?.minHeight == 1 &&
+              w.constraints?.maxHeight == 1,
+        ),
+      );
+      expect(hardDividers, findsNothing);
+
+      final ctx = tester.element(scrollFinder);
+      final expectedCursor = theme == 'gray'
+          ? accentColor(ctx)
+          : AppColors.faCui;
+      final expectedHint = hintTextColor(ctx);
+
+      final titleField = tester.widget<TextField>(
+        find.byKey(const ValueKey('chapter-title')),
+      );
+      final bodyField = tester.widget<TextField>(
+        find.byKey(const ValueKey('chapter-body')),
+      );
+
+      expect(titleField.style?.fontFamily, kLiteraryFontFamily);
+      expect(titleField.style?.fontSize, 26);
+      expect(bodyField.style?.fontFamily, kLiteraryFontFamily);
+
+      expect(
+        (titleField.decoration as InputDecoration).hintStyle?.color,
+        expectedHint,
+      );
+      expect(
+        (bodyField.decoration as InputDecoration).hintStyle?.color,
+        expectedHint,
+      );
+      expect(expectedHint, isNot(bodyTextColor(ctx)));
+
+      expect(titleField.cursorWidth, 1.6);
+      expect(bodyField.cursorWidth, 1.6);
+      expect(titleField.cursorColor, expectedCursor);
+      expect(bodyField.cursorColor, expectedCursor);
+      if (theme != 'gray') {
+        expect(bodyField.cursorColor, const Color(0xFF108B96));
+      }
+
+      final numberFinder = find.byKey(const ValueKey('chapter-number'));
+      expect(numberFinder, findsOneWidget);
+      final numberText = tester.widget<Text>(numberFinder);
+      expect(numberText.style?.fontFamily, kLiteraryFontFamily);
+      expect(numberText.style?.fontSize, 14);
+      expect(numberText.style?.color, mutedTextColor(ctx));
+
+      await finishWidget(tester, h);
+    });
   }
+
+  testWidgets('长卷稿纸标题随正文连续滚动，底部留白支持点击聚焦正文末尾', (tester) async {
+    final h = await openWriting(tester, 'light');
+    final longBody = List<String>.generate(
+      45,
+      (i) => '第 ${i + 1} 行：窗外细雨微凉，稿纸随指尖流动，标题与正文一气呵成。',
+    ).join('\n');
+    h.app.editor.text.text = longBody;
+    await tester.pumpAndSettle();
+
+    final scrollFinder = find.byKey(const ValueKey('manuscript-scroll'));
+    final titleFinder = find.byKey(const ValueKey('chapter-title'));
+    final bufferFinder = find.byKey(const ValueKey('manuscript-bottom-buffer'));
+    expect(scrollFinder, findsOneWidget);
+    expect(bufferFinder, findsOneWidget);
+
+    final viewportHeight = tester.getSize(scrollFinder).height;
+    final bufferBox = tester.widget<SizedBox>(
+      find.descendant(of: bufferFinder, matching: find.byType(SizedBox)),
+    );
+    expect(bufferBox.height, greaterThanOrEqualTo(viewportHeight * 0.30));
+    expect(
+      bufferBox.height,
+      closeTo(math.max(180.0, viewportHeight * 0.35), 0.1),
+    );
+
+    final scrollController = tester
+        .widget<SingleChildScrollView>(scrollFinder)
+        .controller!;
+    expect(
+      scrollController.position.maxScrollExtent,
+      greaterThan(viewportHeight * 0.30),
+    );
+
+    final titleTopBefore = tester.getTopLeft(titleFinder).dy;
+    scrollController.jumpTo(scrollController.position.maxScrollExtent);
+    await tester.pumpAndSettle();
+
+    final titleTopAfter = tester.getTopLeft(titleFinder).dy;
+    expect(titleTopAfter, lessThan(titleTopBefore));
+
+    // 先取消焦点并重置光标到开头，再点击底部留白。
+    h.app.editor.text.selection = const TextSelection.collapsed(offset: 0);
+    FocusManager.instance.primaryFocus?.unfocus();
+    await tester.pump();
+    expect(
+      tester.widget<EditableText>(bodyEditable()).focusNode.hasFocus,
+      isFalse,
+    );
+
+    await tester.tap(bufferFinder);
+    await tester.pumpAndSettle();
+
+    expect(
+      tester.widget<EditableText>(bodyEditable()).focusNode.hasFocus,
+      isTrue,
+    );
+    expect(
+      h.app.editor.text.selection,
+      TextSelection.collapsed(offset: longBody.length),
+    );
+
+    await finishWidget(tester, h);
+  });
 
   testWidgets('收起目录仍有轻量保存与字数反馈，展开后恢复页脚', (tester) async {
     final h = await openWriting(tester, 'light');
