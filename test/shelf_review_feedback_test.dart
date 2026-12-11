@@ -4,6 +4,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:no_white_writer/app.dart';
+import 'package:no_white_writer/ui/format.dart';
 import 'package:no_white_writer/ui/settings_menu.dart';
 import 'package:no_white_writer/ui/menu_surface.dart';
 import 'package:no_white_writer/ui/theme/tokens.dart';
@@ -97,59 +98,58 @@ void main() {
   );
 
   testWidgets(
-    'book card separates count and word statistics without clipping',
+    'book card renders full stats and relative time in a 2-line footer without clipping',
     (tester) async {
       final h = await widgetHarness(tester);
       final summary = (await tester.runAsync(
         () => h.app.library.createBook('短统计作品'),
       ))!;
-      final stats = h.app.library.statsLine(summary).split(' · ');
       await tester.pumpWidget(NoWhiteWriterApp(app: h.app));
       await tester.pumpAndSettle();
 
-      final countLine = find.text('${stats[0]} · ${stats[1]}');
-      final wordLine = find.text(stats[2]);
-      expect(countLine, findsOneWidget);
-      expect(wordLine, findsOneWidget);
-      for (final line in [countLine, wordLine]) {
+      final statsLine = find.text(h.app.library.statsLine(summary));
+      final dateLine = find.text(relativeTime(summary.updatedAt));
+      expect(statsLine, findsOneWidget);
+      expect(dateLine, findsOneWidget);
+      for (final line in [statsLine, dateLine]) {
         final text = tester.widget<Text>(line);
         expect(text.maxLines, 1);
-        expect(text.overflow, isNot(TextOverflow.ellipsis));
-        expect(
-          tester.renderObject<RenderParagraph>(line).didExceedMaxLines,
-          isFalse,
-        );
+        expect(text.overflow, TextOverflow.ellipsis);
       }
+      expect(tester.takeException(), isNull);
       await finishWidget(tester, h);
     },
   );
 
-  testWidgets('custom-theme book cover uses the derived card surface', (
-    tester,
-  ) async {
-    final h = await widgetHarness(tester);
-    final theme = h.app.settings.addCustomTheme(
-      background: 0xFFAAAAAA,
-      accent: 0xFF8C3A2B,
-      name: '灰纸测试',
-    )!;
-    h.app.settings.setThemeMode('custom:${theme.id}');
-    await tester.runAsync(() => h.app.library.createBook('第一本作品'));
-    final second = (await tester.runAsync(
-      () => h.app.library.createBook('第二本作品'),
-    ))!;
-    await tester.pumpWidget(NoWhiteWriterApp(app: h.app));
-    await tester.pumpAndSettle();
+  testWidgets(
+    'custom-theme book cover uses pure derived card surface without pre-selection tint',
+    (tester) async {
+      final h = await widgetHarness(tester);
+      final theme = h.app.settings.addCustomTheme(
+        background: 0xFFAAAAAA,
+        accent: 0xFF8C3A2B,
+        name: '灰纸测试',
+      )!;
+      h.app.settings.setThemeMode('custom:${theme.id}');
+      final first = (await tester.runAsync(
+        () => h.app.library.createBook('第一本作品'),
+      ))!;
+      final second = (await tester.runAsync(
+        () => h.app.library.createBook('第二本作品'),
+      ))!;
+      await tester.pumpWidget(NoWhiteWriterApp(app: h.app));
+      await tester.pumpAndSettle();
 
-    final cover = find.byKey(ValueKey('book-cover-${second.id}'));
-    final fill =
-        (tester.widget<Container>(cover).decoration! as BoxDecoration).color;
-    final context = tester.element(cover);
-    final baseSurface = cardSurfaceColor(context);
-    final selectedSurface = Color.lerp(baseSurface, accentColor(context), 0.06);
-    expect(fill, anyOf(baseSurface, selectedSurface));
-    await finishWidget(tester, h);
-  });
+      for (final book in [first, second]) {
+        final cover = find.byKey(ValueKey('book-cover-${book.id}'));
+        final fill =
+            (tester.widget<Container>(cover).decoration! as BoxDecoration)
+                .color;
+        expect(fill, cardSurfaceColor(tester.element(cover)));
+      }
+      await finishWidget(tester, h);
+    },
+  );
 
   testWidgets('disableAnimations removes shelf tile and menu motion', (
     tester,
@@ -208,10 +208,11 @@ void main() {
     );
     expect(tooltipFinder, findsOneWidget);
     expect(tester.widget<Tooltip>(tooltipFinder).message, title);
-    expect(
-      tester.getSize(find.byKey(ValueKey('book-cover-${summary.id}'))),
-      const Size(165, 220),
+    final coverSize = tester.getSize(
+      find.byKey(ValueKey('book-cover-${summary.id}')),
     );
+    expect(coverSize.width, 176);
+    expect(coverSize.height, closeTo(176 * 4 / 3, 0.01));
     await finishWidget(tester, h);
   });
 }

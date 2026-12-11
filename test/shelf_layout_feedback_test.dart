@@ -7,6 +7,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:no_white_writer/app.dart';
 import 'package:no_white_writer/ui/format.dart';
+import 'package:no_white_writer/ui/shelf_page.dart';
+import 'package:no_white_writer/ui/theme/app_font.dart';
 import 'package:no_white_writer/ui/theme/tokens.dart';
 
 import 'support/page_harness.dart';
@@ -64,20 +66,8 @@ void main() {
     expect(find.byKey(const ValueKey('shelf-search-button')), findsNothing);
     expect(
       find.descendant(
-        of: find.byKey(const ValueKey('shelf-book-grid')),
+        of: find.byType(ShelfPage),
         matching: find.byType(Divider),
-      ),
-      findsNothing,
-    );
-    expect(
-      find.descendant(
-        of: find.byType(FluentApp),
-        matching: find.byWidgetPredicate(
-          (w) =>
-              w is Divider &&
-              w.style?.horizontalMargin ==
-                  const EdgeInsetsDirectional.symmetric(horizontal: 28),
-        ),
       ),
       findsNothing,
     );
@@ -336,7 +326,7 @@ void main() {
     await finishWidget(tester, h);
   });
 
-  testWidgets('统计时间与菜单收进165×220书框，且网格仅渲染作品卡片无末尾新建虚线框', (tester) async {
+  testWidgets('装帧细节、流线两行统计与菜单收进176×234.67书框，且无末尾新建虚线框', (tester) async {
     final h = await widgetHarness(tester);
     final summary = (await tester.runAsync(
       () => h.app.library.createBook('保留书框尺寸'),
@@ -345,29 +335,77 @@ void main() {
     await tester.pumpAndSettle();
     final cover = find.byKey(ValueKey('book-cover-${summary.id}'));
     final coverRect = tester.getRect(cover);
-    expect(coverRect.size.width, 165);
-    expect(coverRect.size.height, 220);
-    final statsParts = h.app.library.statsLine(summary).split(' · ');
-    final countStats = find.text('${statsParts[0]} · ${statsParts[1]}');
-    final wordStats = find.text(statsParts[2]);
+    expect(coverRect.size.width, 176);
+    expect(coverRect.size.height, closeTo(176 * 4 / 3, 0.01));
+    final coverContext = tester.element(cover);
+    final decoration =
+        tester.widget<Container>(cover).decoration! as BoxDecoration;
+    expect(decoration.color, cardSurfaceColor(coverContext));
+    expect(
+      decoration.borderRadius,
+      const BorderRadius.only(
+        topLeft: Radius.circular(3),
+        bottomLeft: Radius.circular(3),
+        topRight: Radius.circular(9),
+        bottomRight: Radius.circular(9),
+      ),
+    );
+    final border = decoration.border! as Border;
+    expect(border.top.width, 1);
+    expect(border.top.color, hairlineColor(coverContext));
+
+    final spine = find.descendant(
+      of: cover,
+      matching: find.byWidgetPredicate(
+        (w) =>
+            w is Container &&
+            w.decoration is BoxDecoration &&
+            (w.decoration! as BoxDecoration).gradient ==
+                spineGradient(summary.coverSeed),
+      ),
+    );
+    expect(spine, findsOneWidget);
+    final spineRect = tester.getRect(spine);
+    expect(spineRect.width, 9);
+    final crease = find.descendant(
+      of: cover,
+      matching: find.byWidgetPredicate(
+        (w) =>
+            w is Container &&
+            w.constraints?.minWidth == 1 &&
+            w.constraints?.maxWidth == 1 &&
+            w.color != null,
+      ),
+    );
+    expect(crease, findsWidgets);
+    expect(tester.getTopLeft(crease.first).dx, closeTo(spineRect.right, 0.01));
+
+    final titleWidget = tester.widget<Text>(find.text('保留书框尺寸'));
+    expect(titleWidget.maxLines, 4);
+    expect(titleWidget.overflow, TextOverflow.ellipsis);
+    expect(titleWidget.style?.fontFamily, kLiteraryFontFamily);
+    expect(titleWidget.style?.fontSize, 17);
+    expect(titleWidget.style?.height, 1.45);
+
+    final fullStats = find.text(h.app.library.statsLine(summary));
     final date = find.text(relativeTime(summary.updatedAt));
     final menu = find.byKey(ValueKey('book-menu-${summary.id}'));
-    for (final child in [countStats, wordStats, date, menu]) {
+    for (final child in [fullStats, date, menu]) {
+      expect(child, findsOneWidget);
       contained(coverRect, tester.getRect(child));
     }
-    for (final line in [countStats, wordStats]) {
-      final text = tester.widget<Text>(line);
-      expect(text.maxLines, 1);
-      expect(text.overflow, isNot(TextOverflow.ellipsis));
-      expect(
-        tester.renderObject<RenderParagraph>(line).didExceedMaxLines,
-        isFalse,
-      );
-      expect(tester.getTopLeft(line).dy, greaterThan(coverRect.center.dy));
-    }
+    final statsWidget = tester.widget<Text>(fullStats);
+    expect(statsWidget.maxLines, 1);
+    expect(statsWidget.overflow, TextOverflow.ellipsis);
+    expect(statsWidget.style?.fontSize, 11.5);
+    expect(statsWidget.style?.color, mutedTextColor(coverContext));
+    expect(tester.getTopLeft(fullStats).dy, greaterThan(coverRect.center.dy));
+    final dateWidget = tester.widget<Text>(date);
+    expect(dateWidget.style?.fontSize, 11);
+    expect(dateWidget.style?.color, mutedTextColor(coverContext));
     expect(
-      tester.getTopLeft(wordStats).dy,
-      greaterThan(tester.getBottomLeft(countStats).dy),
+      tester.getTopLeft(date).dy,
+      greaterThan(tester.getBottomLeft(fullStats).dy),
     );
     expect(tester.getSize(menu), const Size(28, 28));
     expect(
@@ -387,13 +425,14 @@ void main() {
     900.0,
     940.0,
     941.0,
-    1100.0,
+    1023.0,
+    1024.0,
     1149.0,
     1150.0,
     1280.0,
     1600.0,
   ]) {
-    testWidgets('缩小书卡后按165宽与20间距计算列数 ($width)', (tester) async {
+    testWidgets('缩小书卡后按176宽与20间距计算列数 ($width)', (tester) async {
       final h = await widgetHarness(tester, width: width, height: 1400);
       final books = (await tester.runAsync(() async {
         return [
@@ -412,13 +451,14 @@ void main() {
             return row == 0 ? a.left.compareTo(b.left) : row;
           });
       final available = (width < 1180 ? width : 1180.0) - 64;
-      final columns = ((available + 20) / 185).floor().clamp(1, 8);
+      final columns = ((available + 20) / 196).floor().clamp(2, 8);
       for (var i = 0; i < columns; i++) {
-        expect(covers[i].size, const Size(165, 220));
+        expect(covers[i].size.width, 176);
+        expect(covers[i].size.height, closeTo(176 * 4 / 3, 0.01));
         expect(covers[i].top, covers.first.top);
-        expect(covers[i].left, covers.first.left + i * 185);
+        expect(covers[i].left, covers.first.left + i * 196);
       }
-      expect(covers[columns].top - covers.first.bottom, 26);
+      expect(covers[columns].top - covers.first.bottom, closeTo(26, 0.01));
       expect(covers[columns].left, covers.first.left);
       expect(tester.takeException(), isNull);
       await finishWidget(tester, h);
@@ -446,25 +486,20 @@ void main() {
       final cover = tester.getRect(
         find.byKey(ValueKey('book-cover-${summary.id}')),
       );
-      expect(cover.size, const Size(165, 220));
+      expect(cover.size.width, 176);
+      expect(cover.size.height, closeTo(176 * 4 / 3, 0.01));
       contained(cover, tester.getRect(find.text(title)));
       final titleWidget = tester.widget<Text>(find.text(title));
       expect(titleWidget.overflow, TextOverflow.ellipsis);
-      expect(titleWidget.style!.fontSize, greaterThanOrEqualTo(15));
-      final statsParts = h.app.library.statsLine(summary).split(' · ');
-      final countStats = find.text('${statsParts[0]} · ${statsParts[1]}');
-      final wordStats = find.text(statsParts[2]);
-      for (final line in [countStats, wordStats]) {
-        contained(cover, tester.getRect(line));
-        final text = tester.widget<Text>(line);
-        expect(text.style!.fontSize, greaterThanOrEqualTo(12));
-        expect(text.maxLines, 1);
-        expect(text.overflow, isNot(TextOverflow.ellipsis));
-        expect(
-          tester.renderObject<RenderParagraph>(line).didExceedMaxLines,
-          isFalse,
-        );
-      }
+      expect(titleWidget.style!.fontFamily, kLiteraryFontFamily);
+      expect(titleWidget.style!.fontSize, 17);
+      expect(titleWidget.style!.height, 1.45);
+      final fullStats = find.text(h.app.library.statsLine(summary));
+      contained(cover, tester.getRect(fullStats));
+      final statsText = tester.widget<Text>(fullStats);
+      expect(statsText.style!.fontSize, 11.5);
+      expect(statsText.maxLines, 1);
+      expect(statsText.overflow, TextOverflow.ellipsis);
       final menu = find.byKey(ValueKey('book-menu-${summary.id}'));
       contained(cover, tester.getRect(menu));
       expect(tester.getSize(menu), const Size(28, 28));
@@ -517,7 +552,7 @@ void main() {
     await finishWidget(tester, h);
   });
 
-  testWidgets('深色书框内的选中统计仍满足正文对比度', (tester) async {
+  testWidgets('深色书框内的统计与时间满足正文对比度，且首帧无预选染色', (tester) async {
     final h = await widgetHarness(tester);
     h.app.settings.setThemeMode('dark');
     final summary = (await tester.runAsync(
@@ -525,17 +560,13 @@ void main() {
     ))!;
     await tester.pumpWidget(NoWhiteWriterApp(app: h.app));
     await tester.pumpAndSettle();
-    final cover = tester.widget<Container>(
-      find.byKey(ValueKey('book-cover-${summary.id}')),
-    );
+    final coverFinder = find.byKey(ValueKey('book-cover-${summary.id}'));
+    final cover = tester.widget<Container>(coverFinder);
     final background = (cover.decoration! as BoxDecoration).color!;
-    final statsParts = h.app.library.statsLine(summary).split(' · ');
+    expect(background, cardSurfaceColor(tester.element(coverFinder)));
     final statsTexts = [
-      for (final value in [
-        '${statsParts[0]} · ${statsParts[1]}',
-        statsParts[2],
-      ])
-        tester.widget<Text>(find.text(value)),
+      tester.widget<Text>(find.text(h.app.library.statsLine(summary))),
+      tester.widget<Text>(find.text(relativeTime(summary.updatedAt))),
     ];
     for (final stats in statsTexts) {
       final foreground = Color.alphaBlend(stats.style!.color!, background);
@@ -547,6 +578,115 @@ void main() {
         (luminance.last + .05) / (luminance.first + .05),
         greaterThanOrEqualTo(4.5),
       );
+    }
+    await finishWidget(tester, h);
+  });
+
+  testWidgets('书架卡片首帧无预选染色，仅键盘方向键显示1.5px苍翠聚焦环，指针交互后清除', (tester) async {
+    final h = await widgetHarness(tester, width: 1280);
+    final books = (await tester.runAsync(() async {
+      final a = await h.app.library.createBook('键盘书一');
+      final b = await h.app.library.createBook('键盘书二');
+      final c = await h.app.library.createBook('键盘书三');
+      return [c, b, a];
+    }))!;
+    await tester.pumpWidget(NoWhiteWriterApp(app: h.app));
+    await tester.pumpAndSettle();
+
+    BoxDecoration decorationOf(String id) =>
+        tester
+                .widget<Container>(find.byKey(ValueKey('book-cover-$id')))
+                .decoration!
+            as BoxDecoration;
+
+    BuildContext contextOf(String id) =>
+        tester.element(find.byKey(ValueKey('book-cover-$id')));
+
+    void expectUnfocused(String id) {
+      final dec = decorationOf(id);
+      final ctx = contextOf(id);
+      expect(dec.color, cardSurfaceColor(ctx));
+      final border = dec.border! as Border;
+      expect(border.top.width, 1);
+      expect(border.top.color, hairlineColor(ctx));
+    }
+
+    void expectFocused(String id) {
+      final dec = decorationOf(id);
+      final ctx = contextOf(id);
+      expect(dec.color, cardSurfaceColor(ctx));
+      final border = dec.border! as Border;
+      expect(border.top.width, 1.5);
+      expect(border.top.color, accentColor(ctx));
+    }
+
+    for (final book in books) {
+      expectUnfocused(book.id);
+    }
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await tester.pumpAndSettle();
+    expectUnfocused(books[0].id);
+    expectFocused(books[1].id);
+    expectUnfocused(books[2].id);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.pumpAndSettle();
+    expectFocused(books[2].id);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+    await tester.pumpAndSettle();
+    expectFocused(books[1].id);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+    await tester.pumpAndSettle();
+    expectFocused(books[0].id);
+
+    // 鼠标移入卡片清除键盘聚焦环
+    final pointer = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await pointer.addPointer(location: const Offset(10, 10));
+    await pointer.moveTo(
+      tester.getCenter(find.byKey(ValueKey('book-cover-${books[1].id}'))),
+    );
+    await tester.pumpAndSettle();
+    for (final book in books) {
+      expectUnfocused(book.id);
+    }
+    await pointer.removePointer();
+
+    // 再次使用键盘方向键恢复聚焦环，右键打开作品菜单（onMenu）后清除
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await tester.pumpAndSettle();
+    expectFocused(books[1].id);
+    await tester.tap(
+      find.byKey(ValueKey('book-cover-${books[1].id}')),
+      buttons: kSecondaryMouseButton,
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('context-menu')), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    for (final book in books) {
+      expectUnfocused(book.id);
+    }
+
+    // 再次使用键盘方向键恢复聚焦环，点击作品卡片（onTap）后清除
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await tester.pumpAndSettle();
+    expectFocused(books[2].id);
+    await tester.tap(find.byKey(ValueKey('book-cover-${books[0].id}')));
+    await finishIo(tester, until: () => editorReady(tester));
+    await tester.tap(find.byKey(const ValueKey('tab-home')));
+    await finishIo(
+      tester,
+      until: () => find
+          .byKey(ValueKey('book-cover-${books[0].id}'))
+          .evaluate()
+          .isNotEmpty,
+    );
+    await tester.pumpAndSettle();
+    for (final book in books) {
+      expectUnfocused(book.id);
     }
     await finishWidget(tester, h);
   });

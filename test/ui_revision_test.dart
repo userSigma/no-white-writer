@@ -99,7 +99,7 @@ void main() {
     await finishPage(tester, h);
   });
 
-  testWidgets('书架卡片在各宽度及列数临界处保持165×220的3:4外框', (WidgetTester tester) async {
+  testWidgets('书架卡片在各宽度及列数临界处保持176宽的3:4外框', (WidgetTester tester) async {
     final AppHarness h = await harness(tester);
     await tester.runAsync(() => h.app.library.createBook('固定卡片'));
     await tester.pumpWidget(FluentApp(home: shelfPage(app: h.app)));
@@ -119,11 +119,11 @@ void main() {
       tester.view.physicalSize = Size(width, 820);
       await tester.pump(const Duration(milliseconds: 200));
       expect(cards, findsOneWidget);
-      expect(tester.getSize(cards).width, 165, reason: '窗口宽 $width');
+      expect(tester.getSize(cards).width, 176, reason: '窗口宽 $width');
       expect(
         tester.getSize(cards).height,
-        220,
-        reason: '窗口宽 $width，宽高均为原书卡75%，保持3:4比例',
+        closeTo(176 * 4 / 3, 0.01),
+        reason: '窗口宽 $width，保持176宽3:4比例',
       );
       final cover = find.byWidgetPredicate(
         (w) =>

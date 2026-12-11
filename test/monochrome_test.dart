@@ -58,6 +58,14 @@ void main() {
       expect(t.selectionColor, original.selectionColor);
       expect(t.buttonTheme, original.buttonTheme);
     }
+    expect(AppColors.spinePalette, const [
+      Color(0xFF003460),
+      Color(0xFF006D87),
+      Color(0xFF108B96),
+      Color(0xFF2A6E3F),
+      Color(0xFF698E6A),
+      Color(0xFF4EA865),
+    ]);
     final expectedBase =
         AppColors.spinePalette[17 % AppColors.spinePalette.length];
     final expectedHsl = HSLColor.fromColor(expectedBase);

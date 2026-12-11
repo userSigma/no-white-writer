@@ -29,10 +29,11 @@ import 'export_actions.dart';
 import 'format.dart';
 import 'hover_actions.dart';
 import 'settings_menu.dart';
+import 'theme/app_font.dart';
 import 'theme/tokens.dart';
 import 'window_title_bar.dart';
 
-const _bookCardWidth = 165.0;
+const _bookCardWidth = 176.0;
 const _bookCardSpacing = 20.0;
 const _toolbarButtonSize = 32.0;
 
@@ -50,7 +51,6 @@ class ShelfPage extends StatefulWidget {
     this.autoOpenSettings = false,
     this.recoveredChapterCount = 0,
     this.showTitleBar = true,
-    this.initiallyOnstage = true,
     this.onOpenBook,
   });
   final LibraryController library;
@@ -68,9 +68,6 @@ class ShelfPage extends StatefulWidget {
 
   /// 是否在书架页内部绘制顶栏；嵌入 [WorkspaceShell] 时由共享标签顶栏接管。
   final bool showTitleBar;
-
-  /// 首帧是否处于前台可见状态；后台预挂载时不先显示搜索浮层。
-  final bool initiallyOnstage;
 
   /// 嵌入外壳时交由标签管理器打开作品；为空时回退传统路由跳转。
   final Future<void> Function(BookSummary summary)? onOpenBook;
@@ -93,6 +90,8 @@ class _ShelfPageState extends State<ShelfPage> {
   final Map<String, GlobalKey> _cards = {};
   final _settingsKey = GlobalKey<SettingsMenuButtonState>();
   int _selected = 0;
+  int _gridColumns = 2;
+  bool _keyboardNavigating = false;
   bool _opening = false, _creating = false, _managing = false;
   @override
   void initState() {
@@ -327,13 +326,23 @@ class _ShelfPageState extends State<ShelfPage> {
       return KeyEventResult.ignored;
     }
     if (event.logicalKey == LogicalKeyboardKey.arrowDown ||
-        event.logicalKey == LogicalKeyboardKey.arrowUp) {
-      setState(
-        () => _selected =
-            (_selected +
-                    (event.logicalKey == LogicalKeyboardKey.arrowDown ? 1 : -1))
-                .clamp(0, books.length - 1),
-      );
+        event.logicalKey == LogicalKeyboardKey.arrowUp ||
+        event.logicalKey == LogicalKeyboardKey.arrowRight ||
+        event.logicalKey == LogicalKeyboardKey.arrowLeft) {
+      final int delta;
+      if (event.logicalKey == LogicalKeyboardKey.arrowRight) {
+        delta = 1;
+      } else if (event.logicalKey == LogicalKeyboardKey.arrowLeft) {
+        delta = -1;
+      } else if (event.logicalKey == LogicalKeyboardKey.arrowDown) {
+        delta = _gridColumns;
+      } else {
+        delta = -_gridColumns;
+      }
+      setState(() {
+        _keyboardNavigating = true;
+        _selected = (_selected + delta).clamp(0, books.length - 1);
+      });
       return KeyEventResult.handled;
     }
     if (event.logicalKey == LogicalKeyboardKey.contextMenu ||
@@ -363,6 +372,7 @@ class _ShelfPageState extends State<ShelfPage> {
     setState(() {
       _query = '';
       _selected = 0;
+      _keyboardNavigating = false;
     });
     _searchController.clear();
   }
@@ -419,6 +429,7 @@ class _ShelfPageState extends State<ShelfPage> {
     onChanged: (value) => setState(() {
       _query = value;
       _selected = 0;
+      _keyboardNavigating = false;
     }),
   );
 
@@ -476,6 +487,35 @@ class _ShelfPageState extends State<ShelfPage> {
     _focus.requestFocus();
   }
 
+  Widget _primaryCreateButton({
+    required Key key,
+    required String label,
+    EdgeInsetsGeometry padding = const EdgeInsets.symmetric(
+      horizontal: 14,
+      vertical: 6,
+    ),
+  }) => FilledButton(
+    key: key,
+    style: ButtonStyle(
+      padding: WidgetStatePropertyAll(padding),
+      shape: WidgetStatePropertyAll(
+        RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+      ),
+    ),
+    onPressed: widget.exporter.busy ? null : _createBook,
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        const Icon(FluentIcons.add, size: 13),
+        const SizedBox(width: 6),
+        Text(
+          label,
+          style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
+        ),
+      ],
+    ),
+  );
+
   Widget _shelfActions(BuildContext context, {required bool compact}) {
     final style = _toolbarButtonStyle(context);
     return Row(
@@ -524,28 +564,9 @@ class _ShelfPageState extends State<ShelfPage> {
         const SizedBox(width: 10),
         SizedBox(
           height: _toolbarButtonSize,
-          child: FilledButton(
+          child: _primaryCreateButton(
             key: const ValueKey('shelf-create'),
-            style: ButtonStyle(
-              padding: const WidgetStatePropertyAll(
-                EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-              ),
-              shape: WidgetStatePropertyAll(
-                RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-              ),
-            ),
-            onPressed: widget.exporter.busy ? null : _createBook,
-            child: const Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(FluentIcons.add, size: 13),
-                SizedBox(width: 6),
-                Text(
-                  '新建作品',
-                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
-                ),
-              ],
-            ),
+            label: '新建作品',
           ),
         ),
       ],
@@ -622,30 +643,10 @@ class _ShelfPageState extends State<ShelfPage> {
               style: TextStyle(fontSize: 13, color: mutedTextColor(context)),
             ),
             const SizedBox(height: 20),
-            FilledButton(
+            _primaryCreateButton(
               key: const ValueKey('shelf-empty-create'),
-              style: ButtonStyle(
-                padding: const WidgetStatePropertyAll(
-                  EdgeInsets.symmetric(horizontal: 18, vertical: 9),
-                ),
-                shape: WidgetStatePropertyAll(
-                  RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                ),
-              ),
-              onPressed: widget.exporter.busy ? null : _createBook,
-              child: const Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(FluentIcons.add, size: 13),
-                  SizedBox(width: 6),
-                  Text(
-                    '创建第一部作品',
-                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
-                  ),
-                ],
-              ),
+              label: '创建第一部作品',
+              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 9),
             ),
           ],
         ),
@@ -666,6 +667,7 @@ class _ShelfPageState extends State<ShelfPage> {
             ((width + _bookCardSpacing) / (_bookCardWidth + _bookCardSpacing))
                 .floor()
                 .clamp(2, 8);
+        _gridColumns = columns;
         return GridView.builder(
           key: const ValueKey('shelf-book-grid'),
           padding: const EdgeInsets.fromLTRB(0, 8, 0, 32),
@@ -682,10 +684,23 @@ class _ShelfPageState extends State<ShelfPage> {
               key: _cards.putIfAbsent(summary.id, GlobalKey.new),
               summary: summary,
               stats: library.statsLine(summary),
-              selected: index == _selected,
-              onTap: () => _openBook(summary),
+              keyboardSelected: _keyboardNavigating && index == _selected,
+              onHoverEnter: () {
+                if (_keyboardNavigating) {
+                  setState(() => _keyboardNavigating = false);
+                }
+              },
+              onTap: () {
+                if (_keyboardNavigating) {
+                  setState(() => _keyboardNavigating = false);
+                }
+                _openBook(summary);
+              },
               onMenu: (position) {
-                setState(() => _selected = index);
+                setState(() {
+                  _keyboardNavigating = false;
+                  _selected = index;
+                });
                 _menu(summary, position);
               },
             );
@@ -776,13 +791,15 @@ class _BookCard extends StatefulWidget {
     super.key,
     required this.summary,
     required this.stats,
-    required this.selected,
+    required this.keyboardSelected,
+    required this.onHoverEnter,
     required this.onTap,
     required this.onMenu,
   });
   final BookSummary summary;
   final String stats;
-  final bool selected;
+  final bool keyboardSelected;
+  final VoidCallback onHoverEnter;
   final VoidCallback onTap;
   final ValueChanged<Offset> onMenu;
   @override
@@ -790,26 +807,28 @@ class _BookCard extends StatefulWidget {
 }
 
 class _BookCardState extends State<_BookCard> {
+  static const BorderRadius _bookRadius = BorderRadius.only(
+    topLeft: Radius.circular(3),
+    bottomLeft: Radius.circular(3),
+    topRight: Radius.circular(9),
+    bottomRight: Radius.circular(9),
+  );
+
   bool hover = false;
+
   @override
   Widget build(BuildContext context) {
     final fg = bodyTextColor(context);
+    final muted = mutedTextColor(context);
     final light = FluentTheme.of(context).brightness == Brightness.light;
     final card = cardSurfaceColor(context);
-    final statsParts = widget.stats.split(' · ');
-    final countStats = statsParts.length >= 2
-        ? '${statsParts[0]} · ${statsParts[1]}'
-        : widget.stats;
-    final wordStats = statsParts.length > 2
-        ? statsParts.skip(2).join(' · ')
-        : '';
-    final statsTextColor = widget.selected
-        ? accentTextColor(context)
-        : mutedTextColor(context);
     return HoverActionRegion(
       child: MouseRegion(
         cursor: SystemMouseCursors.click,
-        onEnter: (_) => setState(() => hover = true),
+        onEnter: (_) {
+          setState(() => hover = true);
+          widget.onHoverEnter();
+        },
         onExit: (_) => setState(() => hover = false),
         child: GestureDetector(
           onTap: widget.onTap,
@@ -826,11 +845,14 @@ class _BookCardState extends State<_BookCard> {
                   child: Container(
                     key: ValueKey('book-cover-${widget.summary.id}'),
                     decoration: BoxDecoration(
-                      color: widget.selected
-                          ? Color.lerp(card, accentColor(context), 0.06)
-                          : card,
-                      borderRadius: BorderRadius.circular(6),
-                      border: Border.all(color: hairlineColor(context)),
+                      color: card,
+                      borderRadius: _bookRadius,
+                      border: Border.all(
+                        color: widget.keyboardSelected
+                            ? accentColor(context)
+                            : hairlineColor(context),
+                        width: widget.keyboardSelected ? 1.5 : 1,
+                      ),
                       boxShadow: [
                         BoxShadow(
                           color: Colors.black.withValues(
@@ -848,62 +870,62 @@ class _BookCardState extends State<_BookCard> {
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         Container(
-                          width: 15,
+                          width: 9,
                           decoration: BoxDecoration(
                             gradient: spineGradient(widget.summary.coverSeed),
                           ),
                         ),
+                        Container(
+                          width: 1,
+                          color: Colors.black.withValues(
+                            alpha: light ? 0.08 : 0.28,
+                          ),
+                        ),
+                        Container(
+                          width: 1,
+                          color: Colors.white.withValues(
+                            alpha: light ? 0.45 : 0.06,
+                          ),
+                        ),
                         Expanded(
                           child: Padding(
-                            padding: const EdgeInsets.fromLTRB(14, 16, 12, 12),
+                            padding: const EdgeInsets.fromLTRB(14, 18, 13, 12),
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Expanded(
-                                  flex: 3,
-                                  child: Tooltip(
-                                    message: widget.summary.title,
-                                    useMousePosition: false,
-                                    child: Text(
-                                      widget.summary.title,
-                                      maxLines: 4,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        fontSize: 15,
-                                        height: 1.5,
-                                        fontWeight: FontWeight.w600,
-                                        color: fg,
+                                  child: Align(
+                                    alignment: Alignment.topLeft,
+                                    child: Tooltip(
+                                      message: widget.summary.title,
+                                      useMousePosition: false,
+                                      child: Text(
+                                        widget.summary.title,
+                                        maxLines: 4,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: kLiteraryTextStyle.copyWith(
+                                          fontSize: 17,
+                                          height: 1.45,
+                                          color: fg,
+                                        ),
                                       ),
                                     ),
                                   ),
                                 ),
-                                const Spacer(),
                                 Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
                                     Text(
-                                      countStats,
+                                      widget.stats,
                                       maxLines: 1,
-                                      softWrap: false,
-                                      overflow: TextOverflow.clip,
+                                      overflow: TextOverflow.ellipsis,
                                       style: TextStyle(
-                                        fontSize: 12,
-                                        color: statsTextColor,
+                                        fontSize: 11.5,
+                                        color: muted,
                                       ),
                                     ),
-                                    const SizedBox(height: 2),
-                                    Text(
-                                      wordStats,
-                                      maxLines: 1,
-                                      softWrap: false,
-                                      overflow: TextOverflow.clip,
-                                      style: TextStyle(
-                                        fontSize: 12,
-                                        color: statsTextColor,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 2),
+                                    const SizedBox(height: 3),
                                     Row(
                                       crossAxisAlignment:
                                           CrossAxisAlignment.end,
@@ -917,7 +939,7 @@ class _BookCardState extends State<_BookCard> {
                                             overflow: TextOverflow.ellipsis,
                                             style: TextStyle(
                                               fontSize: 11,
-                                              color: mutedTextColor(context),
+                                              color: muted,
                                             ),
                                           ),
                                         ),
