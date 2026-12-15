@@ -148,4 +148,23 @@ void main() {
       isFalse,
     );
   });
+
+  test('新建书拒绝空名称，且连续新建多本同名书籍时书脊色随机不撞色', () async {
+    final _Harness h = await _build();
+    addTearDown(h.dispose);
+
+    await expectLater(h.library.createBook(''), throwsArgumentError);
+    await expectLater(h.library.createBook('   '), throwsArgumentError);
+    expect(h.library.books, isEmpty);
+
+    final List<int> buckets = <int>[];
+    for (int i = 0; i < 8; i++) {
+      final BookSummary summary = await h.library.createBook('同名新作');
+      buckets.add(summary.coverSeed.abs() % 6);
+    }
+    for (int i = 1; i < buckets.length; i++) {
+      expect(buckets[i], isNot(buckets[i - 1]));
+    }
+    expect(buckets.toSet().length, greaterThanOrEqualTo(2));
+  });
 }

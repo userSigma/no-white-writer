@@ -464,6 +464,35 @@ void main() {
       );
       expect(tester.getRect(homeSurfaceFinder).top, 5);
       expect(tester.getRect(homeSurfaceFinder).bottom, 35);
+      final homeDotFinder = find.byKey(const ValueKey('tab-home-active-dot'));
+      expect(homeDotFinder, findsOneWidget);
+      final homeDotOpacity = tester.widget<AnimatedOpacity>(
+        find
+            .ancestor(of: homeDotFinder, matching: find.byType(AnimatedOpacity))
+            .first,
+      );
+      expect(homeDotOpacity.opacity, 1.0);
+      final homeDotDec =
+          tester.widget<Container>(homeDotFinder).decoration! as BoxDecoration;
+      expect(homeDotDec.shape, BoxShape.circle);
+      expect(homeDotDec.color, accentColor(tester.element(homeDotFinder)));
+      expect(
+        tester.getCenter(homeDotFinder).dx,
+        greaterThan(tester.getRect(homeSurfaceFinder).left),
+      );
+      expect(
+        tester.getCenter(homeDotFinder).dx,
+        lessThan(
+          tester
+              .getTopLeft(
+                find.descendant(
+                  of: homeSurfaceFinder,
+                  matching: find.text('书架'),
+                ),
+              )
+              .dx,
+        ),
+      );
 
       // 首次从书架打开书本 -> 书架标签退回非激活胶囊态。
       await tester.tap(find.text('往返回归书').first);
@@ -479,6 +508,12 @@ void main() {
       expect(inactiveHomeDec.border, Border.all(color: Colors.transparent));
       expect(tester.getRect(homeSurfaceFinder).top, 5);
       expect(tester.getRect(homeSurfaceFinder).bottom, 35);
+      final inactiveHomeDotOpacity = tester.widget<AnimatedOpacity>(
+        find
+            .ancestor(of: homeDotFinder, matching: find.byType(AnimatedOpacity))
+            .first,
+      );
+      expect(inactiveHomeDotOpacity.opacity, 0.0);
 
       // 连续多轮：切回主页 -> 再次点击书本标签页，验证语义树与状态均稳定。
       for (int i = 0; i < 3; i++) {
@@ -554,11 +589,48 @@ void main() {
     final double titleALeftWhenBActive = tester.getTopLeft(titleAFinder).dx;
     final double titleBLeftWhenBActive = tester.getTopLeft(titleBFinder).dx;
 
-    // 激活页签 乙书 与未激活页签 甲书 均为顶5底35圆角胶囊，仅激活态可见关闭按钮。
+    // 激活页签 乙书 与未激活页签 甲书 均为顶5底35圆角胶囊，仅激活态可见关闭按钮与左侧强调色圆点。
     expect(surfaceBWhenBActive.top, 5);
     expect(surfaceBWhenBActive.bottom, 35);
     expect(surfaceAWhenBActive.top, 5);
     expect(surfaceAWhenBActive.bottom, 35);
+    final dotAFinder = find.byKey(ValueKey('tab-book-active-dot-${a.id}'));
+    final dotBFinder = find.byKey(ValueKey('tab-book-active-dot-${b.id}'));
+    expect(
+      tester
+          .widget<AnimatedOpacity>(
+            find
+                .ancestor(
+                  of: dotBFinder,
+                  matching: find.byType(AnimatedOpacity),
+                )
+                .first,
+          )
+          .opacity,
+      1.0,
+    );
+    expect(
+      tester
+          .widget<AnimatedOpacity>(
+            find
+                .ancestor(
+                  of: dotAFinder,
+                  matching: find.byType(AnimatedOpacity),
+                )
+                .first,
+          )
+          .opacity,
+      0.0,
+    );
+    expect(
+      (tester.widget<Container>(dotBFinder).decoration! as BoxDecoration).color,
+      accentColor(tester.element(dotBFinder)),
+    );
+    expect(
+      tester.getCenter(dotBFinder).dx,
+      greaterThan(surfaceBWhenBActive.left),
+    );
+    expect(tester.getCenter(dotBFinder).dx, lessThan(titleBLeftWhenBActive));
 
     final activeCloseOpacity = tester.widget<AnimatedOpacity>(
       find

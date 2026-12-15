@@ -17,7 +17,6 @@ const double _minDragAreaWidth = 48;
 const double _tabCornerRadius = 6;
 const double _tabVerticalInset = 5;
 const double _tabHorizontalInset = 2;
-const double _tabTitleLeftPadding = 12;
 
 /// 浏览器式顶栏标签条：左侧为标题栏样式的固定主页入口（不可关闭，点击返回主页），
 /// 右侧为可关闭的书籍标签页与保留可拖动空白区。
@@ -268,7 +267,30 @@ class _CapsuleTabSurface extends StatelessWidget {
   }
 }
 
-/// 固定书架标签：紧凑展示书架图标与「书架」文本，激活时与主画布连通。
+/// 激活页签左侧的强调色状态圆点；固定占据 6px 槽位并通过透明度切换显隐，避免标签切换时发生横向位移。
+class _ActiveTabDot extends StatelessWidget {
+  const _ActiveTabDot({required this.dotKey, required this.active});
+
+  final Key dotKey;
+  final bool active;
+
+  @override
+  Widget build(BuildContext context) => AnimatedOpacity(
+    opacity: active ? 1.0 : 0.0,
+    duration: reducedMotion(context, motionFast),
+    child: Container(
+      key: dotKey,
+      width: 6,
+      height: 6,
+      decoration: BoxDecoration(
+        color: accentColor(context),
+        shape: BoxShape.circle,
+      ),
+    ),
+  );
+}
+
+/// 固定书架标签：紧凑展示书架图标与「书架」文本，激活时显示圆角胶囊与强调色圆点。
 class _PinnedHomeTab extends StatefulWidget {
   const _PinnedHomeTab({
     required this.active,
@@ -332,11 +354,16 @@ class _PinnedHomeTabState extends State<_PinnedHomeTab> {
                   active: active,
                   hovered: clickable && _hovered,
                   child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    padding: const EdgeInsets.only(left: 8, right: 10),
                     child: Center(
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
+                          _ActiveTabDot(
+                            dotKey: const ValueKey('tab-home-active-dot'),
+                            active: active,
+                          ),
+                          const SizedBox(width: 6),
                           Icon(
                             FluentIcons.library,
                             size: 14,
@@ -488,24 +515,34 @@ class _BookTabTileState extends State<_BookTabTile> {
             behavior: HitTestBehavior.opaque,
             onTap: widget.disabled ? null : widget.onSelect,
             child: Padding(
-              padding: const EdgeInsets.only(
-                left: _tabTitleLeftPadding,
-                right: 4,
-              ),
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: Text(
-                  widget.tab.title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w400,
-                    color: active || _hovered
-                        ? bodyTextColor(context)
-                        : mutedTextColor(context),
+              padding: const EdgeInsets.only(left: 8, right: 4),
+              child: Row(
+                children: [
+                  _ActiveTabDot(
+                    dotKey: ValueKey(
+                      'tab-book-active-dot-${widget.tab.bookId}',
+                    ),
+                    active: active,
                   ),
-                ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        widget.tab.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w400,
+                          color: active || _hovered
+                              ? bodyTextColor(context)
+                              : mutedTextColor(context),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
           ),

@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:fluent_ui/fluent_ui.dart';
+import 'package:flutter/gestures.dart' show kSecondaryMouseButton;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart' show TextField;
@@ -150,6 +151,19 @@ void main() {
     final TextBox notesBox = tester.widget<TextBox>(notes);
     expect(nameBox.maxLines, 1);
     expect(nameBox.maxLength, 50);
+    expect(nameBox.placeholder, '请输入作品名称');
+    expect(find.text('作品名称（必填，最多 50 字）'), findsOneWidget);
+    final Finder createButton = find.widgetWithText(FilledButton, '创建');
+    expect(tester.widget<FilledButton>(createButton).onPressed, isNull);
+    await tester.enterText(name, '   ');
+    await tester.pump();
+    expect(tester.widget<FilledButton>(createButton).onPressed, isNull);
+    await tester.enterText(name, '有效书名');
+    await tester.pump();
+    expect(tester.widget<FilledButton>(createButton).onPressed, isNotNull);
+    await tester.enterText(name, '');
+    await tester.pump();
+    expect(tester.widget<FilledButton>(createButton).onPressed, isNull);
     expect(notesBox.minLines, 3);
     expect(notesBox.maxLines, 3);
     await tester.enterText(name, '👩‍💻' * 51);
@@ -500,6 +514,28 @@ void main() {
       findsNothing,
     );
     expect(find.text('1 卷 · 1 章 · 0 字'), findsOneWidget);
+    await finishPage(tester, h);
+  });
+
+  testWidgets('删除作品确认框提示当前作品将被移入废纸篓内', (WidgetTester tester) async {
+    final AppHarness h = await harness(tester);
+    final BookSummary summary = (await tester.runAsync(
+      () => h.app.library.createBook('待删之作'),
+    ))!;
+    await tester.pumpWidget(FluentApp(home: shelfPage(app: h.app)));
+    await tester.tap(
+      find.byKey(ValueKey('book-cover-${summary.id}')),
+      buttons: kSecondaryMouseButton,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('删除'));
+    await tester.pumpAndSettle();
+    expect(find.text('删除《待删之作》？'), findsOneWidget);
+    expect(find.text('当前作品将被移入废纸篓内。'), findsOneWidget);
+    expect(find.textContaining('trash'), findsNothing);
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    expect(h.app.library.books, hasLength(1));
     await finishPage(tester, h);
   });
 }

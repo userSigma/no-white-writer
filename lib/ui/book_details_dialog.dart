@@ -38,6 +38,7 @@ class _BookDetailsDialogState<T> extends State<BookDetailsDialog<T>> {
   bool _saving = false;
   String? _error;
   bool get _composing => [_name, _notes].any((c) => isComposingValue(c.value));
+  bool get _titleBlank => _name.text.trim().isEmpty;
   @override
   void initState() {
     super.initState();
@@ -50,7 +51,7 @@ class _BookDetailsDialogState<T> extends State<BookDetailsDialog<T>> {
   }
 
   Future<void> _submit() async {
-    if (_saving || _composing) return;
+    if (_saving || _composing || _titleBlank) return;
     if (_name.text != widget.initialTitle) {
       _name.value = _limit.formatEditUpdate(
         TextEditingValue.empty,
@@ -97,7 +98,7 @@ class _BookDetailsDialogState<T> extends State<BookDetailsDialog<T>> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: <Widget>[
-              const Text('作品名称（最多 50 字）'),
+              Text(widget.creating ? '作品名称（必填，最多 50 字）' : '作品名称（最多 50 字）'),
               const SizedBox(height: 8),
               TextBox(
                 key: const ValueKey('book-title-input'),
@@ -125,7 +126,7 @@ class _BookDetailsDialogState<T> extends State<BookDetailsDialog<T>> {
                   }),
                 ],
                 textInputAction: TextInputAction.next,
-                placeholder: '留空则叫「未命名作品」',
+                placeholder: '请输入作品名称',
                 onSubmitted: (_) => _notesFocus.requestFocus(),
               ),
               const SizedBox(height: 18),
@@ -161,7 +162,7 @@ class _BookDetailsDialogState<T> extends State<BookDetailsDialog<T>> {
           child: const Text('取消'),
         ),
         FilledButton(
-          onPressed: _saving || _composing ? null : _submit,
+          onPressed: _saving || _composing || _titleBlank ? null : _submit,
           child: Text(_saving ? '保存中…' : (widget.creating ? '创建' : '保存')),
         ),
       ],

@@ -292,7 +292,7 @@ class _ShelfPageState extends State<ShelfPage>
         context: context,
         builder: (context) => ContentDialog(
           title: Text('删除《${summary.title}》？'),
-          content: const Text('作品会移到数据目录的 trash 里，不会立刻从磁盘上消失。'),
+          content: const Text('当前作品将被移入废纸篓内。'),
           actions: [
             Button(
               onPressed: () => Navigator.pop(context, false),
