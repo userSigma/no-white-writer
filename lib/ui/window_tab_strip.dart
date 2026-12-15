@@ -290,7 +290,7 @@ class _ActiveTabDot extends StatelessWidget {
   );
 }
 
-/// 固定书架标签：紧凑展示书架图标与「书架」文本，激活时显示圆角胶囊与强调色圆点。
+/// 固定书架标签：紧凑展示书架图标与「书架」文本，激活时将图标高亮为主题强调色。
 class _PinnedHomeTab extends StatefulWidget {
   const _PinnedHomeTab({
     required this.active,
@@ -354,20 +354,15 @@ class _PinnedHomeTabState extends State<_PinnedHomeTab> {
                   active: active,
                   hovered: clickable && _hovered,
                   child: Padding(
-                    padding: const EdgeInsets.only(left: 8, right: 10),
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
                     child: Center(
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          _ActiveTabDot(
-                            dotKey: const ValueKey('tab-home-active-dot'),
-                            active: active,
-                          ),
-                          const SizedBox(width: 6),
                           Icon(
                             FluentIcons.library,
                             size: 14,
-                            color: foreground,
+                            color: active ? accentColor(context) : foreground,
                           ),
                           const SizedBox(width: 6),
                           Text(
@@ -532,8 +527,19 @@ class _BookTabTileState extends State<_BookTabTile> {
                         widget.tab.title,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
+                        strutStyle: const StrutStyle(
+                          fontSize: 12,
+                          height: 1.2,
+                          leadingDistribution: TextLeadingDistribution.even,
+                          forceStrutHeight: true,
+                        ),
+                        textHeightBehavior: const TextHeightBehavior(
+                          leadingDistribution: TextLeadingDistribution.even,
+                        ),
                         style: TextStyle(
                           fontSize: 12,
+                          height: 1.2,
+                          leadingDistribution: TextLeadingDistribution.even,
                           fontWeight: FontWeight.w400,
                           color: active || _hovered
                               ? bodyTextColor(context)

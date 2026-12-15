@@ -464,34 +464,15 @@ void main() {
       );
       expect(tester.getRect(homeSurfaceFinder).top, 5);
       expect(tester.getRect(homeSurfaceFinder).bottom, 35);
-      final homeDotFinder = find.byKey(const ValueKey('tab-home-active-dot'));
-      expect(homeDotFinder, findsOneWidget);
-      final homeDotOpacity = tester.widget<AnimatedOpacity>(
-        find
-            .ancestor(of: homeDotFinder, matching: find.byType(AnimatedOpacity))
-            .first,
+      expect(find.byKey(const ValueKey('tab-home-active-dot')), findsNothing);
+      final homeIconFinder = find.descendant(
+        of: homeSurfaceFinder,
+        matching: find.byIcon(FluentIcons.library),
       );
-      expect(homeDotOpacity.opacity, 1.0);
-      final homeDotDec =
-          tester.widget<Container>(homeDotFinder).decoration! as BoxDecoration;
-      expect(homeDotDec.shape, BoxShape.circle);
-      expect(homeDotDec.color, accentColor(tester.element(homeDotFinder)));
+      expect(homeIconFinder, findsOneWidget);
       expect(
-        tester.getCenter(homeDotFinder).dx,
-        greaterThan(tester.getRect(homeSurfaceFinder).left),
-      );
-      expect(
-        tester.getCenter(homeDotFinder).dx,
-        lessThan(
-          tester
-              .getTopLeft(
-                find.descendant(
-                  of: homeSurfaceFinder,
-                  matching: find.text('书架'),
-                ),
-              )
-              .dx,
-        ),
+        tester.widget<Icon>(homeIconFinder).color,
+        accentColor(tester.element(homeIconFinder)),
       );
 
       // 首次从书架打开书本 -> 书架标签退回非激活胶囊态。
@@ -508,12 +489,10 @@ void main() {
       expect(inactiveHomeDec.border, Border.all(color: Colors.transparent));
       expect(tester.getRect(homeSurfaceFinder).top, 5);
       expect(tester.getRect(homeSurfaceFinder).bottom, 35);
-      final inactiveHomeDotOpacity = tester.widget<AnimatedOpacity>(
-        find
-            .ancestor(of: homeDotFinder, matching: find.byType(AnimatedOpacity))
-            .first,
+      expect(
+        tester.widget<Icon>(homeIconFinder).color,
+        mutedTextColor(tester.element(homeIconFinder)),
       );
-      expect(inactiveHomeDotOpacity.opacity, 0.0);
 
       // 连续多轮：切回主页 -> 再次点击书本标签页，验证语义树与状态均稳定。
       for (int i = 0; i < 3; i++) {
@@ -631,6 +610,29 @@ void main() {
       greaterThan(surfaceBWhenBActive.left),
     );
     expect(tester.getCenter(dotBFinder).dx, lessThan(titleBLeftWhenBActive));
+    final Text titleBWidget = tester.widget<Text>(titleBFinder);
+    expect(titleBWidget.style?.height, 1.2);
+    expect(
+      titleBWidget.style?.leadingDistribution,
+      TextLeadingDistribution.even,
+    );
+    expect(
+      titleBWidget.strutStyle?.leadingDistribution,
+      TextLeadingDistribution.even,
+    );
+    expect(titleBWidget.strutStyle?.forceStrutHeight, isTrue);
+    expect(
+      tester.getCenter(titleBFinder).dy,
+      closeTo(surfaceBWhenBActive.center.dy, 0.5),
+    );
+    expect(
+      tester.getCenter(titleBFinder).dy,
+      closeTo(tester.getCenter(dotBFinder).dy, 0.5),
+    );
+    expect(
+      tester.getCenter(titleBFinder).dy,
+      closeTo(tester.getCenter(closeBFinder).dy, 0.5),
+    );
 
     final activeCloseOpacity = tester.widget<AnimatedOpacity>(
       find
