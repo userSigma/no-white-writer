@@ -15,7 +15,9 @@ import '../state/library_controller.dart';
 import '../state/settings_controller.dart';
 import '../state/ui_operation_guards.dart';
 import '../state/workspace_tabs_controller.dart';
+import 'app_notice.dart';
 import 'editor_page.dart';
+import 'page_frame.dart';
 import 'shelf_page.dart';
 import 'theme/tokens.dart';
 import 'window_tab_strip.dart';
@@ -69,6 +71,7 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
   bool _switching = false;
   bool _recoveryConsumed = false;
   bool _autoSettingsConsumed = false;
+  AppNoticeController? _fallbackNotices;
 
   @override
   void initState() {
@@ -93,6 +96,7 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
     widget.editor.removeListener(_changed);
     widget.exporter.removeListener(_changed);
     if (_ownsTabs) _tabs.dispose();
+    _fallbackNotices?.dispose();
     super.dispose();
   }
 
@@ -122,14 +126,14 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
 
   void _notice(String title, String message) {
     if (!mounted) return;
-    displayInfoBar(
-      context,
-      builder: (BuildContext context, VoidCallback close) => InfoBar(
-        title: Text(title),
-        content: Text(message),
-        severity: InfoBarSeverity.warning,
-        onClose: close,
-      ),
+    final AppNoticeController notices =
+        AppNoticeScope.readOf(context) ??
+        (_fallbackNotices ??= AppNoticeController());
+    notices.show(
+      title: title,
+      content: message,
+      severity: InfoBarSeverity.warning,
+      autoDismiss: true,
     );
   }
 
@@ -272,7 +276,7 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
   Widget build(BuildContext context) {
     final bool onHome = _tabs.isHomeActive || _activeBook == null;
     final BookIndex? activeBook = onHome ? null : _activeBook;
-    return CallbackShortcuts(
+    final Widget shell = CallbackShortcuts(
       bindings: <ShortcutActivator, VoidCallback>{
         const SingleActivator(LogicalKeyboardKey.keyW, control: true): () {
           final String? currentId = _tabs.activeBookId;
@@ -282,12 +286,16 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
       child: FocusScope(
         autofocus: true,
         child: Container(
-          color: paperOrInk(context),
+          color: tabBarSurfaceColor(context),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               WindowTitleBar(
                 platform: widget.platform,
+                bottomLineLeftInset: onHome
+                    ? kPageFrameInset
+                    : kPageFrameInset + kPageFrameRadius,
+                bottomLineRightInset: kPageFrameInset + kPageFrameRadius,
                 tabs: WindowTabStrip(
                   platform: widget.platform,
                   tabs: _tabs.tabs,
@@ -300,44 +308,53 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
                 ),
               ),
               Expanded(
-                child: onHome
-                    ? ShelfPage(
-                        library: widget.library,
-                        editor: widget.editor,
-                        exporter: widget.exporter,
-                        settings: widget.settings,
-                        i18n: widget.i18n,
-                        platform: widget.platform,
-                        paths: widget.paths,
-                        uiGuards: widget.uiGuards,
-                        autoOpenSettings:
-                            !_autoSettingsConsumed && widget.autoOpenSettings,
-                        recoveredChapterCount: _recoveryConsumed
-                            ? 0
-                            : widget.recoveredChapterCount,
-                        showTitleBar: false,
-                        onOpenBook: _openBook,
-                      )
-                    : EditorPage(
-                        key: ValueKey('editor-tab-${activeBook!.id}'),
-                        library: widget.library,
-                        editor: widget.editor,
-                        exporter: widget.exporter,
-                        settings: widget.settings,
-                        i18n: widget.i18n,
-                        platform: widget.platform,
-                        paths: widget.paths,
-                        uiGuards: widget.uiGuards,
-                        recoveredChapterCount: widget.recoveredChapterCount,
-                        book: activeBook,
-                        showTitleBar: false,
-                        onRequestBack: _selectHome,
-                      ),
+                child: AppPageFrame(
+                  platform: widget.platform,
+                  connectTopLeft: onHome,
+                  child: onHome
+                      ? ShelfPage(
+                          library: widget.library,
+                          editor: widget.editor,
+                          exporter: widget.exporter,
+                          settings: widget.settings,
+                          i18n: widget.i18n,
+                          platform: widget.platform,
+                          paths: widget.paths,
+                          uiGuards: widget.uiGuards,
+                          autoOpenSettings:
+                              !_autoSettingsConsumed && widget.autoOpenSettings,
+                          recoveredChapterCount: _recoveryConsumed
+                              ? 0
+                              : widget.recoveredChapterCount,
+                          showTitleBar: false,
+                          onOpenBook: _openBook,
+                        )
+                      : EditorPage(
+                          key: ValueKey('editor-tab-${activeBook!.id}'),
+                          library: widget.library,
+                          editor: widget.editor,
+                          exporter: widget.exporter,
+                          settings: widget.settings,
+                          i18n: widget.i18n,
+                          platform: widget.platform,
+                          paths: widget.paths,
+                          uiGuards: widget.uiGuards,
+                          recoveredChapterCount: widget.recoveredChapterCount,
+                          book: activeBook,
+                          showTitleBar: false,
+                          onRequestBack: _selectHome,
+                        ),
+                ),
               ),
             ],
           ),
         ),
       ),
+    );
+    if (AppNoticeScope.maybeOf(context) != null) return shell;
+    return AppNoticeHost(
+      controller: _fallbackNotices ??= AppNoticeController(),
+      child: shell,
     );
   }
 }

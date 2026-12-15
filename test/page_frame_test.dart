@@ -1,0 +1,122 @@
+import 'dart:ui' show ImageByteFormat;
+
+import 'package:fluent_ui/fluent_ui.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:no_white_writer/app.dart';
+import 'package:no_white_writer/ui/page_frame.dart';
+import 'package:no_white_writer/ui/theme/tokens.dart';
+
+import 'support/widget_harness.dart';
+
+Future<List<Color>> _samplePixels(
+  WidgetTester tester,
+  GlobalKey boundaryKey,
+  List<Offset> points,
+) async {
+  final boundary =
+      boundaryKey.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+  final image = await tester.runAsync(() => boundary.toImage(pixelRatio: 1.0));
+  try {
+    final bytes = (await tester.runAsync(
+      () => image!.toByteData(format: ImageByteFormat.rawRgba),
+    ))!;
+    final int width = image!.width;
+    return [
+      for (final point in points)
+        Color.fromARGB(
+          bytes.getUint8((point.dy.floor() * width + point.dx.floor()) * 4 + 3),
+          bytes.getUint8((point.dy.floor() * width + point.dx.floor()) * 4),
+          bytes.getUint8((point.dy.floor() * width + point.dx.floor()) * 4 + 1),
+          bytes.getUint8((point.dy.floor() * width + point.dx.floor()) * 4 + 2),
+        ),
+    ];
+  } finally {
+    image?.dispose();
+  }
+}
+
+void main() {
+  for (final mode in ['light', 'dark', 'custom']) {
+    testWidgets('所有主页面具备与标题栏连通的细圆角发丝线外框 ($mode)', (tester) async {
+      final h = await widgetHarness(tester, width: 1000, height: 680);
+      await tester.runAsync(() => h.app.library.createBook('外框测试书籍'));
+      if (mode == 'custom') {
+        final theme = h.app.settings.addCustomTheme(
+          background: 0xFFF4EFE4,
+          accent: 0xFF356858,
+          name: '测试自定',
+        )!;
+        h.app.settings.setThemeMode('custom:${theme.id}');
+      } else {
+        h.app.settings.setThemeMode(mode);
+      }
+
+      final boundary = GlobalKey();
+      await tester.pumpWidget(
+        RepaintBoundary(
+          key: boundary,
+          child: NoWhiteWriterApp(app: h.app),
+        ),
+      );
+      await finishIo(
+        tester,
+        until: () => find.text('外框测试书籍').evaluate().isNotEmpty,
+      );
+
+      final frameFinder = find.byKey(const ValueKey('app-page-frame'));
+      expect(frameFinder, findsOneWidget);
+      final Rect shelfRect = tester.getRect(frameFinder);
+      expect(shelfRect.left, kPageFrameInset);
+      expect(shelfRect.top, 40);
+      expect(shelfRect.right, 1000 - kPageFrameInset);
+      expect(shelfRect.bottom, 680 - kPageFrameInset);
+
+      final BuildContext ctx = tester.element(frameFinder);
+      final Color line = hairlineColor(ctx);
+      final Color trough = tabBarSurfaceColor(ctx);
+      final Color canvas = paperOrInk(ctx);
+
+      // 主页书架：主页签激活，左下右及底部外框与底槽存在。
+      final List<Color> shelfSamples = await _samplePixels(tester, boundary, [
+        const Offset(2, 300), // 左侧底槽
+        const Offset(6, 300), // 左边框线 (x=6.5)
+        const Offset(993, 300), // 右边框线 (x=993.5)
+        const Offset(997, 300), // 右侧底槽
+        const Offset(500, 673), // 底边框线 (y=673.5)
+        const Offset(500, 677), // 底部底槽
+        const Offset(993, 673), // 右下圆角裁切外像素应非画布色
+      ]);
+      expect(shelfSamples[0].toARGB32(), trough.toARGB32());
+      expect(shelfSamples[1].toARGB32(), line.toARGB32());
+      expect(shelfSamples[2].toARGB32(), line.toARGB32());
+      expect(shelfSamples[3].toARGB32(), trough.toARGB32());
+      expect(shelfSamples[4].toARGB32(), line.toARGB32());
+      expect(shelfSamples[5].toARGB32(), trough.toARGB32());
+      expect(shelfSamples[6].toARGB32(), isNot(canvas.toARGB32()));
+
+      // 打开书籍进入编辑页：新页签激活，同样被细圆角发丝线外框包裹且与标题栏衔接。
+      await tester.tap(find.text('外框测试书籍').first);
+      await finishIo(tester, until: () => editorReady(tester));
+
+      final editorFrameFinder = find.byKey(const ValueKey('app-page-frame'));
+      expect(editorFrameFinder, findsOneWidget);
+      final Rect editorRect = tester.getRect(editorFrameFinder);
+      expect(editorRect, shelfRect);
+
+      final List<Color> editorSamples = await _samplePixels(tester, boundary, [
+        const Offset(6, 300), // 左边框线
+        const Offset(993, 300), // 右边框线
+        const Offset(500, 673), // 底边框线
+        const Offset(6, 40), // 书籍页签激活时左上角圆角外不应是纯画布直角
+      ]);
+      expect(editorSamples[0].toARGB32(), line.toARGB32());
+      expect(editorSamples[1].toARGB32(), line.toARGB32());
+      expect(editorSamples[2].toARGB32(), line.toARGB32());
+      expect(editorSamples[3].toARGB32(), isNot(canvas.toARGB32()));
+
+      expect(tester.takeException(), isNull);
+      await finishWidget(tester, h);
+    });
+  }
+}

@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:no_white_writer/app.dart';
 import 'package:no_white_writer/ui/format.dart';
+import 'package:no_white_writer/ui/page_frame.dart';
 import 'package:no_white_writer/ui/shelf_page.dart';
 import 'package:no_white_writer/ui/theme/app_font.dart';
 import 'package:no_white_writer/ui/theme/tokens.dart';
@@ -450,7 +451,8 @@ void main() {
             final row = a.top.compareTo(b.top);
             return row == 0 ? a.left.compareTo(b.left) : row;
           });
-      final available = (width < 1180 ? width : 1180.0) - 64;
+      final innerWidth = width - kPageFrameInset * 2;
+      final available = (innerWidth < 1180 ? innerWidth : 1180.0) - 64;
       final columns = ((available + 20) / 196).floor().clamp(2, 8);
       for (var i = 0; i < columns; i++) {
         expect(covers[i].size.width, 176);

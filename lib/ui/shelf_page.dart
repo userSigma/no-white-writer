@@ -20,6 +20,7 @@ import '../state/export_controller.dart';
 import '../state/library_controller.dart';
 import '../state/settings_controller.dart';
 import '../state/ui_operation_guards.dart';
+import 'app_notice.dart';
 import 'book_details_dialog.dart';
 import 'context_menu.dart';
 import 'context_menu_trigger.dart';
@@ -31,6 +32,7 @@ import 'export_actions.dart';
 import 'format.dart';
 import 'hover_actions.dart';
 import 'menu_surface.dart';
+import 'page_frame.dart';
 import 'settings_menu.dart';
 import 'theme/app_font.dart';
 import 'theme/tokens.dart';
@@ -96,6 +98,11 @@ class _ShelfPageState extends State<ShelfPage> {
   int _gridColumns = 2;
   bool _keyboardNavigating = false;
   bool _opening = false, _creating = false, _managing = false;
+  AppNoticeController? _fallbackNotices;
+
+  AppNoticeController get _notices =>
+      AppNoticeScope.readOf(context) ??
+      (_fallbackNotices ??= AppNoticeController());
   @override
   void initState() {
     super.initState();
@@ -123,6 +130,7 @@ class _ShelfPageState extends State<ShelfPage> {
     _focus.dispose();
     _searchFocus.dispose();
     _searchController.dispose();
+    _fallbackNotices?.dispose();
     super.dispose();
   }
 
@@ -134,15 +142,16 @@ class _ShelfPageState extends State<ShelfPage> {
     }
   }
 
-  void _notice(String title, String message) => displayInfoBar(
-    context,
-    builder: (context, close) => InfoBar(
-      title: Text(title),
-      content: Text(message),
+  void _notice(String title, String message) {
+    if (!mounted) return;
+    _notices.show(
+      title: title,
+      content: message,
       severity: InfoBarSeverity.warning,
-      onClose: close,
-    ),
-  );
+      autoDismiss: true,
+    );
+  }
+
   Future<void> _openBook(BookSummary summary) async {
     if (_opening || _managing || widget.exporter.busy) return;
     _opening = true;
@@ -719,8 +728,28 @@ class _ShelfPageState extends State<ShelfPage> {
   Widget build(BuildContext context) {
     final library = widget.library;
     final books = _visibleBooks;
-    return Container(
-      color: paperOrInk(context),
+    final Widget body = Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 1180),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 32),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(0, 24, 0, 16),
+                child: _shelfToolbar(context, library),
+              ),
+              Expanded(child: _shelfBody(context, library, books)),
+            ],
+          ),
+        ),
+      ),
+    );
+    final Widget shelf = Container(
+      color: widget.showTitleBar
+          ? tabBarSurfaceColor(context)
+          : paperOrInk(context),
       child: Focus(
         focusNode: _focus,
         autofocus: true,
@@ -733,30 +762,22 @@ class _ShelfPageState extends State<ShelfPage> {
                 platform: widget.platform,
                 leading: const WindowBrand(),
                 draggableLeading: true,
+                bottomLineLeftInset: kPageFrameInset + kPageFrameRadius,
+                bottomLineRightInset: kPageFrameInset + kPageFrameRadius,
               ),
             Expanded(
-              child: Center(
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 1180),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 32),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Padding(
-                          padding: const EdgeInsets.fromLTRB(0, 24, 0, 16),
-                          child: _shelfToolbar(context, library),
-                        ),
-                        Expanded(child: _shelfBody(context, library, books)),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
+              child: widget.showTitleBar
+                  ? AppPageFrame(platform: widget.platform, child: body)
+                  : body,
             ),
           ],
         ),
       ),
+    );
+    if (AppNoticeScope.maybeOf(context) != null) return shelf;
+    return AppNoticeHost(
+      controller: _fallbackNotices ??= AppNoticeController(),
+      child: shelf,
     );
   }
 }

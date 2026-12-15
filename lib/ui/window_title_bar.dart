@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:fluent_ui/fluent_ui.dart';
 
 import '../core/platform/platform_services.dart';
+import 'page_frame.dart';
 import 'theme/tokens.dart';
 
 const double windowTitleBarHeight = 40;
@@ -80,6 +81,8 @@ class WindowTitleBar extends StatelessWidget {
     this.tabs,
     this.actions,
     this.draggableLeading = false,
+    this.bottomLineLeftInset = 0,
+    this.bottomLineRightInset = 0,
   });
 
   final PlatformServices platform;
@@ -87,6 +90,8 @@ class WindowTitleBar extends StatelessWidget {
   final Widget? tabs;
   final Widget? actions;
   final bool draggableLeading;
+  final double bottomLineLeftInset;
+  final double bottomLineRightInset;
 
   @override
   Widget build(
@@ -108,8 +113,8 @@ class WindowTitleBar extends StatelessWidget {
           children: [
             ColoredBox(color: tabBarSurfaceColor(context)),
             Positioned(
-              left: 0,
-              right: 0,
+              left: bottomLineLeftInset,
+              right: bottomLineRightInset,
               bottom: 0,
               height: 1,
               child: ColoredBox(color: hairlineColor(context)),
@@ -164,45 +169,59 @@ class WindowControls extends StatelessWidget {
   Widget build(BuildContext context) =>
       ValueListenableBuilder<DesktopWindowState>(
         valueListenable: platform.windowState,
-        builder: (context, state, _) => DecoratedBox(
-          // The hosted controls paint above the page/Navigator. Draw the rule
-          // in the foreground so opaque normal, hover and pressed fills cannot
-          // erase the final 138 logical pixels of the caption divider.
-          position: DecorationPosition.foreground,
-          decoration: BoxDecoration(
-            border: Border(bottom: BorderSide(color: hairlineColor(context))),
-          ),
-          child: ColoredBox(
-            color: tabBarSurfaceColor(context),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                _button(
-                  context,
-                  'minimize',
-                  '最小化',
-                  FluentIcons.chrome_minimize,
-                  platform.minimizeWindow,
+        builder: (context, state, _) => SizedBox(
+          width: _buttonWidth * 3,
+          height: windowTitleBarHeight,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              // 底部留 1px 给前景色发丝线，且最右端让位给 AppPageFrame 右上角圆弧衔接。
+              Positioned(
+                top: 0,
+                left: 0,
+                right: 0,
+                bottom: 1,
+                child: ColoredBox(
+                  color: tabBarSurfaceColor(context),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      _button(
+                        context,
+                        'minimize',
+                        '最小化',
+                        FluentIcons.chrome_minimize,
+                        platform.minimizeWindow,
+                      ),
+                      _button(
+                        context,
+                        'maximize',
+                        state.maximized ? '还原' : '最大化',
+                        state.maximized
+                            ? FluentIcons.chrome_restore
+                            : WindowsIcons.chrome_maximize,
+                        platform.toggleWindowMaximized,
+                      ),
+                      _button(
+                        context,
+                        'close',
+                        '关闭窗口',
+                        FluentIcons.chrome_close,
+                        platform.requestWindowClose,
+                        danger: true,
+                      ),
+                    ],
+                  ),
                 ),
-                _button(
-                  context,
-                  'maximize',
-                  state.maximized ? '还原' : '最大化',
-                  state.maximized
-                      ? FluentIcons.chrome_restore
-                      : WindowsIcons.chrome_maximize,
-                  platform.toggleWindowMaximized,
-                ),
-                _button(
-                  context,
-                  'close',
-                  '关闭窗口',
-                  FluentIcons.chrome_close,
-                  platform.requestWindowClose,
-                  danger: true,
-                ),
-              ],
-            ),
+              ),
+              Positioned(
+                left: 0,
+                right: kPageFrameInset + kPageFrameRadius,
+                bottom: 0,
+                height: 1,
+                child: ColoredBox(color: hairlineColor(context)),
+              ),
+            ],
           ),
         ),
       );
@@ -219,7 +238,7 @@ class WindowControls extends StatelessWidget {
     style: const TooltipThemeData(preferBelow: true),
     child: SizedBox(
       width: _buttonWidth,
-      height: windowTitleBarHeight,
+      height: windowTitleBarHeight - 1,
       child: Semantics(
         label: label,
         button: true,

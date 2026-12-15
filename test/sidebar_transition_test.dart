@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:no_white_writer/core/models.dart';
 import 'package:no_white_writer/core/storage/atomic_file_writer.dart';
 import 'package:no_white_writer/ui/chapter_pane.dart';
+import 'package:no_white_writer/ui/page_frame.dart';
 import 'package:no_white_writer/ui/theme/tokens.dart';
 
 import 'support/page_harness.dart';
@@ -40,7 +41,8 @@ Future<void> _pumpEditor(
 }
 
 double _paneWidth(WidgetTester tester) =>
-    tester.getRect(find.byKey(_frameKey, skipOffstage: false)).right;
+    tester.getRect(find.byKey(_frameKey, skipOffstage: false)).right -
+    kPageFrameInset;
 
 /// 等待真实 IO 完成但只推进 1ms 一帧，避免顺手把 200ms 过渡跑完。
 Future<void> _waitIo(WidgetTester tester, bool Function() done) async {
@@ -77,8 +79,8 @@ void main() {
         find.byKey(const ValueKey('window-title-bar')),
       );
       expect(pane.width, 264);
-      expect(pane.topLeft, bar.bottomLeft);
-      expect(pane.bottom, 700);
+      expect(pane.topLeft, Offset(bar.left + kPageFrameInset, bar.bottom));
+      expect(pane.bottom, 700 - kPageFrameInset);
       expect(find.byKey(const ValueKey('chapter-pane-barrier')), findsNothing);
       final decoration =
           tester.widget<Container>(frame).decoration! as BoxDecoration;
@@ -127,8 +129,8 @@ void main() {
         find.byKey(const ValueKey('window-title-bar')),
       );
       expect(pane.width, 248);
-      expect(pane.topLeft, bar.bottomLeft);
-      expect(pane.bottom, 700);
+      expect(pane.topLeft, Offset(bar.left + kPageFrameInset, bar.bottom));
+      expect(pane.bottom, 700 - kPageFrameInset);
       expect(
         find.byKey(const ValueKey('chapter-pane-barrier')),
         findsOneWidget,

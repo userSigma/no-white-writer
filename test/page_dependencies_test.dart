@@ -42,9 +42,13 @@ void main() {
     );
     await tester.pump(const Duration(milliseconds: 350));
     expect(find.text('已恢复 2 个章节。'), findsOneWidget);
-    // InfoBar 的 3 秒自动关闭计时也属于本次恢复提示，先排空再卸载。
+    // 统一非确认类通知按 5 秒自动关闭：3 秒时仍可见，满 5 秒后自动消除。
     await tester.pump(const Duration(seconds: 3));
+    await tester.pump();
+    expect(find.text('已恢复 2 个章节。'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 2));
     await tester.pumpAndSettle();
+    expect(find.text('已恢复 2 个章节。'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 }

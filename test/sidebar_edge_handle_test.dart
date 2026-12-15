@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart' show TextField;
 import 'package:no_white_writer/app.dart';
+import 'package:no_white_writer/ui/page_frame.dart';
 import 'package:no_white_writer/ui/theme/tokens.dart';
 
 import 'support/page_harness.dart';
@@ -75,11 +76,11 @@ void main() {
         await mouse.removePointer();
         await tester.pumpAndSettle();
 
-        // 点击收起：画布占据全宽，按钮位于 x = 12，右下角出现轻量悬浮状态。
+        // 点击收起：画布占据全宽，按钮位于页面内 x = 12 (全局 18)，右下角出现轻量悬浮状态。
         await tester.tap(toggle);
         await tester.pumpAndSettle();
 
-        expect(tester.getRect(toggle).left, closeTo(12, 0.5));
+        expect(tester.getRect(toggle).left, closeTo(kPageFrameInset + 12, 0.5));
         expect(tester.getRect(toggle).top, closeTo(titleBar.bottom + 12, 0.5));
         expect(find.byKey(const ValueKey('chapter-pane-frame')), findsNothing);
         final compact = find.byKey(const ValueKey('editor-compact-status'));
@@ -95,12 +96,15 @@ void main() {
           findsNothing,
         );
 
-        // Ctrl+\ 再次展开：回到 276px 且右下角悬浮状态隐藏。
+        // Ctrl+\ 再次展开：回到 282px 且右下角悬浮状态隐藏。
         await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
         await tester.sendKeyEvent(LogicalKeyboardKey.backslash);
         await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
         await tester.pumpAndSettle();
-        expect(tester.getRect(toggle).left, closeTo(276, 0.5));
+        expect(
+          tester.getRect(toggle).left,
+          closeTo(kPageFrameInset + 264 + 12, 0.5),
+        );
         expect(compact, findsNothing);
 
         // Ctrl+\ 再次收起。
@@ -110,8 +114,8 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.byKey(const ValueKey('chapter-pane-frame')), findsNothing);
       } else {
-        // 窄屏默认收起：按钮位于左缘 x = 12，右下角显示紧凑状态。
-        expect(toggleRect.left, closeTo(12, 0.5));
+        // 窄屏默认收起：按钮位于左缘页面内 x = 12 (全局 18)，右下角显示紧凑状态。
+        expect(toggleRect.left, closeTo(kPageFrameInset + 12, 0.5));
         expect(find.byKey(const ValueKey('chapter-pane-frame')), findsNothing);
         expect(
           find.byKey(const ValueKey('editor-compact-status')),
@@ -140,7 +144,7 @@ void main() {
         await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
         await tester.pumpAndSettle();
         expect(find.byKey(const ValueKey('chapter-pane-frame')), findsNothing);
-        expect(tester.getRect(toggle).left, closeTo(12, 0.5));
+        expect(tester.getRect(toggle).left, closeTo(kPageFrameInset + 12, 0.5));
       }
 
       expect(tester.takeException(), isNull);
@@ -175,12 +179,15 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('chapter-pane-frame')), findsNothing);
-    expect(tester.getRect(toggle).left, closeTo(12, 0.5));
+    expect(tester.getRect(toggle).left, closeTo(kPageFrameInset + 12, 0.5));
 
     await tester.sendKeyEvent(LogicalKeyboardKey.space);
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('chapter-pane-frame')), findsOneWidget);
-    expect(tester.getRect(toggle).left, closeTo(276, 0.5));
+    expect(
+      tester.getRect(toggle).left,
+      closeTo(kPageFrameInset + 264 + 12, 0.5),
+    );
     await finishWidget(tester, h);
   });
 

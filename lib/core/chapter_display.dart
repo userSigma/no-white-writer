@@ -47,7 +47,9 @@ int chapterNumberIndex(BookIndex book, Volume volume, String chapterId) {
 String? chapterNumberLabel(BookIndex book, Volume volume, String chapterId) {
   final ChapterNumbering? rule = effectiveChapterNumbering(book, volume);
   if (rule == null) return null;
-  return rule.label(chapterNumberIndex(book, volume, chapterId));
+  final int index = chapterNumberIndex(book, volume, chapterId);
+  if (index < 0) return null;
+  return rule.label(index);
 }
 
 /// 「跟随全局编号」卷的章数合计（全书连续编号的取号总数）。

@@ -6,6 +6,7 @@ import '../core/models.dart';
 import '../core/text/word_count.dart';
 import '../state/export_controller.dart';
 import '../state/workspace_controller.dart';
+import 'app_notice.dart';
 import 'menu_surface.dart';
 import 'hover_actions.dart';
 import 'input_mode.dart';
@@ -62,6 +63,8 @@ class _ChapterPaneState extends State<ChapterPane> {
   bool get _savingName => _nameEditor.saving;
   bool get _composing => _nameEditor.composing;
   String? _contextChapterId;
+  AppNoticeController? _notices;
+  String? _syncedNameError;
   ChapterCatalogMenus get _menus => ChapterCatalogMenus(
     context: context,
     workspace: w,
@@ -109,13 +112,35 @@ class _ChapterPaneState extends State<ChapterPane> {
   }
 
   void _nameChanged() {
-    if (mounted) setState(() {});
+    if (!mounted) return;
+    final String? error = _nameError;
+    if (error != _syncedNameError) {
+      _syncedNameError = error;
+      if (error == null) {
+        _notices?.dismissSlot('sidebar-name-error');
+      } else {
+        _notices?.show(
+          slot: 'sidebar-name-error',
+          title: t(context, 'sidebar.errorTitle'),
+          content: error,
+          severity: InfoBarSeverity.error,
+          autoDismiss: true,
+        );
+      }
+    }
+    setState(() {});
   }
 
   @override
   void initState() {
     super.initState();
     _createInteractions();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _notices = AppNoticeScope.maybeOf(context);
   }
 
   @override
@@ -132,6 +157,7 @@ class _ChapterPaneState extends State<ChapterPane> {
 
   @override
   void dispose() {
+    _notices?.dismissSlot('sidebar-name-error');
     _drag.dispose();
     _nameEditor.dispose();
     super.dispose();
@@ -161,15 +187,6 @@ class _ChapterPaneState extends State<ChapterPane> {
               controller: _drag.scroll,
               padding: const EdgeInsets.fromLTRB(4, 10, 4, 24),
               children: [
-                if (w.error != null || _nameError != null)
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(6, 0, 6, 10),
-                    child: InfoBar(
-                      title: Text(t(context, 'sidebar.errorTitle')),
-                      content: Text(_nameError ?? w.error!),
-                      severity: InfoBarSeverity.error,
-                    ),
-                  ),
                 if (book.volumes.isEmpty)
                   Padding(
                     padding: const EdgeInsets.all(12),

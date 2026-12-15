@@ -10,6 +10,7 @@ import 'core/models.dart';
 import 'core/logging/app_logger.dart';
 import 'core/platform/platform_services.dart';
 import 'state/editor_controller.dart';
+import 'ui/app_notice.dart';
 import 'ui/input_mode.dart';
 import 'ui/window_title_bar.dart';
 import 'ui/workspace_shell.dart';
@@ -32,18 +33,47 @@ class NoWhiteWriterApp extends StatefulWidget {
 
 class _NoWhiteWriterAppState extends State<NoWhiteWriterApp> {
   final GlobalKey<NavigatorState> _navigatorKey = GlobalKey<NavigatorState>();
+  final AppNoticeController _notices = AppNoticeController();
   late final AppLifecycleListener _lifecycle;
   ThemeMode _themeMode = ThemeMode.system;
   AppThemeData? _customTheme;
-  String? _exitMessage;
-  String? _errorNotice;
   Future<AppExitResponse>? _pendingExit;
 
   void _onUncaughtError() {
     final String? summary = AppLogger.instance.lastUncaughtError.value;
-    if (mounted && summary != null && _errorNotice != summary) {
-      setState(() => _errorNotice = summary);
+    if (!mounted) return;
+    if (summary == null) {
+      _notices.dismissSlot('app-error-notice');
+      return;
     }
+    _notices.show(
+      slot: 'app-error-notice',
+      barKey: const ValueKey('app-error-notice'),
+      title: '出现异常，已记录错误日志',
+      severity: InfoBarSeverity.error,
+      autoDismiss: false,
+      dismissible: false,
+      action: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Button(
+            key: const ValueKey('app-error-open-logs'),
+            onPressed: () =>
+                unawaited(app.platform.revealInFileManager(app.paths.logsDir)),
+            child: const Text('打开日志目录'),
+          ),
+          const SizedBox(width: 8),
+          Button(
+            key: const ValueKey('app-error-dismiss'),
+            onPressed: () {
+              AppLogger.instance.clearUncaughtNotice();
+              _notices.dismissSlot('app-error-notice');
+            },
+            child: const Text('知道了'),
+          ),
+        ],
+      ),
+    );
   }
 
   /// 语言切换即时生效：监听 i18n 并重建（builder 里的 I18nScope 由此更新）。
@@ -76,6 +106,7 @@ class _NoWhiteWriterAppState extends State<NoWhiteWriterApp> {
   @override
   void dispose() {
     _lifecycle.dispose();
+    _notices.dispose();
     app.settings.removeListener(_applyThemeMode);
     app.i18n.removeListener(_onLanguageChanged);
     app.editor.removeListener(_syncTitle);
@@ -159,10 +190,18 @@ class _NoWhiteWriterAppState extends State<NoWhiteWriterApp> {
         !await app.uiGuards.flush()) {
       AppLogger.instance.warn('app.exit.cancelled.busy-or-draft');
       if (mounted) {
-        setState(
-          () => _exitMessage = app.exporter.busy
+        _notices.show(
+          slot: 'app-exit-notice',
+          title: app.exporter.busy
               ? '正在导出，请完成后再关闭。'
               : '草稿尚未完成保存或仍在输入法组词，已取消关闭。',
+          severity: InfoBarSeverity.warning,
+          autoDismiss: false,
+          dismissible: false,
+          action: Button(
+            onPressed: () => _notices.dismissSlot('app-exit-notice'),
+            child: const Text('知道了'),
+          ),
         );
       }
       return AppExitResponse.cancel;
@@ -277,74 +316,12 @@ class _NoWhiteWriterAppState extends State<NoWhiteWriterApp> {
                 controller: app.i18n,
                 languageCode: app.i18n.currentCode,
                 child: InputModeHost(
-                  child: Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      WindowFrame(
-                        platform: app.platform,
-                        child: child ?? const SizedBox.shrink(),
-                      ),
-                      if (_exitMessage != null)
-                        Align(
-                          alignment: Alignment.bottomCenter,
-                          child: Padding(
-                            padding: const EdgeInsets.all(16),
-                            child: ConstrainedBox(
-                              constraints: const BoxConstraints(maxWidth: 640),
-                              child: InfoBar(
-                                title: Text(_exitMessage!),
-                                severity: InfoBarSeverity.warning,
-                                action: Button(
-                                  onPressed: () =>
-                                      setState(() => _exitMessage = null),
-                                  child: const Text('知道了'),
-                                ),
-                              ),
-                            ),
-                          ),
-                        )
-                      else if (_errorNotice != null)
-                        Align(
-                          alignment: Alignment.bottomCenter,
-                          child: Padding(
-                            padding: const EdgeInsets.all(16),
-                            child: ConstrainedBox(
-                              constraints: const BoxConstraints(maxWidth: 640),
-                              child: InfoBar(
-                                key: const ValueKey('app-error-notice'),
-                                title: const Text('出现异常，已记录错误日志'),
-                                severity: InfoBarSeverity.error,
-                                action: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Button(
-                                      key: const ValueKey(
-                                        'app-error-open-logs',
-                                      ),
-                                      onPressed: () => unawaited(
-                                        app.platform.revealInFileManager(
-                                          app.paths.logsDir,
-                                        ),
-                                      ),
-                                      child: const Text('打开日志目录'),
-                                    ),
-                                    const SizedBox(width: 8),
-                                    Button(
-                                      key: const ValueKey('app-error-dismiss'),
-                                      onPressed: () {
-                                        AppLogger.instance
-                                            .clearUncaughtNotice();
-                                        setState(() => _errorNotice = null);
-                                      },
-                                      child: const Text('知道了'),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                    ],
+                  child: WindowFrame(
+                    platform: app.platform,
+                    child: AppNoticeHost(
+                      controller: _notices,
+                      child: child ?? const SizedBox.shrink(),
+                    ),
                   ),
                 ),
               ),

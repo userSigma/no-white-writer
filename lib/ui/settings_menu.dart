@@ -11,6 +11,7 @@ import '../state/editor_controller.dart';
 import '../state/export_controller.dart';
 import '../state/settings_controller.dart';
 import '../state/ui_operation_guards.dart';
+import 'app_notice.dart';
 import 'settings/about_section.dart';
 import 'settings/appearance_preview.dart';
 import 'breakpoints.dart';
@@ -77,6 +78,7 @@ class SettingsMenuButtonState extends State<SettingsMenuButton> {
           !mounted) {
         return;
       }
+      final AppNoticeController? notices = AppNoticeScope.readOf(context);
       await showDialog<void>(
         context: context,
         barrierDismissible: true,
@@ -86,6 +88,7 @@ class SettingsMenuButtonState extends State<SettingsMenuButton> {
           platform: widget.platform,
           paths: widget.paths,
           uiGuards: widget.uiGuards,
+          notices: notices,
         ),
       );
     } finally {
@@ -120,12 +123,14 @@ class _SettingsDialog extends StatefulWidget {
     required this.platform,
     required this.paths,
     required this.uiGuards,
+    this.notices,
   });
   final SettingsController settings;
   final I18nController i18n;
   final PlatformServices platform;
   final AppPaths paths;
   final UiOperationGuards uiGuards;
+  final AppNoticeController? notices;
   @override
   State<_SettingsDialog> createState() => _SettingsDialogState();
 }
@@ -138,8 +143,6 @@ class _SettingsDialogState extends State<_SettingsDialog> {
   bool _confirming = false;
   bool _flushing = false;
   bool _openingSystemDir = false;
-  String? _message;
-  bool _messageError = false;
   bool get _working => _dataDirectory.working || _openingSystemDir || _flushing;
 
   /// 目录选择进行中或子对话框打开时不允许关闭。
@@ -180,12 +183,20 @@ class _SettingsDialogState extends State<_SettingsDialog> {
   }
 
   void _notice(String? text, {bool error = false}) {
-    if (mounted) {
-      setState(() {
-        _message = text;
-        _messageError = error;
-      });
+    if (!mounted) return;
+    final AppNoticeController? notices =
+        widget.notices ?? AppNoticeScope.readOf(context);
+    if (text == null) {
+      notices?.dismissSlot('settings-notice');
+      return;
     }
+    notices?.show(
+      slot: 'settings-notice',
+      barKey: const ValueKey('settings-notice'),
+      title: text,
+      severity: error ? InfoBarSeverity.error : InfoBarSeverity.success,
+      autoDismiss: true,
+    );
   }
 
   Future<bool> _prepareClose() async {
@@ -401,17 +412,6 @@ class _SettingsDialogState extends State<_SettingsDialog> {
     children: <Widget>[
       ..._categoryWidgets(context, settings, packs),
       if (error != null) ..._saveError(context, error),
-      if (_message != null)
-        Padding(
-          padding: const EdgeInsets.only(top: 8),
-          child: InfoBar(
-            key: const ValueKey('settings-notice'),
-            title: Text(_message!),
-            severity: _messageError
-                ? InfoBarSeverity.error
-                : InfoBarSeverity.success,
-          ),
-        ),
     ],
   );
 

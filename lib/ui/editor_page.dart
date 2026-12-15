@@ -17,9 +17,11 @@ import '../state/library_controller.dart';
 import '../state/settings_controller.dart';
 import '../state/ui_operation_guards.dart';
 import '../state/workspace_controller.dart';
+import 'app_notice.dart';
 import 'chapter_pane.dart';
 import 'format.dart';
 import 'input_mode.dart';
+import 'page_frame.dart';
 import 'settings_menu.dart';
 import 'shelf_page.dart';
 import 'sidebar_toggle_button.dart';
@@ -87,7 +89,13 @@ class _EditorPageState extends State<EditorPage> {
   late bool _paneOpen = _wide && !widget.settings.settings.sidebarCollapsed;
   bool _paneClosing = false;
   bool _pendingTitleFocus = false;
+  AppNoticeController? _hostedNotices;
+  AppNoticeController? _fallbackNotices;
+  String? _syncedFailure;
+  String? _syncedNotice;
   EditorController get editor => widget.editor;
+  AppNoticeController get _notices =>
+      _hostedNotices ?? (_fallbackNotices ??= AppNoticeController());
 
   @override
   void initState() {
@@ -111,6 +119,13 @@ class _EditorPageState extends State<EditorPage> {
     _bodyFocus.addListener(_bodyFocusChanged);
     _titleFocus.addListener(_titleFocusChanged);
     workspace.initialize(preferredChapter: widget.chapter);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _syncNotices());
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _hostedNotices = AppNoticeScope.maybeOf(context);
   }
 
   void _bodyFocusChanged() {
@@ -143,12 +158,56 @@ class _EditorPageState extends State<EditorPage> {
         _manuscriptScroll.jumpTo(0);
       }
     }
+    _syncNotices();
     if (mounted) setState(() {});
+  }
+
+  void _syncNotices() {
+    if (_disposing || !mounted) return;
+    final AppNoticeController notices = _notices;
+    final String? failure = workspace.error ?? editor.errorMessage;
+    if (failure != _syncedFailure) {
+      _syncedFailure = failure;
+      if (failure == null) {
+        notices.dismissSlot('editor-failure');
+      } else {
+        notices.show(
+          slot: 'editor-failure',
+          title: '请留意',
+          content: failure,
+          severity: InfoBarSeverity.error,
+          autoDismiss: false,
+          dismissible: false,
+          action: Button(
+            onPressed: () => editor.flush(),
+            child: const Text('重试保存'),
+          ),
+        );
+      }
+    }
+    final String? notice = editor.noticeMessage;
+    if (notice != _syncedNotice) {
+      _syncedNotice = notice;
+      if (notice == null) {
+        notices.dismissSlot('editor-notice');
+      } else {
+        notices.show(
+          slot: 'editor-notice',
+          title: notice,
+          severity: InfoBarSeverity.warning,
+          autoDismiss: true,
+          onDismiss: editor.clearError,
+        );
+      }
+    }
   }
 
   @override
   void dispose() {
     _disposing = true;
+    _hostedNotices?.dismissSlot('editor-failure');
+    _hostedNotices?.dismissSlot('editor-notice');
+    _fallbackNotices?.dispose();
     widget.uiGuards.remove(_uiGuard);
     widget.exporter.removeListener(_onChanged);
     _paneDraft.removeListener(_onChanged);
@@ -254,47 +313,77 @@ class _EditorPageState extends State<EditorPage> {
   }
 
   @override
-  Widget build(BuildContext context) => PopScope(
-    canPop: _allowPop,
-    onPopInvokedWithResult: (bool didPop, Object? result) {
-      if (!didPop) {
-        if (_paneOpen) {
-          _closePane();
-        } else {
-          _back();
-        }
-      }
-    },
-    child: CallbackShortcuts(
-      bindings: <ShortcutActivator, VoidCallback>{
-        const SingleActivator(LogicalKeyboardKey.keyS, control: true): () =>
-            editor.flush(),
-        const SingleActivator(LogicalKeyboardKey.backslash, control: true): () {
+  Widget build(BuildContext context) {
+    final AppNoticeController? hosted = AppNoticeScope.maybeOf(context);
+    if (hosted != null) _hostedNotices = hosted;
+    final Widget page = PopScope(
+      canPop: _allowPop,
+      onPopInvokedWithResult: (bool didPop, Object? result) {
+        if (!didPop) {
           if (_paneOpen) {
             _closePane();
           } else {
-            _openPane();
+            _back();
           }
-        },
-        const SingleActivator(LogicalKeyboardKey.escape): _closePane,
+        }
       },
-      child: LayoutBuilder(
-        builder: (BuildContext context, BoxConstraints constraints) {
-          _wide = constraints.maxWidth >= 1200;
-          return Container(
-            color: paperOrInk(context),
-            child: Column(
-              children: [
-                if (widget.showTitleBar)
-                  WindowTitleBar(platform: widget.platform),
-                Expanded(child: _body(constraints.maxWidth)),
-              ],
-            ),
-          );
+      child: CallbackShortcuts(
+        bindings: <ShortcutActivator, VoidCallback>{
+          const SingleActivator(LogicalKeyboardKey.keyS, control: true): () =>
+              editor.flush(),
+          const SingleActivator(
+            LogicalKeyboardKey.backslash,
+            control: true,
+          ): () {
+            if (_paneOpen) {
+              _closePane();
+            } else {
+              _openPane();
+            }
+          },
+          const SingleActivator(LogicalKeyboardKey.escape): _closePane,
         },
+        child: LayoutBuilder(
+          builder: (BuildContext context, BoxConstraints constraints) {
+            _wide = constraints.maxWidth >= 1200;
+            return Container(
+              color: widget.showTitleBar
+                  ? tabBarSurfaceColor(context)
+                  : paperOrInk(context),
+              child: Column(
+                children: [
+                  if (widget.showTitleBar)
+                    WindowTitleBar(
+                      platform: widget.platform,
+                      bottomLineLeftInset: kPageFrameInset + kPageFrameRadius,
+                      bottomLineRightInset: kPageFrameInset + kPageFrameRadius,
+                    ),
+                  Expanded(
+                    child: widget.showTitleBar
+                        ? AppPageFrame(
+                            platform: widget.platform,
+                            child: LayoutBuilder(
+                              builder: (
+                                BuildContext context,
+                                BoxConstraints inner,
+                              ) => _body(inner.maxWidth),
+                            ),
+                          )
+                        : _body(constraints.maxWidth),
+                  ),
+                ],
+              ),
+            );
+          },
+        ),
       ),
-    ),
-  );
+    );
+    if (hosted != null) return page;
+    return AppNoticeHost(
+      controller: _fallbackNotices ??= AppNoticeController(),
+      child: page,
+    );
+  }
 
   Widget _footer(BuildContext context) {
     final bool blocked = workspace.editingLocked || _paneDraft.value;
@@ -604,7 +693,6 @@ class _EditorPageState extends State<EditorPage> {
         workspace.editingLocked ||
         editor.loading ||
         editor.state == SaveState.blocked;
-    final String? failure = workspace.error ?? editor.errorMessage;
     final Color cursorColor = appThemeOf(context).builtin
         ? AppColors.faCui
         : accentColor(context);
@@ -616,22 +704,6 @@ class _EditorPageState extends State<EditorPage> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
-            if (failure != null)
-              InfoBar(
-                title: const Text('请留意'),
-                content: Text(failure),
-                severity: InfoBarSeverity.error,
-                action: Button(
-                  onPressed: () => editor.flush(),
-                  child: const Text('重试保存'),
-                ),
-              ),
-            if (editor.noticeMessage != null)
-              InfoBar(
-                title: Text(editor.noticeMessage!),
-                severity: InfoBarSeverity.warning,
-                onClose: editor.clearError,
-              ),
             Expanded(
               child: workspace.chapter == null
                   ? Center(
@@ -692,23 +764,27 @@ class _EditorPageState extends State<EditorPage> {
                                   crossAxisAlignment:
                                       CrossAxisAlignment.stretch,
                                   children: <Widget>[
-                                    if (chapterNumberLabel(
-                                          workspace.book,
-                                          workspace.volume!,
+                                    if (workspace.book.volumeOfChapter(
                                           workspace.chapter!.id,
                                         )
-                                        case final label?) ...<Widget>[
-                                      Text(
-                                        label,
-                                        key: const ValueKey('chapter-number'),
-                                        style: kLiteraryTextStyle.copyWith(
-                                          fontSize: 14,
-                                          letterSpacing: 1.0,
-                                          color: mutedTextColor(context),
+                                        case final Volume liveVolume)
+                                      if (chapterNumberLabel(
+                                            workspace.book,
+                                            liveVolume,
+                                            workspace.chapter!.id,
+                                          )
+                                          case final label?) ...<Widget>[
+                                        Text(
+                                          label,
+                                          key: const ValueKey('chapter-number'),
+                                          style: kLiteraryTextStyle.copyWith(
+                                            fontSize: 14,
+                                            letterSpacing: 1.0,
+                                            color: mutedTextColor(context),
+                                          ),
                                         ),
-                                      ),
-                                      const SizedBox(height: 10),
-                                    ],
+                                        const SizedBox(height: 10),
+                                      ],
                                     TextField(
                                       key: const ValueKey('chapter-title'),
                                       contextMenuBuilder:
