@@ -1,8 +1,12 @@
+import 'dart:ui' show ImageByteFormat;
+
 import 'package:fluent_ui/fluent_ui.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:no_white_writer/app.dart';
 import 'package:no_white_writer/core/platform/platform_services.dart';
+import 'package:no_white_writer/ui/theme/tokens.dart';
 import 'package:no_white_writer/ui/window_title_bar.dart';
 
 import 'support/fake_platform.dart';
@@ -74,7 +78,7 @@ void main() {
     );
     expect(
       find.byKey(const ValueKey('window-close')).hitTestable(),
-      findsOneWidget,
+      findsNothing,
     );
     expect(find.byKey(const ValueKey('window-close')), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('settings-close')));
@@ -82,6 +86,10 @@ void main() {
       tester,
       until: () =>
           find.byKey(const ValueKey('settings-menu')).evaluate().isEmpty,
+    );
+    expect(
+      find.byKey(const ValueKey('window-close')).hitTestable(),
+      findsOneWidget,
     );
     expect(platform.dragCalls, 1);
     platform.windowState.value = const DesktopWindowState(fullScreen: true);
@@ -224,4 +232,114 @@ void main() {
       await finishWidget(tester, h);
     });
   }
+
+  testWidgets('打开设置界面时右上角窗口三按钮随遮罩变暗且不遮挡设置弹窗', (tester) async {
+    Future<Color> samplePixel(GlobalKey boundaryKey, Offset point) async {
+      final boundary =
+          boundaryKey.currentContext!.findRenderObject()!
+              as RenderRepaintBoundary;
+      final image = await tester.runAsync(() => boundary.toImage());
+      try {
+        final bytes = (await tester.runAsync(
+          () => image!.toByteData(format: ImageByteFormat.rawRgba),
+        ))!;
+        final int offset =
+            (point.dy.floor() * image!.width + point.dx.floor()) * 4;
+        return Color.fromARGB(
+          bytes.getUint8(offset + 3),
+          bytes.getUint8(offset),
+          bytes.getUint8(offset + 1),
+          bytes.getUint8(offset + 2),
+        );
+      } finally {
+        image?.dispose();
+      }
+    }
+
+    final h = await widgetHarness(tester, width: 800, height: 600);
+    final boundary = GlobalKey();
+    await tester.pumpWidget(
+      RepaintBoundary(
+        key: boundary,
+        child: NoWhiteWriterApp(app: h.app),
+      ),
+    );
+    await finishIo(
+      tester,
+      until: () => find.text('全部作品').evaluate().isNotEmpty,
+    );
+
+    final Offset closeCornerPoint =
+        tester.getTopRight(find.byKey(const ValueKey('window-close'))) +
+        const Offset(-2, 4);
+    final Color undimmedTitleBar = tabBarSurfaceColor(
+      tester.element(find.byKey(const ValueKey('window-title-bar'))),
+    );
+    final Color beforeOpen = await samplePixel(boundary, closeCornerPoint);
+    expect(beforeOpen.toARGB32(), undimmedTitleBar.toARGB32());
+
+    await tester.tap(find.byKey(const ValueKey('settings-button')));
+    await finishIo(
+      tester,
+      until: () =>
+          find.byKey(const ValueKey('settings-menu')).evaluate().isNotEmpty,
+    );
+
+    final settingsMenu = find.byKey(const ValueKey('settings-menu'));
+    final Color surfaceColor = menuSurfaceColor(tester.element(settingsMenu));
+    final settingsCard = find
+        .descendant(
+          of: settingsMenu,
+          matching: find.byWidgetPredicate((widget) {
+            if (widget is Container && widget.decoration is BoxDecoration) {
+              return (widget.decoration! as BoxDecoration).color ==
+                  surfaceColor;
+            }
+            return false;
+          }),
+        )
+        .first;
+    final Rect settingsRect = tester.getRect(settingsCard);
+    final Rect minimizeRect = tester.getRect(
+      find.byKey(const ValueKey('window-minimize')),
+    );
+
+    // 窗口三按钮位于模态遮罩之下，无法点击穿透，且像素亮度低于打开前未变暗的底槽色。
+    for (final id in ['minimize', 'maximize', 'close']) {
+      expect(find.byKey(ValueKey('window-$id')).hitTestable(), findsNothing);
+    }
+    final Color afterOpen = await samplePixel(boundary, closeCornerPoint);
+    expect(afterOpen.toARGB32(), isNot(undimmedTitleBar.toARGB32()));
+    expect(
+      afterOpen.computeLuminance(),
+      lessThan(beforeOpen.computeLuminance()),
+    );
+
+    // 当设置面板顶边进入标题栏高度区间时，设置弹窗绘制在最上层、不被最小化按钮遮挡。
+    expect(settingsRect.top, lessThan(windowTitleBarHeight));
+    expect(settingsRect.right, greaterThan(minimizeRect.left));
+    final Offset overlapPoint = Offset(
+      minimizeRect.center.dx,
+      (settingsRect.top + windowTitleBarHeight) / 2,
+    );
+    final Color overlapPixel = await samplePixel(boundary, overlapPoint);
+    expect(overlapPixel.toARGB32(), surfaceColor.toARGB32());
+
+    expect(
+      find.byKey(const ValueKey('settings-close')).hitTestable(),
+      findsOneWidget,
+    );
+    await tester.tap(find.byKey(const ValueKey('settings-close')));
+    await finishIo(
+      tester,
+      until: () =>
+          find.byKey(const ValueKey('settings-menu')).evaluate().isEmpty,
+    );
+    expect(
+      find.byKey(const ValueKey('window-close')).hitTestable(),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
+    await finishWidget(tester, h);
+  });
 }

@@ -14,10 +14,9 @@ import 'window_title_bar.dart';
 const double _preferredBookTabWidth = 168;
 const double _minBookTabWidth = 112;
 const double _minDragAreaWidth = 48;
-const double _activeTabCornerRadius = 8;
-const double _inactiveTabCornerRadius = 6;
-const double _tabTopInset = 6;
-const double _inactiveTabBottomInset = 4;
+const double _tabCornerRadius = 6;
+const double _tabVerticalInset = 5;
+const double _tabHorizontalInset = 2;
 const double _tabTitleLeftPadding = 12;
 
 /// 浏览器式顶栏标签条：左侧为标题栏样式的固定主页入口（不可关闭，点击返回主页），
@@ -226,10 +225,10 @@ class _WindowTabStripState extends State<WindowTabStrip> {
   }
 }
 
-/// 画布连通标签表面：激活态顶6底40、上圆角8px、填充主画布底色并绘制左/顶/右1px发丝线（底边无描边以无缝覆盖顶栏底线）；
-/// 非激活态退回顶6底36的圆角胶囊底槽，保证节点结构在状态切换间完全一致。
-class _ConnectedTabSurface extends StatelessWidget {
-  const _ConnectedTabSurface({
+/// 圆角矩形胶囊标签表面：激活态与非激活态均使用 6px 四角圆角胶囊与等大 1px 边框槽位，
+/// 切换激活态时文字、图标与关闭按钮零位移；激活态填充主画布色并显示发丝线边框，非激活态透明/悬停高亮。
+class _CapsuleTabSurface extends StatelessWidget {
+  const _CapsuleTabSurface({
     required this.surfaceKey,
     required this.active,
     required this.hovered,
@@ -246,92 +245,27 @@ class _ConnectedTabSurface extends StatelessWidget {
     final Color background = active
         ? paperOrInk(context)
         : (hovered ? tabHoverSurfaceColor(context) : Colors.transparent);
-    final BorderRadius borderRadius = active
-        ? const BorderRadius.vertical(
-            top: Radius.circular(_activeTabCornerRadius),
-          )
-        : BorderRadius.circular(_inactiveTabCornerRadius);
+    final Color borderColor = active
+        ? hairlineColor(context)
+        : Colors.transparent;
 
     return Padding(
-      padding: active
-          ? const EdgeInsets.only(top: _tabTopInset)
-          : const EdgeInsets.fromLTRB(
-              2,
-              _tabTopInset,
-              2,
-              _inactiveTabBottomInset,
-            ),
-      child: CustomPaint(
-        foregroundPainter: active
-            ? _ConnectedTabBorderPainter(
-                color: hairlineColor(context),
-                radius: _activeTabCornerRadius,
-              )
-            : null,
-        child: Container(
-          key: surfaceKey,
-          clipBehavior: Clip.antiAlias,
-          decoration: BoxDecoration(
-            color: background,
-            borderRadius: borderRadius,
-          ),
-          child: Padding(
-            padding: EdgeInsets.only(
-              bottom: active ? _inactiveTabBottomInset : 0,
-            ),
-            child: child,
-          ),
+      padding: const EdgeInsets.symmetric(
+        horizontal: _tabHorizontalInset,
+        vertical: _tabVerticalInset,
+      ),
+      child: Container(
+        key: surfaceKey,
+        clipBehavior: Clip.antiAlias,
+        decoration: BoxDecoration(
+          color: background,
+          borderRadius: BorderRadius.circular(_tabCornerRadius),
+          border: Border.all(color: borderColor),
         ),
+        child: child,
       ),
     );
   }
-}
-
-/// 沿激活页签左、左上圆弧、顶、右上圆弧与右边绘制 1px 发丝线，底边留白以与正文画布融为一体。
-class _ConnectedTabBorderPainter extends CustomPainter {
-  const _ConnectedTabBorderPainter({required this.color, required this.radius});
-
-  final Color color;
-  final double radius;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    if (size.width <= 1 || size.height <= 1) return;
-    const double strokeWidth = 1.0;
-    const double half = strokeWidth / 2;
-    final double left = half;
-    final double top = half;
-    final double right = size.width - half;
-    final double bottom = size.height;
-    final double r = math.max(0, radius - half);
-
-    final Path path = Path()
-      ..moveTo(left, bottom)
-      ..lineTo(left, top + r)
-      ..arcToPoint(
-        Offset(left + r, top),
-        radius: Radius.circular(r),
-        clockwise: true,
-      )
-      ..lineTo(right - r, top)
-      ..arcToPoint(
-        Offset(right, top + r),
-        radius: Radius.circular(r),
-        clockwise: true,
-      )
-      ..lineTo(right, bottom);
-
-    final Paint paint = Paint()
-      ..color = color
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = strokeWidth;
-
-    canvas.drawPath(path, paint);
-  }
-
-  @override
-  bool shouldRepaint(_ConnectedTabBorderPainter oldDelegate) =>
-      oldDelegate.color != color || oldDelegate.radius != radius;
 }
 
 /// 固定书架标签：紧凑展示书架图标与「书架」文本，激活时与主画布连通。
@@ -393,12 +327,12 @@ class _PinnedHomeTabState extends State<_PinnedHomeTab> {
                 key: const ValueKey('tab-home'),
                 behavior: HitTestBehavior.opaque,
                 onTap: widget.disabled ? null : widget.onSelect,
-                child: _ConnectedTabSurface(
+                child: _CapsuleTabSurface(
                   surfaceKey: const ValueKey('tab-home-surface'),
                   active: active,
                   hovered: clickable && _hovered,
                   child: Padding(
-                    padding: EdgeInsets.symmetric(horizontal: active ? 12 : 10),
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
                     child: Center(
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
@@ -600,15 +534,12 @@ class _BookTabTileState extends State<_BookTabTile> {
               onExit: (e) {
                 if (isRealMousePointer(e)) setState(() => _hovered = false);
               },
-              child: _ConnectedTabSurface(
+              child: _CapsuleTabSurface(
                 surfaceKey: ValueKey('tab-book-surface-${widget.tab.bookId}'),
                 active: active,
                 hovered: !widget.disabled && _hovered,
                 child: Padding(
-                  padding: EdgeInsets.only(
-                    left: active ? 2 : 0,
-                    right: active ? 8 : 6,
-                  ),
+                  padding: const EdgeInsets.only(right: 6),
                   child: Row(children: [selectArea, closeSlot]),
                 ),
               ),

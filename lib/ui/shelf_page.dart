@@ -941,8 +941,6 @@ class _ShelfPageState extends State<ShelfPage>
                 platform: widget.platform,
                 leading: const WindowBrand(),
                 draggableLeading: true,
-                bottomLineLeftInset: kPageFrameInset + kPageFrameRadius,
-                bottomLineRightInset: kPageFrameInset + kPageFrameRadius,
               ),
             Expanded(
               child: widget.showTitleBar

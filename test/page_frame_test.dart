@@ -38,7 +38,7 @@ Future<List<Color>> _samplePixels(
 
 void main() {
   for (final mode in ['light', 'dark', 'custom']) {
-    testWidgets('所有主页面具备与标题栏连通的细圆角发丝线外框 ($mode)', (tester) async {
+    testWidgets('所有主页面具备四边闭合细圆角发丝线外框 ($mode)', (tester) async {
       final h = await widgetHarness(tester, width: 1000, height: 680);
       await tester.runAsync(() => h.app.library.createBook('外框测试书籍'));
       if (mode == 'custom') {
@@ -77,25 +77,29 @@ void main() {
       final Color trough = tabBarSurfaceColor(ctx);
       final Color canvas = paperOrInk(ctx);
 
-      // 主页书架：主页签激活，左下右及底部外框与底槽存在。
+      // 主页书架：四边均为 1px 发丝线闭合框，四角均为 8px 圆角。
       final List<Color> shelfSamples = await _samplePixels(tester, boundary, [
         const Offset(2, 300), // 左侧底槽
         const Offset(6, 300), // 左边框线 (x=6.5)
+        const Offset(500, 40), // 顶边框线 (y=40.5)
         const Offset(993, 300), // 右边框线 (x=993.5)
         const Offset(997, 300), // 右侧底槽
         const Offset(500, 673), // 底边框线 (y=673.5)
         const Offset(500, 677), // 底部底槽
+        const Offset(6, 40), // 左上圆角裁切外像素应为底槽色
         const Offset(993, 673), // 右下圆角裁切外像素应非画布色
       ]);
       expect(shelfSamples[0].toARGB32(), trough.toARGB32());
       expect(shelfSamples[1].toARGB32(), line.toARGB32());
       expect(shelfSamples[2].toARGB32(), line.toARGB32());
-      expect(shelfSamples[3].toARGB32(), trough.toARGB32());
-      expect(shelfSamples[4].toARGB32(), line.toARGB32());
-      expect(shelfSamples[5].toARGB32(), trough.toARGB32());
-      expect(shelfSamples[6].toARGB32(), isNot(canvas.toARGB32()));
+      expect(shelfSamples[3].toARGB32(), line.toARGB32());
+      expect(shelfSamples[4].toARGB32(), trough.toARGB32());
+      expect(shelfSamples[5].toARGB32(), line.toARGB32());
+      expect(shelfSamples[6].toARGB32(), trough.toARGB32());
+      expect(shelfSamples[7].toARGB32(), trough.toARGB32());
+      expect(shelfSamples[8].toARGB32(), isNot(canvas.toARGB32()));
 
-      // 打开书籍进入编辑页：新页签激活，同样被细圆角发丝线外框包裹且与标题栏衔接。
+      // 打开书籍进入编辑页：正文画布同样被四边闭合细圆角发丝线外框包裹。
       await tester.tap(find.text('外框测试书籍').first);
       await finishIo(tester, until: () => editorReady(tester));
 
@@ -106,14 +110,16 @@ void main() {
 
       final List<Color> editorSamples = await _samplePixels(tester, boundary, [
         const Offset(6, 300), // 左边框线
+        const Offset(500, 40), // 顶边框线
         const Offset(993, 300), // 右边框线
         const Offset(500, 673), // 底边框线
-        const Offset(6, 40), // 书籍页签激活时左上角圆角外不应是纯画布直角
+        const Offset(6, 40), // 左上角圆角外不应是纯画布直角
       ]);
       expect(editorSamples[0].toARGB32(), line.toARGB32());
       expect(editorSamples[1].toARGB32(), line.toARGB32());
       expect(editorSamples[2].toARGB32(), line.toARGB32());
-      expect(editorSamples[3].toARGB32(), isNot(canvas.toARGB32()));
+      expect(editorSamples[3].toARGB32(), line.toARGB32());
+      expect(editorSamples[4].toARGB32(), isNot(canvas.toARGB32()));
 
       expect(tester.takeException(), isNull);
       await finishWidget(tester, h);
@@ -153,15 +159,21 @@ void main() {
 
     final BuildContext ctx = tester.element(frameFinder);
     final List<Color> openSamples = await _samplePixels(tester, boundary, [
+      const Offset(120, 39), // 标题栏底部（侧栏上方）无横贯分隔线
+      const Offset(120, 40), // 侧栏顶部与标题栏直接融为一体
       const Offset(120, 300), // 侧栏底槽内部
       const Offset(264, 300), // 正文画布左边框线 (x=264.5)
+      const Offset(500, 40), // 正文画布顶边框线 (y=40.5)
       const Offset(1273, 300), // 正文画布右边框线
       const Offset(760, 693), // 正文画布底边框线
     ]);
     expect(openSamples[0].toARGB32(), tabBarSurfaceColor(ctx).toARGB32());
-    expect(openSamples[1].toARGB32(), hairlineColor(ctx).toARGB32());
-    expect(openSamples[2].toARGB32(), hairlineColor(ctx).toARGB32());
+    expect(openSamples[1].toARGB32(), tabBarSurfaceColor(ctx).toARGB32());
+    expect(openSamples[2].toARGB32(), tabBarSurfaceColor(ctx).toARGB32());
     expect(openSamples[3].toARGB32(), hairlineColor(ctx).toARGB32());
+    expect(openSamples[4].toARGB32(), hairlineColor(ctx).toARGB32());
+    expect(openSamples[5].toARGB32(), hairlineColor(ctx).toARGB32());
+    expect(openSamples[6].toARGB32(), hairlineColor(ctx).toARGB32());
 
     // 收起侧栏后画布左边框回到 kPageFrameInset (6px)。
     await tester.tap(find.byKey(const ValueKey('sidebar-toggle')));
@@ -203,11 +215,17 @@ void main() {
 
     final BuildContext ctx = tester.element(frameFinder);
     final List<Color> samples = await _samplePixels(tester, boundary, [
+      const Offset(120, 39), // 窄屏标题栏与侧栏之间无分隔线
+      const Offset(120, 40), // 窄屏侧栏顶部为纯底槽色
       const Offset(120, 300), // 窄屏展开后侧栏底槽
       const Offset(248, 300), // 正文画布左边框线 (x=248.5)
+      const Offset(500, 40), // 正文画布顶边框线
     ]);
     expect(samples[0].toARGB32(), tabBarSurfaceColor(ctx).toARGB32());
-    expect(samples[1].toARGB32(), hairlineColor(ctx).toARGB32());
+    expect(samples[1].toARGB32(), tabBarSurfaceColor(ctx).toARGB32());
+    expect(samples[2].toARGB32(), tabBarSurfaceColor(ctx).toARGB32());
+    expect(samples[3].toARGB32(), hairlineColor(ctx).toARGB32());
+    expect(samples[4].toARGB32(), hairlineColor(ctx).toARGB32());
 
     await tester.tap(find.byKey(const ValueKey('sidebar-toggle')));
     await tester.pumpAndSettle();

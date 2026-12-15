@@ -351,11 +351,7 @@ class _EditorPageState extends State<EditorPage> {
               child: Column(
                 children: [
                   if (widget.showTitleBar)
-                    WindowTitleBar(
-                      platform: widget.platform,
-                      bottomLineLeftInset: kPageFrameInset + kPageFrameRadius,
-                      bottomLineRightInset: kPageFrameInset + kPageFrameRadius,
-                    ),
+                    WindowTitleBar(platform: widget.platform),
                   Expanded(child: _body(constraints.maxWidth)),
                 ],
               ),

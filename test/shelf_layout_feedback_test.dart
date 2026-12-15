@@ -771,7 +771,7 @@ void main() {
 
   for (final mode in ['light', 'dark', 'custom']) {
     for (final scale in [1.0, 1.25, 1.5]) {
-      testWidgets('标题栏底线穿过所有窗口按钮及悬停按下 ($mode/$scale)', (tester) async {
+      testWidgets('标题栏无底部分隔线且窗口按钮悬停按下不遮盖页面顶框线 ($mode/$scale)', (tester) async {
         final h = await widgetHarness(tester, width: 900, height: 600);
         if (mode == 'custom') {
           final theme = h.app.settings.addCustomTheme(
@@ -792,25 +792,48 @@ void main() {
         );
         await tester.pumpAndSettle();
         final bar = find.byKey(const ValueKey('window-title-bar'));
+        final frame = find.byKey(const ValueKey('app-page-frame'));
         final barRect = tester.getRect(bar);
-        final line = hairlineColor(tester.element(bar));
-        final y = ((barRect.bottom * scale).floor() - .5) / scale;
+        final frameRect = tester.getRect(frame);
+        final line = hairlineColor(tester.element(frame));
+        final trough = tabBarSurfaceColor(tester.element(bar));
+        final yBarBottom = ((barRect.bottom * scale).floor() - .5) / scale;
+        final yFrameTop = ((frameRect.top * scale).floor() + .5) / scale;
+        final dragPoint = Offset(
+          tester.getCenter(find.byKey(const ValueKey('window-drag-area'))).dx,
+          yBarBottom,
+        );
         final points = [
           Offset(
             tester.getCenter(find.byKey(const ValueKey('window-drag-area'))).dx,
-            y,
+            yFrameTop,
           ),
           for (final id in ['minimize', 'maximize', 'close'])
-            Offset(tester.getCenter(find.byKey(ValueKey('window-$id'))).dx, y),
+            Offset(
+              tester.getCenter(find.byKey(ValueKey('window-$id'))).dx,
+              yFrameTop,
+            ),
         ];
-        Future<void> expectLine(String state) async {
-          final actual = await pixels(tester, boundary, points, scale: scale);
-          for (var i = 0; i < actual.length; i++) {
-            expect(actual[i], line, reason: '$state pixel $i');
+        Future<void> expectFrameTop(String state) async {
+          final actual = await pixels(tester, boundary, [
+            dragPoint,
+            ...points,
+          ], scale: scale);
+          expect(
+            actual.first.toARGB32(),
+            trough.toARGB32(),
+            reason: '$state titlebar bottom has no divider',
+          );
+          for (var i = 1; i < actual.length; i++) {
+            expect(
+              actual[i].toARGB32(),
+              line.toARGB32(),
+              reason: '$state frame top pixel ${i - 1}',
+            );
           }
         }
 
-        await expectLine('normal');
+        await expectFrameTop('normal');
         final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
         await mouse.addPointer(location: const Offset(5, 100));
         final close = tester.getCenter(
@@ -818,10 +841,10 @@ void main() {
         );
         await mouse.moveTo(close);
         await tester.pumpAndSettle();
-        await expectLine('hover');
+        await expectFrameTop('hover');
         await mouse.down(close);
         await tester.pump(const Duration(milliseconds: 200));
-        await expectLine('pressed');
+        await expectFrameTop('pressed');
         await mouse.moveTo(const Offset(5, 100));
         await mouse.up();
         await mouse.removePointer();

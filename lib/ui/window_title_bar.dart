@@ -3,49 +3,21 @@ import 'dart:async';
 import 'package:fluent_ui/fluent_ui.dart';
 
 import '../core/platform/platform_services.dart';
-import 'page_frame.dart';
 import 'theme/tokens.dart';
 
 const double windowTitleBarHeight = 40;
 const double _buttonWidth = 46;
 
-/// Keep one set of window buttons above Navigator's modal barriers. Page-local
-/// bars reserve that space, so dialogs never make the native window unclosable.
+/// Pass-through window shell hook; window controls are rendered inside
+/// [WindowTitleBar] so Navigator modal barriers dim them uniformly and dialogs
+/// are never occluded.
 class WindowFrame extends StatelessWidget {
   const WindowFrame({super.key, required this.platform, required this.child});
   final PlatformServices platform;
   final Widget child;
 
   @override
-  Widget build(BuildContext context) {
-    if (!platform.supportsCustomTitleBar) return child;
-    return _HostedWindowControls(
-      child: Overlay.wrap(
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            child,
-            ValueListenableBuilder<DesktopWindowState>(
-              valueListenable: platform.windowState,
-              builder: (context, state, _) => state.fullScreen
-                  ? const SizedBox.shrink()
-                  : Positioned(
-                      top: 0,
-                      right: 0,
-                      child: WindowControls(platform: platform),
-                    ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _HostedWindowControls extends InheritedWidget {
-  const _HostedWindowControls({required super.child});
-  @override
-  bool updateShouldNotify(_HostedWindowControls oldWidget) => false;
+  Widget build(BuildContext context) => child;
 }
 
 /// Captures window drag and double-click maximize without stealing focus.
@@ -81,8 +53,6 @@ class WindowTitleBar extends StatelessWidget {
     this.tabs,
     this.actions,
     this.draggableLeading = false,
-    this.bottomLineLeftInset = 0,
-    this.bottomLineRightInset = 0,
   });
 
   final PlatformServices platform;
@@ -90,75 +60,56 @@ class WindowTitleBar extends StatelessWidget {
   final Widget? tabs;
   final Widget? actions;
   final bool draggableLeading;
-  final double bottomLineLeftInset;
-  final double bottomLineRightInset;
 
   @override
-  Widget build(
-    BuildContext context,
-  ) => ValueListenableBuilder<DesktopWindowState>(
-    valueListenable: platform.windowState,
-    builder: (context, state, _) {
-      if (platform.supportsCustomTitleBar && state.fullScreen) {
-        return const SizedBox.shrink();
-      }
-      final hosted =
-          context.dependOnInheritedWidgetOfExactType<_HostedWindowControls>() !=
-          null;
-      return SizedBox(
-        key: const ValueKey('window-title-bar'),
-        height: windowTitleBarHeight,
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            ColoredBox(color: tabBarSurfaceColor(context)),
-            Positioned(
-              left: bottomLineLeftInset,
-              right: bottomLineRightInset,
-              bottom: 0,
-              height: 1,
-              child: ColoredBox(color: hairlineColor(context)),
-            ),
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                if (tabs != null)
-                  Expanded(child: tabs!)
-                else ...[
-                  if (leading != null)
-                    Padding(
-                      padding: const EdgeInsets.only(left: 6),
-                      child: Center(
-                        child: draggableLeading
-                            ? WindowDragArea(
-                                platform: platform,
-                                child: leading!,
-                              )
-                            : leading!,
+  Widget build(BuildContext context) =>
+      ValueListenableBuilder<DesktopWindowState>(
+        valueListenable: platform.windowState,
+        builder: (context, state, _) {
+          if (platform.supportsCustomTitleBar && state.fullScreen) {
+            return const SizedBox.shrink();
+          }
+          return SizedBox(
+            key: const ValueKey('window-title-bar'),
+            height: windowTitleBarHeight,
+            child: ColoredBox(
+              color: tabBarSurfaceColor(context),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (tabs != null)
+                    Expanded(child: tabs!)
+                  else ...[
+                    if (leading != null)
+                      Padding(
+                        padding: const EdgeInsets.only(left: 6),
+                        child: Center(
+                          child: draggableLeading
+                              ? WindowDragArea(
+                                  platform: platform,
+                                  child: leading!,
+                                )
+                              : leading!,
+                        ),
+                      ),
+                    Expanded(
+                      child: WindowDragArea(
+                        key: const ValueKey('window-drag-area'),
+                        platform: platform,
+                        child: const SizedBox.expand(),
                       ),
                     ),
-                  Expanded(
-                    child: WindowDragArea(
-                      key: const ValueKey('window-drag-area'),
-                      platform: platform,
-                      child: const SizedBox.expand(),
-                    ),
-                  ),
-                ],
-                ?actions,
-                if (actions != null) const SizedBox(width: 12),
-                if (platform.supportsCustomTitleBar)
-                  if (hosted)
-                    const SizedBox(width: _buttonWidth * 3)
-                  else
+                  ],
+                  ?actions,
+                  if (actions != null) const SizedBox(width: 12),
+                  if (platform.supportsCustomTitleBar)
                     WindowControls(platform: platform),
-              ],
+                ],
+              ),
             ),
-          ],
-        ),
+          );
+        },
       );
-    },
-  );
 }
 
 class WindowControls extends StatelessWidget {
@@ -172,54 +123,32 @@ class WindowControls extends StatelessWidget {
         builder: (context, state, _) => SizedBox(
           width: _buttonWidth * 3,
           height: windowTitleBarHeight,
-          child: Stack(
-            fit: StackFit.expand,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
             children: [
-              // 底部留 1px 给前景色发丝线，且最右端让位给 AppPageFrame 右上角圆弧衔接。
-              Positioned(
-                top: 0,
-                left: 0,
-                right: 0,
-                bottom: 1,
-                child: ColoredBox(
-                  color: tabBarSurfaceColor(context),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      _button(
-                        context,
-                        'minimize',
-                        '最小化',
-                        FluentIcons.chrome_minimize,
-                        platform.minimizeWindow,
-                      ),
-                      _button(
-                        context,
-                        'maximize',
-                        state.maximized ? '还原' : '最大化',
-                        state.maximized
-                            ? FluentIcons.chrome_restore
-                            : WindowsIcons.chrome_maximize,
-                        platform.toggleWindowMaximized,
-                      ),
-                      _button(
-                        context,
-                        'close',
-                        '关闭窗口',
-                        FluentIcons.chrome_close,
-                        platform.requestWindowClose,
-                        danger: true,
-                      ),
-                    ],
-                  ),
-                ),
+              _button(
+                context,
+                'minimize',
+                '最小化',
+                FluentIcons.chrome_minimize,
+                platform.minimizeWindow,
               ),
-              Positioned(
-                left: 0,
-                right: kPageFrameInset + kPageFrameRadius,
-                bottom: 0,
-                height: 1,
-                child: ColoredBox(color: hairlineColor(context)),
+              _button(
+                context,
+                'maximize',
+                state.maximized ? '还原' : '最大化',
+                state.maximized
+                    ? FluentIcons.chrome_restore
+                    : WindowsIcons.chrome_maximize,
+                platform.toggleWindowMaximized,
+              ),
+              _button(
+                context,
+                'close',
+                '关闭窗口',
+                FluentIcons.chrome_close,
+                platform.requestWindowClose,
+                danger: true,
               ),
             ],
           ),
@@ -238,7 +167,7 @@ class WindowControls extends StatelessWidget {
     style: const TooltipThemeData(preferBelow: true),
     child: SizedBox(
       width: _buttonWidth,
-      height: windowTitleBarHeight - 1,
+      height: windowTitleBarHeight,
       child: Semantics(
         label: label,
         button: true,

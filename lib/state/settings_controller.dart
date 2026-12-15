@@ -143,6 +143,13 @@ class SettingsController extends ChangeNotifier {
     double height, {
     required bool maximized,
   }) {
+    if (maximized &&
+        settings.windowWidth != null &&
+        settings.windowHeight != null) {
+      settings.windowMaximized = true;
+      _changed();
+      return;
+    }
     settings
       ..windowX = x
       ..windowY = y

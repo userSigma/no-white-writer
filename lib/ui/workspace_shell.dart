@@ -292,10 +292,6 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
             children: [
               WindowTitleBar(
                 platform: widget.platform,
-                bottomLineLeftInset: onHome
-                    ? kPageFrameInset
-                    : kPageFrameInset + kPageFrameRadius,
-                bottomLineRightInset: kPageFrameInset + kPageFrameRadius,
                 tabs: WindowTabStrip(
                   platform: widget.platform,
                   tabs: _tabs.tabs,
@@ -311,7 +307,6 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
                 child: onHome
                     ? AppPageFrame(
                         platform: widget.platform,
-                        connectTopLeft: true,
                         child: ShelfPage(
                           library: widget.library,
                           editor: widget.editor,

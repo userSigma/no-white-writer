@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:no_white_writer/app.dart';
 import 'package:no_white_writer/core/storage/atomic_file_writer.dart';
 import 'package:no_white_writer/state/export_controller.dart';
+import 'package:no_white_writer/ui/window_title_bar.dart';
 
 import 'support/fake_platform.dart';
 import 'support/widget_harness.dart';
@@ -57,7 +58,10 @@ void main() {
         response = await tester.binding.handleRequestAppExit();
       };
       await tester.pumpWidget(
-        NoWhiteWriterApp(app: h.app, home: const SizedBox()),
+        NoWhiteWriterApp(
+          app: h.app,
+          home: WindowTitleBar(platform: h.app.platform),
+        ),
       );
       await tester.pump();
       await tester.tap(close);
@@ -92,7 +96,10 @@ void main() {
       response = await tester.binding.handleRequestAppExit();
     };
     await tester.pumpWidget(
-      NoWhiteWriterApp(app: h.app, home: const SizedBox()),
+      NoWhiteWriterApp(
+        app: h.app,
+        home: WindowTitleBar(platform: h.app.platform),
+      ),
     );
     await tester.pump();
     await tester.tap(close);
@@ -142,7 +149,10 @@ void main() {
       response = await tester.binding.handleRequestAppExit();
     };
     await tester.pumpWidget(
-      NoWhiteWriterApp(app: h.app, home: const SizedBox()),
+      NoWhiteWriterApp(
+        app: h.app,
+        home: WindowTitleBar(platform: h.app.platform),
+      ),
     );
     await tester.pump();
     var done = false;
@@ -179,7 +189,10 @@ void main() {
       responses.add(await tester.binding.handleRequestAppExit());
     };
     await tester.pumpWidget(
-      NoWhiteWriterApp(app: h.app, home: const SizedBox()),
+      NoWhiteWriterApp(
+        app: h.app,
+        home: WindowTitleBar(platform: h.app.platform),
+      ),
     );
     h.app.editor.text.text = '不能丢失的草稿';
     writer.fail = true;
@@ -189,15 +202,19 @@ void main() {
         tester,
         until: () => find.text('取消退出').evaluate().isNotEmpty,
       );
-      await tester.tap(close);
+      expect(
+        find.byKey(const ValueKey('window-close')).hitTestable(),
+        findsNothing,
+      );
+      unawaited(platform.requestWindowClose());
       await finishIo(tester);
       expect(find.text('这一章还没保存成功'), findsOneWidget);
+      await tester.tap(find.text('取消退出'));
+      await finishIo(tester, until: () => responses.length == 2);
       expect(
         find.byKey(const ValueKey('window-close')).hitTestable(),
         findsOneWidget,
       );
-      await tester.tap(find.text('取消退出'));
-      await finishIo(tester, until: () => responses.length == 2);
       expect(responses, everyElement(AppExitResponse.cancel));
       expect(h.app.editor.text.text, '不能丢失的草稿');
       writer.fail = false;
