@@ -1,8 +1,11 @@
+import 'dart:ui' show PathMetric;
+
 import 'package:fluent_ui/fluent_ui.dart';
 
 import '../../core/i18n/i18n.dart';
 import '../theme/tokens.dart';
 import '../text_context_menu.dart';
+import 'color_picker_dialog.dart';
 
 /// 「新建自定义主题」对话框的返回值。
 class CustomThemeDraft {
@@ -12,21 +15,7 @@ class CustomThemeDraft {
   final String name;
 }
 
-Color? _parseHexColor(String input) {
-  String s = input.trim().replaceFirst('#', '');
-  if (s.length == 3) {
-    s = s.split('').map((String c) => c + c).join();
-  }
-  if (s.length != 6) return null;
-  final int? value = int.tryParse(s, radix: 16);
-  if (value == null) return null;
-  return Color(0xFF000000 | value);
-}
-
-String _colorHex(Color c) =>
-    c.toARGB32().toRadixString(16).padLeft(8, '0').substring(2).toUpperCase();
-
-/// 新建自定义主题：背景色 + 提示颜色（色板 + HEX 输入）+ 可选命名 + 实时预览。
+/// 新建自定义主题：背景色 + 提示颜色（色板 + 弹窗拾色器）+ 可选命名 + 实时预览。
 class CustomThemeDialog extends StatefulWidget {
   const CustomThemeDialog({super.key});
 
@@ -110,14 +99,21 @@ class _CustomThemeDialogState extends State<CustomThemeDialog> {
               ),
               const SizedBox(height: 14),
               _ColorField(
+                fieldKey: 'background',
                 label: t(context, 'settings.theme.background'),
+                pickerTitle: t(
+                  context,
+                  'settings.theme.picker.backgroundTitle',
+                ),
                 selected: _background,
                 palette: _backgroundPresets,
                 onSelected: _selectBackground,
               ),
               const SizedBox(height: 14),
               _ColorField(
+                fieldKey: 'accent',
                 label: t(context, 'settings.theme.accent'),
+                pickerTitle: t(context, 'settings.theme.picker.accentTitle'),
                 selected: _accent,
                 palette: _accentPresets,
                 onSelected: _selectAccent,
@@ -150,19 +146,20 @@ class _CustomThemeDialogState extends State<CustomThemeDialog> {
   }
 }
 
-/// 一行颜色选择：预设色板 + HEX 输入。
-///
-/// 色板点击与 HEX 输入都经 [onSelected] 上报；HEX 文本由本组件持有，
-/// 色板点击时同步重写，用户手动输入合法 HEX 时只上报、不动光标。
+/// 一行颜色选择：预设色板 + 自定义颜色方格（最多 1 个，已有则替换）+ 虚线框 `+` 按钮。
 class _ColorField extends StatefulWidget {
   const _ColorField({
+    required this.fieldKey,
     required this.label,
+    required this.pickerTitle,
     required this.selected,
     required this.palette,
     required this.onSelected,
   });
 
+  final String fieldKey;
   final String label;
+  final String pickerTitle;
   final Color selected;
   final List<Color> palette;
   final ValueChanged<Color> onSelected;
@@ -171,43 +168,36 @@ class _ColorField extends StatefulWidget {
 }
 
 class _ColorFieldState extends State<_ColorField> {
-  late final TextEditingController _hex;
+  Color? _customColor;
+  bool _customSelected = false;
 
-  @override
-  void initState() {
-    super.initState();
-    _hex = TextEditingController(text: _colorHex(widget.selected));
-    _hex.addListener(_onHex);
+  Future<void> _pickCustomColor() async {
+    final Color? picked = await showDialog<Color>(
+      context: context,
+      builder: (_) => ColorPickerDialog(
+        title: widget.pickerTitle,
+        initialColor: widget.selected,
+      ),
+    );
+    if (!mounted || picked == null) return;
+    setState(() {
+      _customColor = picked;
+      _customSelected = true;
+    });
+    widget.onSelected(picked);
   }
 
-  void _onHex() {
-    final Color? parsed = _parseHexColor(_hex.text);
-    if (parsed != null) {
-      widget.onSelected(parsed);
-    }
-  }
-
-  @override
-  void didUpdateWidget(covariant _ColorField oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    // 色板点击带来的外部换色：同步 HEX 文本。
-    if (widget.selected != oldWidget.selected &&
-        _colorHex(widget.selected) != _hex.text) {
-      _hex.text = _colorHex(widget.selected);
-    }
-  }
-
-  @override
-  void dispose() {
-    _hex.removeListener(_onHex);
-    _hex.dispose();
-    super.dispose();
-  }
-
-  Widget _swatch(Color color, Color stroke) {
-    final bool selected = color == widget.selected;
+  Widget _swatch({
+    Key? key,
+    required Color color,
+    required Color stroke,
+    required bool selected,
+    required VoidCallback onTap,
+  }) {
     return GestureDetector(
-      onTap: () => widget.onSelected(color),
+      key: key,
+      behavior: HitTestBehavior.opaque,
+      onTap: onTap,
       child: Container(
         width: 26,
         height: 26,
@@ -238,8 +228,7 @@ class _ColorFieldState extends State<_ColorField> {
   Widget build(BuildContext context) {
     final Color stroke = hairlineColor(context);
     final Color labelColor = bodyTextColor(context);
-    final bool invalid =
-        _hex.text.trim().isNotEmpty && _parseHexColor(_hex.text) == null;
+    final Color addColor = mutedTextColor(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
@@ -249,30 +238,95 @@ class _ColorFieldState extends State<_ColorField> {
           spacing: 6,
           runSpacing: 6,
           children: <Widget>[
-            for (final Color c in widget.palette) _swatch(c, stroke),
+            for (final Color c in widget.palette)
+              _swatch(
+                color: c,
+                stroke: stroke,
+                selected: !_customSelected && c == widget.selected,
+                onTap: () {
+                  if (_customSelected) setState(() => _customSelected = false);
+                  widget.onSelected(c);
+                },
+              ),
+            if (_customColor != null)
+              _swatch(
+                key: ValueKey('custom-color-swatch-${widget.fieldKey}'),
+                color: _customColor!,
+                stroke: stroke,
+                selected: _customSelected && _customColor == widget.selected,
+                onTap: () {
+                  setState(() => _customSelected = true);
+                  widget.onSelected(_customColor!);
+                },
+              ),
+            Tooltip(
+              message: t(context, 'settings.theme.picker.addTooltip'),
+              triggerMode: TooltipTriggerMode.manual,
+              child: Semantics(
+                button: true,
+                label: widget.pickerTitle,
+                child: MouseRegion(
+                  cursor: SystemMouseCursors.click,
+                  child: GestureDetector(
+                    key: ValueKey('custom-color-add-${widget.fieldKey}'),
+                    behavior: HitTestBehavior.opaque,
+                    onTap: _pickCustomColor,
+                    child: SizedBox(
+                      width: 26,
+                      height: 26,
+                      child: CustomPaint(
+                        painter: _DashedRRectBorderPainter(color: addColor),
+                        child: Center(
+                          child: Icon(
+                            FluentIcons.add,
+                            size: 12,
+                            color: addColor,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
           ],
         ),
-        const SizedBox(height: 6),
-        SizedBox(
-          width: 140,
-          child: TextBox(
-            controller: _hex,
-            contextMenuBuilder: buildAppTextContextMenu,
-            placeholder: t(context, 'settings.theme.hex.hint'),
-            onChanged: (_) => setState(() {}),
-          ),
-        ),
-        if (invalid)
-          Padding(
-            padding: const EdgeInsets.only(top: 4),
-            child: Text(
-              t(context, 'settings.theme.hex.invalid'),
-              style: TextStyle(fontSize: 11, color: dangerColor(context)),
-            ),
-          ),
       ],
     );
   }
+}
+
+class _DashedRRectBorderPainter extends CustomPainter {
+  const _DashedRRectBorderPainter({required this.color});
+
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final RRect rrect = RRect.fromRectAndRadius(
+      const Offset(0.6, 0.6) & Size(size.width - 1.2, size.height - 1.2),
+      const Radius.circular(6),
+    );
+    final Path path = Path()..addRRect(rrect);
+    final Paint paint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.2
+      ..color = color;
+    const double dash = 3.0;
+    const double gap = 2.5;
+    for (final PathMetric metric in path.computeMetrics()) {
+      double distance = 0;
+      while (distance < metric.length) {
+        final double next = (distance + dash).clamp(0.0, metric.length);
+        canvas.drawPath(metric.extractPath(distance, next), paint);
+        distance += dash + gap;
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _DashedRRectBorderPainter oldDelegate) =>
+      color != oldDelegate.color;
 }
 
 /// 用草稿主题模型推导派生色，预览正文/弱化文字/强调在背景上的观感。

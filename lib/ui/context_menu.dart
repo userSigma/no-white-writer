@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:fluent_ui/fluent_ui.dart';
 import 'package:flutter/services.dart';
 
+import 'input_mode.dart';
 import 'menu_surface.dart';
 import 'theme/tokens.dart';
 
@@ -416,7 +417,9 @@ class _MenuTreeState extends State<_MenuTree> {
           key: level.rowKeys[i],
           height: rowHeight,
           child: MouseRegion(
-            onEnter: (_) => _hoverRow(levelIndex, i),
+            onEnter: (e) {
+              if (isRealMousePointer(e)) _hoverRow(levelIndex, i);
+            },
             child: AppMenuItem(
               label: actions[i].label,
               onPressed: actions[i].enabled

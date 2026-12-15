@@ -58,10 +58,23 @@ void main() {
     expect(find.text('正文预览 Aa'), findsOneWidget);
 
     await tester.enterText(find.byType(TextBox).at(0), '纸色');
-    await tester.enterText(find.byType(TextBox).at(1), '#abc');
+    await tester.tap(find.byKey(const ValueKey('custom-color-add-background')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const ValueKey('color-picker-r')), '170');
+    await tester.enterText(find.byKey(const ValueKey('color-picker-g')), '187');
+    await tester.enterText(find.byKey(const ValueKey('color-picker-b')), '204');
     await tester.pump();
-    await tester.enterText(find.byType(TextBox).at(2), '123456');
+    await tester.tap(find.byKey(const ValueKey('color-picker-confirm')));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('custom-color-add-accent')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const ValueKey('color-picker-r')), '18');
+    await tester.enterText(find.byKey(const ValueKey('color-picker-g')), '52');
+    await tester.enterText(find.byKey(const ValueKey('color-picker-b')), '86');
     await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('color-picker-confirm')));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('创建并应用'));
     await tester.pumpAndSettle();
 

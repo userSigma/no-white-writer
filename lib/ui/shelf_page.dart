@@ -22,6 +22,8 @@ import '../state/settings_controller.dart';
 import '../state/ui_operation_guards.dart';
 import 'book_details_dialog.dart';
 import 'context_menu.dart';
+import 'context_menu_trigger.dart';
+import 'input_mode.dart';
 import 'motion.dart';
 import 'text_context_menu.dart';
 import 'editor_page.dart';
@@ -534,6 +536,7 @@ class _ShelfPageState extends State<ShelfPage> {
           child: Builder(
             builder: (anchor) => Tooltip(
               message: '排序',
+              triggerMode: TooltipTriggerMode.manual,
               child: IconButton(
                 key: const ValueKey('shelf-sort'),
                 icon: const Icon(FluentIcons.sort),
@@ -827,15 +830,17 @@ class _BookCardState extends State<_BookCard> {
     return HoverActionRegion(
       child: MouseRegion(
         cursor: SystemMouseCursors.click,
-        onEnter: (_) {
+        onEnter: (e) {
+          if (!isRealMousePointer(e)) return;
           setState(() => hover = true);
           widget.onHoverEnter();
         },
-        onExit: (_) => setState(() => hover = false),
-        child: GestureDetector(
+        onExit: (e) {
+          if (isRealMousePointer(e)) setState(() => hover = false);
+        },
+        child: ContextMenuTrigger(
           onTap: widget.onTap,
-          onSecondaryTapDown: (d) => widget.onMenu(d.globalPosition),
-          onLongPressStart: (d) => widget.onMenu(d.globalPosition),
+          onOpen: widget.onMenu,
           child: AnimatedContainer(
             duration: reducedMotion(context, motionBase),
             transform: Matrix4.translationValues(0, hover ? -3 : 0, 0),
@@ -900,6 +905,7 @@ class _BookCardState extends State<_BookCard> {
                                     alignment: Alignment.topLeft,
                                     child: Tooltip(
                                       message: widget.summary.title,
+                                      triggerMode: TooltipTriggerMode.manual,
                                       useMousePosition: false,
                                       child: Text(
                                         widget.summary.title,
@@ -951,6 +957,8 @@ class _BookCardState extends State<_BookCard> {
                                             child: Builder(
                                               builder: (buttonContext) => Tooltip(
                                                 message: '作品菜单',
+                                                triggerMode:
+                                                    TooltipTriggerMode.manual,
                                                 child: IconButton(
                                                   key: ValueKey(
                                                     'book-menu-${widget.summary.id}',

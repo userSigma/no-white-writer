@@ -1,6 +1,7 @@
 import 'package:fluent_ui/fluent_ui.dart';
 
 import '../../core/i18n/i18n.dart';
+import '../input_mode.dart';
 import '../theme/tokens.dart';
 
 enum SettingsCategory {
@@ -63,10 +64,14 @@ class _SettingsCategoriesState extends State<SettingsCategories> {
       padding: const EdgeInsets.only(bottom: 6),
       // 悬停直接跟踪鼠标，不依赖 Fluent 的焦点高亮模式。
       child: MouseRegion(
-        onEnter: (_) => _setHovered(category),
-        onHover: (_) => _setHovered(category),
-        onExit: (_) {
-          if (_hovered == category) _setHovered(null);
+        onEnter: (e) {
+          if (isRealMousePointer(e)) _setHovered(category);
+        },
+        onHover: (e) {
+          if (isRealMousePointer(e)) _setHovered(category);
+        },
+        onExit: (e) {
+          if (isRealMousePointer(e) && _hovered == category) _setHovered(null);
         },
         child: Semantics(
           selected: active,

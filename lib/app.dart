@@ -1,5 +1,5 @@
 import 'dart:async';
-import 'dart:ui' show AppExitResponse;
+import 'dart:ui' show AppExitResponse, PointerDeviceKind;
 
 import 'package:fluent_ui/fluent_ui.dart';
 
@@ -10,6 +10,7 @@ import 'core/models.dart';
 import 'core/logging/app_logger.dart';
 import 'core/platform/platform_services.dart';
 import 'state/editor_controller.dart';
+import 'ui/input_mode.dart';
 import 'ui/window_title_bar.dart';
 import 'ui/workspace_shell.dart';
 import 'ui/theme/app_font.dart';
@@ -243,6 +244,7 @@ class _NoWhiteWriterAppState extends State<NoWhiteWriterApp> {
           ? buildFluentTheme(custom)
           : buildFluentTheme(AppThemeData.dark),
       themeMode: _themeMode,
+      scrollBehavior: const _AppScrollBehavior(),
       // 语言包切换即时生效：locale 跟随当前语言包（zh-CN → zh，en → en）。
       locale: localeOfLanguageCode(app.i18n.currentCode),
       localizationsDelegates: FluentLocalizations.localizationsDelegates,
@@ -274,71 +276,76 @@ class _NoWhiteWriterAppState extends State<NoWhiteWriterApp> {
               child: I18nScope(
                 controller: app.i18n,
                 languageCode: app.i18n.currentCode,
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    WindowFrame(
-                      platform: app.platform,
-                      child: child ?? const SizedBox.shrink(),
-                    ),
-                    if (_exitMessage != null)
-                      Align(
-                        alignment: Alignment.bottomCenter,
-                        child: Padding(
-                          padding: const EdgeInsets.all(16),
-                          child: ConstrainedBox(
-                            constraints: const BoxConstraints(maxWidth: 640),
-                            child: InfoBar(
-                              title: Text(_exitMessage!),
-                              severity: InfoBarSeverity.warning,
-                              action: Button(
-                                onPressed: () =>
-                                    setState(() => _exitMessage = null),
-                                child: const Text('知道了'),
-                              ),
-                            ),
-                          ),
-                        ),
-                      )
-                    else if (_errorNotice != null)
-                      Align(
-                        alignment: Alignment.bottomCenter,
-                        child: Padding(
-                          padding: const EdgeInsets.all(16),
-                          child: ConstrainedBox(
-                            constraints: const BoxConstraints(maxWidth: 640),
-                            child: InfoBar(
-                              key: const ValueKey('app-error-notice'),
-                              title: const Text('出现异常，已记录错误日志'),
-                              severity: InfoBarSeverity.error,
-                              action: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Button(
-                                    key: const ValueKey('app-error-open-logs'),
-                                    onPressed: () => unawaited(
-                                      app.platform.revealInFileManager(
-                                        app.paths.logsDir,
-                                      ),
-                                    ),
-                                    child: const Text('打开日志目录'),
-                                  ),
-                                  const SizedBox(width: 8),
-                                  Button(
-                                    key: const ValueKey('app-error-dismiss'),
-                                    onPressed: () {
-                                      AppLogger.instance.clearUncaughtNotice();
-                                      setState(() => _errorNotice = null);
-                                    },
-                                    child: const Text('知道了'),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ),
+                child: InputModeHost(
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      WindowFrame(
+                        platform: app.platform,
+                        child: child ?? const SizedBox.shrink(),
                       ),
-                  ],
+                      if (_exitMessage != null)
+                        Align(
+                          alignment: Alignment.bottomCenter,
+                          child: Padding(
+                            padding: const EdgeInsets.all(16),
+                            child: ConstrainedBox(
+                              constraints: const BoxConstraints(maxWidth: 640),
+                              child: InfoBar(
+                                title: Text(_exitMessage!),
+                                severity: InfoBarSeverity.warning,
+                                action: Button(
+                                  onPressed: () =>
+                                      setState(() => _exitMessage = null),
+                                  child: const Text('知道了'),
+                                ),
+                              ),
+                            ),
+                          ),
+                        )
+                      else if (_errorNotice != null)
+                        Align(
+                          alignment: Alignment.bottomCenter,
+                          child: Padding(
+                            padding: const EdgeInsets.all(16),
+                            child: ConstrainedBox(
+                              constraints: const BoxConstraints(maxWidth: 640),
+                              child: InfoBar(
+                                key: const ValueKey('app-error-notice'),
+                                title: const Text('出现异常，已记录错误日志'),
+                                severity: InfoBarSeverity.error,
+                                action: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Button(
+                                      key: const ValueKey(
+                                        'app-error-open-logs',
+                                      ),
+                                      onPressed: () => unawaited(
+                                        app.platform.revealInFileManager(
+                                          app.paths.logsDir,
+                                        ),
+                                      ),
+                                      child: const Text('打开日志目录'),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Button(
+                                      key: const ValueKey('app-error-dismiss'),
+                                      onPressed: () {
+                                        AppLogger.instance
+                                            .clearUncaughtNotice();
+                                        setState(() => _errorNotice = null);
+                                      },
+                                      child: const Text('知道了'),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -360,4 +367,16 @@ class _NoWhiteWriterAppState extends State<NoWhiteWriterApp> {
           ),
     );
   }
+}
+
+class _AppScrollBehavior extends FluentScrollBehavior {
+  const _AppScrollBehavior();
+
+  @override
+  Set<PointerDeviceKind> get dragDevices => const <PointerDeviceKind>{
+    PointerDeviceKind.touch,
+    PointerDeviceKind.stylus,
+    PointerDeviceKind.invertedStylus,
+    PointerDeviceKind.trackpad,
+  };
 }

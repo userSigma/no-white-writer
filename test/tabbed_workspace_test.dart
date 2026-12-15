@@ -244,12 +244,12 @@ void main() {
     await tester.pumpAndSettle();
 
     for (final book in [a, b, c]) {
-      await tester.tap(find.byKey(const ValueKey('tab-home')));
+      await tapWithMouse(tester, find.byKey(const ValueKey('tab-home')));
       await finishIo(
         tester,
         until: () => find.text(book.title).evaluate().isNotEmpty,
       );
-      await tester.tap(find.text(book.title).first);
+      await tapWithMouse(tester, find.text(book.title).first);
       await finishIo(
         tester,
         until: () => h.app.editor.book?.id == book.id && editorReady(tester),
@@ -257,7 +257,7 @@ void main() {
     }
 
     // 激活中间标签 书二：未悬停的非激活标签 书一 的关闭按钮隐藏且拦截点击。
-    await tester.tap(find.byKey(ValueKey('tab-book-${b.id}')));
+    await tapWithMouse(tester, find.byKey(ValueKey('tab-book-${b.id}')));
     await finishIo(
       tester,
       until: () => h.app.editor.book?.id == b.id && editorReady(tester),
@@ -271,7 +271,14 @@ void main() {
     );
     expect(opacityBeforeHover.opacity, 0.0);
     expect(ignoreBeforeHover.ignoring, isTrue);
-    await tester.tapAt(tester.getCenter(closeA));
+    final Offset closeACenter = tester.getCenter(closeA);
+    final TestGesture rawMouseClick = await tester.createGesture(
+      kind: PointerDeviceKind.mouse,
+    );
+    await rawMouseClick.addPointer(location: closeACenter);
+    await rawMouseClick.down(closeACenter);
+    await rawMouseClick.up();
+    await rawMouseClick.removePointer();
     await tester.pumpAndSettle();
     expect(find.byKey(ValueKey('tab-book-${a.id}')), findsOneWidget);
 
@@ -280,7 +287,6 @@ void main() {
       kind: PointerDeviceKind.mouse,
     );
     await hoverPointer.addPointer(location: Offset.zero);
-    addTearDown(hoverPointer.removePointer);
     await hoverPointer.moveTo(
       tester.getCenter(find.byKey(ValueKey('tab-book-surface-${a.id}'))),
     );
@@ -296,6 +302,7 @@ void main() {
     await tester.tap(closeA);
     await tester.pumpAndSettle();
     await hoverPointer.moveTo(Offset.zero);
+    await hoverPointer.removePointer();
     await tester.pumpAndSettle();
     expect(find.byKey(ValueKey('tab-book-${a.id}')), findsNothing);
     expect(h.app.editor.book?.id, b.id);
@@ -505,14 +512,14 @@ void main() {
     await tester.pumpWidget(NoWhiteWriterApp(app: h.app));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('甲书').first);
+    await tapWithMouse(tester, find.text('甲书').first);
     await finishIo(
       tester,
       until: () => h.app.editor.book?.id == a.id && editorReady(tester),
     );
-    await tester.tap(find.byKey(const ValueKey('tab-home')));
+    await tapWithMouse(tester, find.byKey(const ValueKey('tab-home')));
     await finishIo(tester, until: () => find.text('乙书').evaluate().isNotEmpty);
-    await tester.tap(find.text('乙书').first);
+    await tapWithMouse(tester, find.text('乙书').first);
     await finishIo(
       tester,
       until: () => h.app.editor.book?.id == b.id && editorReady(tester),
@@ -582,7 +589,6 @@ void main() {
       kind: PointerDeviceKind.mouse,
     );
     await hoverPointer.addPointer(location: Offset.zero);
-    addTearDown(hoverPointer.removePointer);
     await hoverPointer.moveTo(tester.getCenter(surfaceAFinder));
     await tester.pumpAndSettle();
 
@@ -624,8 +630,9 @@ void main() {
 
     // 点击激活首张书籍页签（甲书）：所有页签与书名横坐标均不得发生任何位移，且甲书连通画布。
     await hoverPointer.moveTo(Offset.zero);
+    await hoverPointer.removePointer();
     await tester.pumpAndSettle();
-    await tester.tap(tabAFinder);
+    await tapWithMouse(tester, tabAFinder);
     await finishIo(
       tester,
       until: () => h.app.editor.book?.id == a.id && editorReady(tester),
@@ -640,7 +647,7 @@ void main() {
     expect(tester.getTopLeft(titleBFinder).dx, titleBLeftWhenBActive);
 
     // 点击返回书架：所有书籍页签位置依然完全不动，且书架标签顶6底40连通画布。
-    await tester.tap(find.byKey(const ValueKey('tab-home')));
+    await tapWithMouse(tester, find.byKey(const ValueKey('tab-home')));
     await finishIo(
       tester,
       until: () => find.byType(EditorPage).evaluate().isEmpty,

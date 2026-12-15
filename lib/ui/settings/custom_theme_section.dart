@@ -7,6 +7,7 @@ import '../../core/i18n/i18n.dart';
 import '../../core/models.dart';
 import '../../state/settings_controller.dart';
 import '../breakpoints.dart';
+import '../input_mode.dart';
 import '../menu_surface.dart';
 import '../motion.dart';
 import '../theme/tokens.dart';
@@ -348,7 +349,11 @@ class _ThemeSwatchCard extends StatelessWidget {
       onActivate: onTap,
       builder: (context, hovered, focused) {
         final bool actionsFull =
-            hovered || focused || selected || !Breakpoints.isLarge(context);
+            hovered ||
+            focused ||
+            selected ||
+            !Breakpoints.isLarge(context) ||
+            InputModeScope.isTouchOf(context);
         return Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,

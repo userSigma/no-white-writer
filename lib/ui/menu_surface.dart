@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:fluent_ui/fluent_ui.dart';
 
+import 'input_mode.dart';
 import 'theme/tokens.dart';
 
 /// The resting surface has no stroke. Keyboard focus remains a separate layer.
@@ -204,9 +205,15 @@ class _AppMenuItemState extends State<AppMenuItem> {
       ),
     );
     return MouseRegion(
-      onEnter: (_) => _setPointerInside(true),
-      onHover: (_) => _setPointerInside(true),
-      onExit: (_) => _setPointerInside(false),
+      onEnter: (e) {
+        if (isRealMousePointer(e)) _setPointerInside(true);
+      },
+      onHover: (e) {
+        if (isRealMousePointer(e)) _setPointerInside(true);
+      },
+      onExit: (e) {
+        if (isRealMousePointer(e)) _setPointerInside(false);
+      },
       child: MergeSemantics(
         child: Semantics(
           checked: checked,

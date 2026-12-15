@@ -53,6 +53,12 @@ const Map<String, String> _zhCn = <String, String>{
   'settings.theme.accent': '提示颜色（强调色）',
   'settings.theme.hex.hint': '如 0xFFA6402B 或 F5F0E6',
   'settings.theme.hex.invalid': 'HEX 无效：应为 6 位十六进制（可带 #）',
+  'settings.theme.picker.title': '自定义颜色',
+  'settings.theme.picker.backgroundTitle': '自定义背景颜色',
+  'settings.theme.picker.accentTitle': '自定义提示颜色',
+  'settings.theme.picker.addTooltip': '自定义颜色',
+  'settings.theme.picker.depth': '色深',
+  'settings.theme.picker.rgbInvalid': '请输入 0–255 的整数',
   'settings.theme.preview.body': '正文预览 Aa',
   'settings.theme.preview.muted': '弱化文字预览',
   'settings.theme.create.confirm': '创建并应用',
@@ -112,6 +118,8 @@ const Map<String, String> _zhCn = <String, String>{
 
   // 侧栏（书名菜单、卷/章列表）
   'sidebar.bookMenu': '书名菜单',
+  'sidebar.volumeMenu': '卷菜单',
+  'sidebar.chapterMenu': '章节菜单',
   'sidebar.newVolume': '新建卷',
   'sidebar.numberingSettings': '自动章节序号设置',
   'sidebar.empty': '还没有卷。先新建一卷，再开始写作。',
@@ -230,6 +238,12 @@ const Map<String, String> _en = <String, String>{
   'settings.theme.hex.hint': 'e.g. 0xFFA6402B or F5F0E6',
   'settings.theme.hex.invalid':
       'Invalid HEX: expected 6 hexadecimal digits (with optional #)',
+  'settings.theme.picker.title': 'Custom color',
+  'settings.theme.picker.backgroundTitle': 'Custom background color',
+  'settings.theme.picker.accentTitle': 'Custom accent color',
+  'settings.theme.picker.addTooltip': 'Custom color',
+  'settings.theme.picker.depth': 'Shade',
+  'settings.theme.picker.rgbInvalid': 'Enter integers from 0 to 255',
   'settings.theme.preview.body': 'Body preview Aa',
   'settings.theme.preview.muted': 'Muted text preview',
   'settings.theme.create.confirm': 'Create & apply',
@@ -294,6 +308,8 @@ const Map<String, String> _en = <String, String>{
 
   // Sidebar (book menu, volume/chapter list)
   'sidebar.bookMenu': 'Book menu',
+  'sidebar.volumeMenu': 'Volume menu',
+  'sidebar.chapterMenu': 'Chapter menu',
   'sidebar.newVolume': 'New volume',
   'sidebar.numberingSettings': 'Auto chapter numbering…',
   'sidebar.empty': 'No volumes yet. Create one to start writing.',

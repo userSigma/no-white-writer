@@ -279,60 +279,63 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
           if (currentId != null) unawaited(_closeBook(currentId));
         },
       },
-      child: Container(
-        color: paperOrInk(context),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            WindowTitleBar(
-              platform: widget.platform,
-              tabs: WindowTabStrip(
+      child: FocusScope(
+        autofocus: true,
+        child: Container(
+          color: paperOrInk(context),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              WindowTitleBar(
                 platform: widget.platform,
-                tabs: _tabs.tabs,
-                activeBookId: onHome ? null : activeBook?.id,
-                activeChapterTitle: _activeChapterTitle(),
-                disabled: _tabBarDisabled,
-                onSelectHome: () => unawaited(_selectHome()),
-                onSelectBook: (String id) => unawaited(_selectBook(id)),
-                onCloseBook: (String id) => unawaited(_closeBook(id)),
+                tabs: WindowTabStrip(
+                  platform: widget.platform,
+                  tabs: _tabs.tabs,
+                  activeBookId: onHome ? null : activeBook?.id,
+                  activeChapterTitle: _activeChapterTitle(),
+                  disabled: _tabBarDisabled,
+                  onSelectHome: () => unawaited(_selectHome()),
+                  onSelectBook: (String id) => unawaited(_selectBook(id)),
+                  onCloseBook: (String id) => unawaited(_closeBook(id)),
+                ),
               ),
-            ),
-            Expanded(
-              child: onHome
-                  ? ShelfPage(
-                      library: widget.library,
-                      editor: widget.editor,
-                      exporter: widget.exporter,
-                      settings: widget.settings,
-                      i18n: widget.i18n,
-                      platform: widget.platform,
-                      paths: widget.paths,
-                      uiGuards: widget.uiGuards,
-                      autoOpenSettings:
-                          !_autoSettingsConsumed && widget.autoOpenSettings,
-                      recoveredChapterCount: _recoveryConsumed
-                          ? 0
-                          : widget.recoveredChapterCount,
-                      showTitleBar: false,
-                      onOpenBook: _openBook,
-                    )
-                  : EditorPage(
-                      key: ValueKey('editor-tab-${activeBook!.id}'),
-                      library: widget.library,
-                      editor: widget.editor,
-                      exporter: widget.exporter,
-                      settings: widget.settings,
-                      i18n: widget.i18n,
-                      platform: widget.platform,
-                      paths: widget.paths,
-                      uiGuards: widget.uiGuards,
-                      recoveredChapterCount: widget.recoveredChapterCount,
-                      book: activeBook,
-                      showTitleBar: false,
-                      onRequestBack: _selectHome,
-                    ),
-            ),
-          ],
+              Expanded(
+                child: onHome
+                    ? ShelfPage(
+                        library: widget.library,
+                        editor: widget.editor,
+                        exporter: widget.exporter,
+                        settings: widget.settings,
+                        i18n: widget.i18n,
+                        platform: widget.platform,
+                        paths: widget.paths,
+                        uiGuards: widget.uiGuards,
+                        autoOpenSettings:
+                            !_autoSettingsConsumed && widget.autoOpenSettings,
+                        recoveredChapterCount: _recoveryConsumed
+                            ? 0
+                            : widget.recoveredChapterCount,
+                        showTitleBar: false,
+                        onOpenBook: _openBook,
+                      )
+                    : EditorPage(
+                        key: ValueKey('editor-tab-${activeBook!.id}'),
+                        library: widget.library,
+                        editor: widget.editor,
+                        exporter: widget.exporter,
+                        settings: widget.settings,
+                        i18n: widget.i18n,
+                        platform: widget.platform,
+                        paths: widget.paths,
+                        uiGuards: widget.uiGuards,
+                        recoveredChapterCount: widget.recoveredChapterCount,
+                        book: activeBook,
+                        showTitleBar: false,
+                        onRequestBack: _selectHome,
+                      ),
+              ),
+            ],
+          ),
         ),
       ),
     );

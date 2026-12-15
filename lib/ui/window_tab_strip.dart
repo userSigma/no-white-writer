@@ -6,6 +6,7 @@ import 'package:flutter/gestures.dart'
 
 import '../core/platform/platform_services.dart';
 import '../state/workspace_tabs_controller.dart';
+import 'input_mode.dart';
 import 'motion.dart';
 import 'theme/tokens.dart';
 import 'window_title_bar.dart';
@@ -375,14 +376,19 @@ class _PinnedHomeTabState extends State<_PinnedHomeTab> {
           excludeSemantics: true,
           child: Tooltip(
             message: label,
+            triggerMode: TooltipTriggerMode.manual,
             excludeFromSemantics: true,
             style: const TooltipThemeData(preferBelow: true),
             child: MouseRegion(
               cursor: clickable
                   ? SystemMouseCursors.click
                   : SystemMouseCursors.basic,
-              onEnter: (_) => setState(() => _hovered = true),
-              onExit: (_) => setState(() => _hovered = false),
+              onEnter: (e) {
+                if (isRealMousePointer(e)) setState(() => _hovered = true);
+              },
+              onExit: (e) {
+                if (isRealMousePointer(e)) setState(() => _hovered = false);
+              },
               child: GestureDetector(
                 key: const ValueKey('tab-home'),
                 behavior: HitTestBehavior.opaque,
@@ -475,7 +481,8 @@ class _BookTabTileState extends State<_BookTabTile> {
   Widget build(BuildContext context) {
     final Color border = hairlineColor(context);
     final bool active = widget.active;
-    final bool showClose = active || _hovered || _closeHovered;
+    final bool isTouch = InputModeScope.isTouchOf(context);
+    final bool showClose = active || _hovered || _closeHovered || isTouch;
 
     final Widget closeButton = Semantics(
       button: true,
@@ -483,21 +490,26 @@ class _BookTabTileState extends State<_BookTabTile> {
       excludeSemantics: true,
       child: Tooltip(
         message: '关闭标签页',
+        triggerMode: TooltipTriggerMode.manual,
         excludeFromSemantics: true,
         style: const TooltipThemeData(preferBelow: true),
         child: MouseRegion(
           cursor: widget.disabled
               ? SystemMouseCursors.basic
               : SystemMouseCursors.click,
-          onEnter: (_) => setState(() => _closeHovered = true),
-          onExit: (_) => setState(() => _closeHovered = false),
+          onEnter: (e) {
+            if (isRealMousePointer(e)) setState(() => _closeHovered = true);
+          },
+          onExit: (e) {
+            if (isRealMousePointer(e)) setState(() => _closeHovered = false);
+          },
           child: GestureDetector(
             key: ValueKey('tab-close-${widget.tab.bookId}'),
             behavior: HitTestBehavior.opaque,
             onTap: widget.disabled ? null : widget.onClose,
             child: Container(
-              width: 20,
-              height: 20,
+              width: isTouch ? 28 : 20,
+              height: isTouch ? 28 : 20,
               alignment: Alignment.center,
               decoration: BoxDecoration(
                 color: _closeHovered
@@ -535,6 +547,7 @@ class _BookTabTileState extends State<_BookTabTile> {
         excludeSemantics: true,
         child: Tooltip(
           message: widget.tooltip,
+          triggerMode: TooltipTriggerMode.manual,
           excludeFromSemantics: true,
           style: const TooltipThemeData(preferBelow: true),
           child: GestureDetector(
@@ -581,8 +594,12 @@ class _BookTabTileState extends State<_BookTabTile> {
               cursor: widget.disabled
                   ? SystemMouseCursors.basic
                   : SystemMouseCursors.click,
-              onEnter: (_) => setState(() => _hovered = true),
-              onExit: (_) => setState(() => _hovered = false),
+              onEnter: (e) {
+                if (isRealMousePointer(e)) setState(() => _hovered = true);
+              },
+              onExit: (e) {
+                if (isRealMousePointer(e)) setState(() => _hovered = false);
+              },
               child: _ConnectedTabSurface(
                 surfaceKey: ValueKey('tab-book-surface-${widget.tab.bookId}'),
                 active: active,

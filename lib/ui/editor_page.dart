@@ -19,6 +19,7 @@ import '../state/ui_operation_guards.dart';
 import '../state/workspace_controller.dart';
 import 'chapter_pane.dart';
 import 'format.dart';
+import 'input_mode.dart';
 import 'settings_menu.dart';
 import 'shelf_page.dart';
 import 'sidebar_toggle_button.dart';
@@ -341,41 +342,52 @@ class _EditorPageState extends State<EditorPage> {
         ignoring: !_paneOpen,
         child: ExcludeFocus(
           excluding: !_paneOpen,
-          child: Container(
-            key: const ValueKey('chapter-pane-frame'),
-            decoration: BoxDecoration(
-              color: isWidePush
-                  ? troughSurfaceColor(context)
-                  : menuSurfaceColor(context),
-              border: Border(right: BorderSide(color: hairlineColor(context))),
-              boxShadow: isWidePush
-                  ? null
-                  : const [
-                      BoxShadow(
-                        color: Color(0x22000000),
-                        blurRadius: 14,
-                        offset: Offset(4, 0),
-                      ),
-                    ],
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Expanded(
-                  child: ChapterPane(
-                    key: const ValueKey('chapter-pane-host'),
-                    workspace: workspace,
-                    expanded: _expanded,
-                    onCreated: _created,
-                    draft: _paneDraft,
-                    exporter: widget.exporter,
-                    selectDirectory: widget.platform.selectDirectory,
-                    fallbackExportDirectory: widget.paths.documentsRoot.path,
-                    revealPath: widget.platform.revealInFileManager,
-                  ),
+          child: GestureDetector(
+            onHorizontalDragEnd: (!isWidePush && _paneOpen && !workspace.moving)
+                ? (details) {
+                    if ((details.primaryVelocity ?? 0) < -250) {
+                      _closePane();
+                    }
+                  }
+                : null,
+            child: Container(
+              key: const ValueKey('chapter-pane-frame'),
+              decoration: BoxDecoration(
+                color: isWidePush
+                    ? troughSurfaceColor(context)
+                    : menuSurfaceColor(context),
+                border: Border(
+                  right: BorderSide(color: hairlineColor(context)),
                 ),
-                _footer(context),
-              ],
+                boxShadow: isWidePush
+                    ? null
+                    : const [
+                        BoxShadow(
+                          color: Color(0x22000000),
+                          blurRadius: 14,
+                          offset: Offset(4, 0),
+                        ),
+                      ],
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Expanded(
+                    child: ChapterPane(
+                      key: const ValueKey('chapter-pane-host'),
+                      workspace: workspace,
+                      expanded: _expanded,
+                      onCreated: _created,
+                      draft: _paneDraft,
+                      exporter: widget.exporter,
+                      selectDirectory: widget.platform.selectDirectory,
+                      fallbackExportDirectory: widget.paths.documentsRoot.path,
+                      revealPath: widget.platform.revealInFileManager,
+                    ),
+                  ),
+                  _footer(context),
+                ],
+              ),
             ),
           ),
         ),
@@ -418,6 +430,22 @@ class _EditorPageState extends State<EditorPage> {
                       right: 16,
                       bottom: 12,
                       child: _compactStatus(context),
+                    ),
+                  if (!_paneOpen && InputModeScope.isTouchOf(context))
+                    Positioned(
+                      left: 0,
+                      top: 52,
+                      bottom: 0,
+                      width: 18,
+                      child: GestureDetector(
+                        key: const ValueKey('sidebar-touch-edge'),
+                        behavior: HitTestBehavior.translucent,
+                        onHorizontalDragEnd: (details) {
+                          if ((details.primaryVelocity ?? 0) > 250) {
+                            _openPane();
+                          }
+                        },
+                      ),
                     ),
                 ],
               ),
