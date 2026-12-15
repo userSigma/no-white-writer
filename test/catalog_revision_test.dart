@@ -128,10 +128,10 @@ void main() {
       find.byKey(ValueKey('select-chapter-${v.chapters.first.id}')),
     );
     await finishIo(tester, until: () => editorReady(tester));
-    expect(find.byKey(const ValueKey('chapter-pane-barrier')), findsOneWidget);
+    expect(find.byKey(const ValueKey('chapter-pane-frame')), findsOneWidget);
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('chapter-pane-barrier')), findsNothing);
+    expect(find.byKey(const ValueKey('chapter-pane-frame')), findsNothing);
     tester.view.physicalSize = const Size(1280, 820);
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('add-volume')), findsNothing);

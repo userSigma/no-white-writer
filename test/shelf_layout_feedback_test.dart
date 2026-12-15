@@ -143,7 +143,14 @@ void main() {
         final action = find.byKey(ValueKey(key));
         expect(tester.getSize(action), const Size(32, 32));
         final style = tester.widget<IconButton>(action).style!;
-        expect(style.backgroundColor!.resolve({}), Colors.transparent);
+        final Color hover = hoverSurfaceColor(tester.element(action));
+        final Color idle = style.backgroundColor!.resolve({})!;
+        expect(idle.a, 0);
+        expect(
+          Color.lerp(idle, hover, 0.5)!.toARGB32(),
+          hover.withValues(alpha: 0.5).toARGB32(),
+          reason: '常态透明底色与悬停色同 RGB 通道，移入移出不产生暗色脉冲',
+        );
         expect(
           (style.shape!.resolve({})! as OutlinedBorder).side,
           BorderSide.none,
@@ -180,23 +187,40 @@ void main() {
         )
         .left;
 
-    // 点击按钮触发展开动画：中间帧可见图标向左移动且尺寸由 16 向 13 收敛。
+    // 点击按钮触发拉开式展开动画：右边框固定在终态右边缘，左边框持续左推并带领完整上下边框延伸，同时图标左移缩小。
     await tester.tap(searchBtn);
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 90));
+    await tester.pump(const Duration(milliseconds: 50));
+    final frameFinder = find.byKey(const ValueKey('shelf-search-frame'));
     final animIconFinder = find.byKey(const ValueKey('shelf-search-anim-icon'));
+    expect(frameFinder, findsOneWidget);
     expect(animIconFinder, findsOneWidget);
+    final Rect midFrameRect = tester.getRect(frameFinder);
+    final BoxDecoration midDecor =
+        tester.widget<DecoratedBox>(frameFinder).decoration as BoxDecoration;
+    expect(midFrameRect.right, closeTo(btnRect.right, 0.5));
+    expect(midFrameRect.left, lessThan(btnRect.left));
+    expect((midDecor.border! as Border).top.color.a, closeTo(1.0, 0.01));
     final Icon midIcon = tester.widget<Icon>(animIconFinder);
     expect(midIcon.size!, lessThan(16.0));
     expect(midIcon.size!, greaterThan(13.0));
-    expect(tester.getRect(animIconFinder).left, lessThan(initialIconLeft));
+    final double midIconLeft = tester.getRect(animIconFinder).left;
+    expect(midIconLeft, lessThan(initialIconLeft));
+
+    await tester.pump(const Duration(milliseconds: 60));
+    final Rect laterFrameRect = tester.getRect(frameFinder);
+    expect(laterFrameRect.right, closeTo(btnRect.right, 0.5));
+    expect(laterFrameRect.left, lessThan(midFrameRect.left));
+    expect(tester.getRect(animIconFinder).left, lessThan(midIconLeft));
 
     await tester.pumpAndSettle();
     final search = find.byKey(const ValueKey('shelf-search'));
     expect(search, findsOneWidget);
     expect(find.byKey(const ValueKey('shelf-search-button')), findsNothing);
-    final Size expandedSize = tester.getSize(search);
+    final Rect expandedRect = tester.getRect(search);
+    final Size expandedSize = expandedRect.size;
     expect(expandedSize, Size(210, btnRect.height));
+    expect(expandedRect.right, closeTo(btnRect.right, 0.5));
 
     final box = tester.widget<TextBox>(search);
     expect(box.maxLines, 1);

@@ -103,15 +103,19 @@ void main() {
       await finishWidget(tester, h);
     }
 
-    // 窄屏 900：248px 浮层抽屉 + menuSurfaceColor + 柔和阴影 + 遮罩，正文位置不变。
+    // 窄屏 900：同样作为左侧圆角外框自然延伸，使用 tabBarSurfaceColor、无边框阴影与遮罩。
     {
       final h = await widgetHarness(tester);
       final book = await _openBook(tester, h);
       await _pumpEditor(tester, h, book, size: const Size(900, 700));
       final title = find.byKey(const ValueKey('chapter-title'));
       final body = find.byKey(const ValueKey('chapter-body'));
-      final titleBefore = tester.getRect(title);
-      final bodyBefore = tester.getRect(body);
+      final pageFrame = find.byKey(const ValueKey('app-page-frame'));
+      expect(tester.getRect(pageFrame).left, kPageFrameInset);
+      final double collapsedCenter =
+          (kPageFrameInset + (900 - kPageFrameInset)) / 2;
+      expect(tester.getRect(title).center.dx, closeTo(collapsedCenter, 0.5));
+      expect(tester.getRect(body).center.dx, closeTo(collapsedCenter, 0.5));
       final toggle = find.byKey(const ValueKey('sidebar-toggle'));
       await tester.tap(toggle);
       await tester.pump();
@@ -119,8 +123,8 @@ void main() {
       final frame = find.byKey(const ValueKey('chapter-pane-frame'));
       expect(tester.getRect(frame).left, lessThan(0));
       expect(tester.getRect(frame).right, greaterThan(0));
-      expect(tester.getRect(title), titleBefore);
-      expect(tester.getRect(body), bodyBefore);
+      expect(tester.getRect(pageFrame).left, greaterThan(kPageFrameInset));
+      expect(tester.getRect(pageFrame).left, lessThan(248));
       await tester.pumpAndSettle();
       final pane = tester.getRect(frame);
       final bar = tester.getRect(
@@ -129,20 +133,24 @@ void main() {
       expect(pane.width, 248);
       expect(pane.topLeft, bar.bottomLeft);
       expect(pane.bottom, 700);
-      expect(
-        find.byKey(const ValueKey('chapter-pane-barrier')),
-        findsOneWidget,
-      );
+      expect(find.byKey(const ValueKey('chapter-pane-barrier')), findsNothing);
       final decoration =
           tester.widget<Container>(frame).decoration! as BoxDecoration;
-      expect(decoration.color, menuSurfaceColor(tester.element(frame)));
-      expect(decoration.boxShadow, isNotEmpty);
-      expect(tester.getRect(title), titleBefore);
-      expect(tester.getRect(body), bodyBefore);
+      expect(decoration.color, tabBarSurfaceColor(tester.element(frame)));
+      expect(decoration.border, isNull);
+      expect(
+        decoration.boxShadow == null || decoration.boxShadow!.isEmpty,
+        isTrue,
+      );
+      expect(tester.getRect(pageFrame).left, 248);
+      final double openCenter = (248 + (900 - kPageFrameInset)) / 2;
+      expect(tester.getRect(title).center.dx, closeTo(openCenter, 0.5));
+      expect(tester.getRect(body).center.dx, closeTo(openCenter, 0.5));
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pumpAndSettle();
       expect(frame, findsNothing);
-      expect(tester.getRect(body), bodyBefore);
+      expect(tester.getRect(pageFrame).left, kPageFrameInset);
+      expect(tester.getRect(body).center.dx, closeTo(collapsedCenter, 0.5));
       await finishWidget(tester, h);
     }
   });
@@ -277,17 +285,17 @@ void main() {
     expect(box.width, lessThanOrEqualTo(900));
     expect(box.height, lessThanOrEqualTo(700));
 
-    // 无内联编辑时，普通 Escape 关闭浮层。
+    // 无内联编辑时，普通 Escape 收起侧栏。
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await finishIo(
       tester,
       until: () =>
-          find.byKey(const ValueKey('chapter-pane-barrier')).evaluate().isEmpty,
+          find.byKey(const ValueKey('chapter-pane-frame')).evaluate().isEmpty,
     );
-    expect(find.byKey(const ValueKey('chapter-pane-barrier')), findsNothing);
+    expect(find.byKey(const ValueKey('chapter-pane-frame')), findsNothing);
     expect(book.volumes.first.title, '未命名卷');
 
-    // 重新打开：真实内联卷名草稿点遮罩关闭时先提交，不丢字。
+    // 重新打开：真实内联卷名草稿通过切换按钮收起时先提交，不丢字。
     await tester.tap(find.byKey(const ValueKey('sidebar-toggle')));
     await tester.pumpAndSettle();
     final volume = book.volumes.first;
@@ -301,15 +309,14 @@ void main() {
     final input = find.byKey(ValueKey('volume-name-${volume.id}'));
     expect(input, findsOneWidget);
     await tester.enterText(input, '窄窗卷名');
-    // 点左侧目录之外，遮罩关闭目录并先保存卷名。
-    await tester.tapAt(const Offset(400, 300));
+    await tester.tap(find.byKey(const ValueKey('sidebar-toggle')));
     await finishIo(
       tester,
       until: () =>
-          find.byKey(const ValueKey('chapter-pane-barrier')).evaluate().isEmpty,
+          find.byKey(const ValueKey('chapter-pane-frame')).evaluate().isEmpty,
     );
     expect(book.volumes.first.title, '窄窗卷名');
-    expect(find.byKey(const ValueKey('chapter-pane-barrier')), findsNothing);
+    expect(find.byKey(const ValueKey('chapter-pane-frame')), findsNothing);
     await finishWidget(tester, h);
   });
 

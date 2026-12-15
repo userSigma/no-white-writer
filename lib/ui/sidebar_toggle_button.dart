@@ -39,13 +39,14 @@ class _SidebarToggleButtonState extends State<SidebarToggleButton> {
     final bool active = !widget.disabled && (_hovered || _focused || _pressed);
     final String label = widget.expanded ? '收起目录侧栏' : '展开目录侧栏';
     final Duration duration = reducedMotion(context, motionFast);
+    final Color hover = hoverSurfaceColor(context);
     final Color backgroundColor = widget.disabled
-        ? Colors.transparent
+        ? hover.withValues(alpha: 0)
         : _pressed
         ? activeSurfaceColor(context)
         : (_hovered || _focused)
-        ? hoverSurfaceColor(context)
-        : Colors.transparent;
+        ? hover
+        : hover.withValues(alpha: 0);
     final Color iconColor = widget.disabled
         ? mutedTextColor(context).withValues(alpha: 0.45)
         : active

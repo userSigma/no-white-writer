@@ -220,11 +220,13 @@ void main() {
     // 窄屏平板模式：左滑关闭侧栏抽屉，从左边缘右滑重新打开
     tester.view.physicalSize = const Size(960, 820);
     await tester.pumpAndSettle();
-    await touchTapAt(
-      tester,
-      tester.getCenter(find.byKey(const ValueKey('sidebar-toggle'))),
-    );
-    expect(find.byKey(const ValueKey('chapter-pane-barrier')), findsOneWidget);
+    if (find.byKey(const ValueKey('chapter-pane-frame')).evaluate().isEmpty) {
+      await touchTapAt(
+        tester,
+        tester.getCenter(find.byKey(const ValueKey('sidebar-toggle'))),
+      );
+    }
+    expect(find.byKey(const ValueKey('chapter-pane-frame')), findsOneWidget);
 
     await tester.fling(
       find.byKey(const ValueKey('chapter-pane-frame')),
@@ -232,13 +234,13 @@ void main() {
       1000,
     );
     await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('chapter-pane-barrier')), findsNothing);
+    expect(find.byKey(const ValueKey('chapter-pane-frame')), findsNothing);
 
     final Finder edgeStrip = find.byKey(const ValueKey('sidebar-touch-edge'));
     expect(edgeStrip, findsOneWidget);
     await tester.fling(edgeStrip, const Offset(160, 0), 1000);
     await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('chapter-pane-barrier')), findsOneWidget);
+    expect(find.byKey(const ValueKey('chapter-pane-frame')), findsOneWidget);
 
     await finishWidget(tester, h);
   });

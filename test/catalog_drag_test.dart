@@ -166,10 +166,7 @@ void main() {
       if (width < 1000) {
         await tester.sendKeyEvent(LogicalKeyboardKey.escape);
         await tester.pumpAndSettle();
-        expect(
-          find.byKey(const ValueKey('chapter-pane-barrier')),
-          findsNothing,
-        );
+        expect(find.byKey(const ValueKey('chapter-pane-frame')), findsNothing);
       }
       await finishWidget(tester, h);
     });

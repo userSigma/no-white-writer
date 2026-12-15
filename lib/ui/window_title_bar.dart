@@ -258,7 +258,10 @@ class WindowControls extends StatelessWidget {
                     ? AppColors.windowDangerHover
                     : bodyTextColor(context).withValues(alpha: .07);
               }
-              return Colors.transparent;
+              return (danger
+                      ? AppColors.windowDangerHover
+                      : bodyTextColor(context))
+                  .withValues(alpha: 0);
             }),
             foregroundColor: WidgetStateProperty.resolveWith(
               (states) => danger && (states.isHovered || states.isPressed)

@@ -169,4 +169,49 @@ void main() {
     expect(tester.getRect(frameFinder).left, kPageFrameInset);
     await finishWidget(tester, h);
   });
+
+  testWidgets('窄屏编辑页展开侧栏时同样作为左侧圆角外框自然延伸，无暗色遮罩与白卡片', (tester) async {
+    final h = await widgetHarness(tester, width: 900, height: 700);
+    await tester.runAsync(() => h.app.library.createBook('窄屏延伸测试'));
+    final boundary = GlobalKey();
+    await tester.pumpWidget(
+      RepaintBoundary(
+        key: boundary,
+        child: NoWhiteWriterApp(app: h.app),
+      ),
+    );
+    await finishIo(
+      tester,
+      until: () => find.text('窄屏延伸测试').evaluate().isNotEmpty,
+    );
+
+    await tester.tap(find.text('窄屏延伸测试').first);
+    await finishIo(tester, until: () => editorReady(tester));
+
+    final frameFinder = find.byKey(const ValueKey('app-page-frame'));
+    expect(tester.getRect(frameFinder).left, kPageFrameInset);
+
+    await tester.tap(find.byKey(const ValueKey('sidebar-toggle')));
+    await tester.pumpAndSettle();
+
+    final paneFinder = find.byKey(const ValueKey('chapter-pane-frame'));
+    expect(paneFinder, findsOneWidget);
+    expect(find.byKey(const ValueKey('chapter-pane-barrier')), findsNothing);
+    expect(tester.getRect(paneFinder).left, 0);
+    expect(tester.getRect(paneFinder).right, 248);
+    expect(tester.getRect(frameFinder).left, 248);
+
+    final BuildContext ctx = tester.element(frameFinder);
+    final List<Color> samples = await _samplePixels(tester, boundary, [
+      const Offset(120, 300), // 窄屏展开后侧栏底槽
+      const Offset(248, 300), // 正文画布左边框线 (x=248.5)
+    ]);
+    expect(samples[0].toARGB32(), tabBarSurfaceColor(ctx).toARGB32());
+    expect(samples[1].toARGB32(), hairlineColor(ctx).toARGB32());
+
+    await tester.tap(find.byKey(const ValueKey('sidebar-toggle')));
+    await tester.pumpAndSettle();
+    expect(tester.getRect(frameFinder).left, kPageFrameInset);
+    await finishWidget(tester, h);
+  });
 }

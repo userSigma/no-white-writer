@@ -403,15 +403,7 @@ void main() {
       );
       expect(v.title, '未命名卷');
       Future<void> closePane() async {
-        if (width >= 1200) {
-          await tester.tap(find.byKey(const ValueKey('sidebar-toggle')));
-        } else {
-          // 点击左侧目录外的遮罩，触发关闭而不点到目录内容。
-          final pane = tester.getRect(
-            find.byKey(const ValueKey('chapter-pane-frame')),
-          );
-          await tester.tapAt(pane.centerRight + const Offset(20, 0));
-        }
+        await tester.tap(find.byKey(const ValueKey('sidebar-toggle')));
         await tester.pumpAndSettle();
       }
 

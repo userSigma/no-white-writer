@@ -282,19 +282,17 @@ void main() {
         ),
       );
       await finishIo(tester, until: () => editorReady(tester));
-      final Finder paneBarrier = find.byKey(
-        const ValueKey('chapter-pane-barrier'),
-      );
+      final Finder paneFrame = find.byKey(const ValueKey('chapter-pane-frame'));
 
       Future<void> openPane() async {
-        if (width < 1200 && paneBarrier.evaluate().isEmpty) {
+        if (width < 1200 && paneFrame.evaluate().isEmpty) {
           await tester.tap(find.byKey(const ValueKey('sidebar-toggle')));
           await tester.pumpAndSettle();
         }
       }
 
       Future<void> closePane() async {
-        if (width < 1000 && paneBarrier.evaluate().isNotEmpty) {
+        if (width < 1000 && paneFrame.evaluate().isNotEmpty) {
           await tester.sendKeyEvent(LogicalKeyboardKey.escape);
           await tester.pumpAndSettle();
         }

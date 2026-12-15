@@ -436,77 +436,80 @@ class _ShelfPageState extends State<ShelfPage>
     }
   }
 
-  Widget _searchBox(BuildContext context, {bool hidePrefixIcon = false}) =>
-      TextBox(
-        key: const ValueKey('shelf-search'),
-        controller: _searchController,
-        focusNode: _searchFocus,
-        maxLines: 1,
-        expands: false,
-        contextMenuBuilder: buildAppTextContextMenu,
-        decoration: WidgetStateProperty.resolveWith(
-          (states) => BoxDecoration(
-            color: cardSurfaceColor(context),
-            borderRadius: BorderRadius.circular(8),
-            border: Border.all(
-              color: states.contains(WidgetState.focused)
-                  ? accentColor(context)
-                  : hairlineColor(context),
-            ),
-          ),
-        ),
-        unfocusedColor: Colors.transparent,
-        highlightColor: Colors.transparent,
-        placeholder: '搜索作品',
-        placeholderStyle: TextStyle(
-          fontSize: 12.5,
-          color: hintTextColor(context),
-        ),
-        style: TextStyle(fontSize: 13, color: bodyTextColor(context)),
-        prefix: Padding(
-          padding: const EdgeInsets.only(left: 10),
-          child: Visibility(
-            visible: !hidePrefixIcon,
-            maintainSize: true,
-            maintainAnimation: true,
-            maintainState: true,
-            child: Icon(
-              FluentIcons.search,
-              size: 13,
-              color: mutedTextColor(context),
-            ),
-          ),
-        ),
-        suffix: _query.isEmpty
-            ? null
-            : Padding(
-                padding: const EdgeInsets.only(right: 4),
-                child: IconButton(
-                  key: const ValueKey('shelf-search-clear'),
-                  style: ButtonStyle(
-                    padding: const WidgetStatePropertyAll(EdgeInsets.all(4)),
-                    backgroundColor: WidgetStateProperty.resolveWith(
-                      (states) => states.contains(WidgetState.hovered)
-                          ? hoverSurfaceColor(context)
-                          : Colors.transparent,
-                    ),
-                  ),
-                  icon: Icon(
-                    FluentIcons.chrome_close,
-                    size: 10,
-                    color: mutedTextColor(context),
-                  ),
-                  onPressed: _clearSearch,
-                ),
+  Widget _searchBox(
+    BuildContext context, {
+    bool hidePrefixIcon = false,
+    bool borderless = false,
+  }) => TextBox(
+    key: const ValueKey('shelf-search'),
+    controller: _searchController,
+    focusNode: _searchFocus,
+    maxLines: 1,
+    expands: false,
+    contextMenuBuilder: buildAppTextContextMenu,
+    decoration: borderless
+        ? const WidgetStatePropertyAll(BoxDecoration())
+        : WidgetStateProperty.resolveWith(
+            (states) => BoxDecoration(
+              color: cardSurfaceColor(context),
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(
+                color: states.contains(WidgetState.focused)
+                    ? accentColor(context)
+                    : hairlineColor(context),
               ),
-        padding: const EdgeInsets.fromLTRB(8, 5, 8, 5),
-        textAlignVertical: TextAlignVertical.center,
-        onChanged: (value) => setState(() {
-          _query = value;
-          _selected = 0;
-          _keyboardNavigating = false;
-        }),
-      );
+            ),
+          ),
+    unfocusedColor: Colors.transparent,
+    highlightColor: Colors.transparent,
+    placeholder: '搜索作品',
+    placeholderStyle: TextStyle(fontSize: 12.5, color: hintTextColor(context)),
+    style: TextStyle(fontSize: 13, color: bodyTextColor(context)),
+    prefix: Padding(
+      padding: const EdgeInsets.only(left: 10),
+      child: Visibility(
+        visible: !hidePrefixIcon,
+        maintainSize: true,
+        maintainAnimation: true,
+        maintainState: true,
+        child: Icon(
+          FluentIcons.search,
+          size: 13,
+          color: mutedTextColor(context),
+        ),
+      ),
+    ),
+    suffix: _query.isEmpty
+        ? null
+        : Padding(
+            padding: const EdgeInsets.only(right: 4),
+            child: IconButton(
+              key: const ValueKey('shelf-search-clear'),
+              style: ButtonStyle(
+                padding: const WidgetStatePropertyAll(EdgeInsets.all(4)),
+                backgroundColor: WidgetStateProperty.resolveWith((states) {
+                  final Color hover = hoverSurfaceColor(context);
+                  return states.contains(WidgetState.hovered)
+                      ? hover
+                      : hover.withValues(alpha: 0);
+                }),
+              ),
+              icon: Icon(
+                FluentIcons.chrome_close,
+                size: 10,
+                color: mutedTextColor(context),
+              ),
+              onPressed: _clearSearch,
+            ),
+          ),
+    padding: const EdgeInsets.fromLTRB(8, 5, 8, 5),
+    textAlignVertical: TextAlignVertical.center,
+    onChanged: (value) => setState(() {
+      _query = value;
+      _selected = 0;
+      _keyboardNavigating = false;
+    }),
+  );
 
   Widget _searchControl(
     BuildContext context, {
@@ -546,52 +549,62 @@ class _ShelfPageState extends State<ShelfPage>
           expandedWidth,
           t,
         )!;
+        final Color borderColor = _searchFocus.hasFocus
+            ? accentColor(context)
+            : hairlineColor(context);
         return SizedBox(
           width: currentWidth,
           height: _toolbarButtonSize,
-          child: Stack(
-            clipBehavior: Clip.hardEdge,
-            children: <Widget>[
-              Positioned.fill(
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: cardSurfaceColor(context).withValues(alpha: t),
-                    borderRadius: BorderRadius.circular(lerpDouble(6, 8, t)!),
-                    border: Border.all(
-                      color: hairlineColor(context).withValues(alpha: t),
+          child: DecoratedBox(
+            key: const ValueKey('shelf-search-frame'),
+            position: DecorationPosition.foreground,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(color: borderColor),
+            ),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(8),
+              child: DecoratedBox(
+                decoration: BoxDecoration(color: cardSurfaceColor(context)),
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: <Widget>[
+                    OverflowBox(
+                      minWidth: expandedWidth,
+                      maxWidth: expandedWidth,
+                      minHeight: _toolbarButtonSize,
+                      maxHeight: _toolbarButtonSize,
+                      alignment: Alignment.centerLeft,
+                      child: Opacity(
+                        opacity: ((t - 0.15) / 0.85).clamp(0.0, 1.0),
+                        child: _searchBox(
+                          context,
+                          hidePrefixIcon: true,
+                          borderless: true,
+                        ),
+                      ),
                     ),
-                  ),
-                ),
-              ),
-              OverflowBox(
-                minWidth: expandedWidth,
-                maxWidth: expandedWidth,
-                minHeight: _toolbarButtonSize,
-                maxHeight: _toolbarButtonSize,
-                alignment: Alignment.centerLeft,
-                child: Opacity(
-                  opacity: ((t - 0.25) / 0.75).clamp(0.0, 1.0),
-                  child: _searchBox(context, hidePrefixIcon: true),
-                ),
-              ),
-              Positioned(
-                left: lerpDouble(8.0, 10.0, t),
-                top: 0,
-                bottom: 0,
-                child: Center(
-                  child: Icon(
-                    FluentIcons.search,
-                    key: const ValueKey('shelf-search-anim-icon'),
-                    size: lerpDouble(16.0, 13.0, t),
-                    color: Color.lerp(
-                      bodyTextColor(context),
-                      mutedTextColor(context),
-                      t,
+                    Positioned(
+                      left: lerpDouble(8.0, 10.0, t),
+                      top: 0,
+                      bottom: 0,
+                      child: Center(
+                        child: Icon(
+                          FluentIcons.search,
+                          key: const ValueKey('shelf-search-anim-icon'),
+                          size: lerpDouble(16.0, 13.0, t),
+                          color: Color.lerp(
+                            bodyTextColor(context),
+                            mutedTextColor(context),
+                            t,
+                          ),
+                        ),
+                      ),
                     ),
-                  ),
+                  ],
                 ),
               ),
-            ],
+            ),
           ),
         );
       },
@@ -608,29 +621,33 @@ class _ShelfPageState extends State<ShelfPage>
       ? '正在打开书架…'
       : '共 ${library.books.length} 部作品 · 累计 ${library.books.fold<int>(0, (total, book) => total + book.wordCount)} 字';
 
-  ButtonStyle _toolbarButtonStyle(BuildContext context) => ButtonStyle(
-    backgroundColor: WidgetStateProperty.resolveWith((states) {
-      if (states.contains(WidgetState.hovered) ||
-          states.contains(WidgetState.pressed)) {
-        return hoverSurfaceColor(context);
-      }
-      return Colors.transparent;
-    }),
-    shape: const WidgetStatePropertyAll(
-      RoundedRectangleBorder(
-        borderRadius: BorderRadius.all(Radius.circular(6)),
+  ButtonStyle _toolbarButtonStyle(BuildContext context) {
+    final Color hover = hoverSurfaceColor(context);
+    final Color idle = hover.withValues(alpha: 0);
+    return ButtonStyle(
+      backgroundColor: WidgetStateProperty.resolveWith((states) {
+        if (states.contains(WidgetState.hovered) ||
+            states.contains(WidgetState.pressed)) {
+          return hover;
+        }
+        return idle;
+      }),
+      shape: const WidgetStatePropertyAll(
+        RoundedRectangleBorder(
+          borderRadius: BorderRadius.all(Radius.circular(6)),
+        ),
       ),
-    ),
-    iconSize: const WidgetStatePropertyAll(16),
-    foregroundColor: WidgetStateProperty.resolveWith((states) {
-      if (states.contains(WidgetState.disabled)) return null;
-      if (states.contains(WidgetState.hovered) ||
-          states.contains(WidgetState.pressed)) {
-        return accentTextColor(context);
-      }
-      return bodyTextColor(context);
-    }),
-  );
+      iconSize: const WidgetStatePropertyAll(16),
+      foregroundColor: WidgetStateProperty.resolveWith((states) {
+        if (states.contains(WidgetState.disabled)) return null;
+        if (states.contains(WidgetState.hovered) ||
+            states.contains(WidgetState.pressed)) {
+          return accentTextColor(context);
+        }
+        return bodyTextColor(context);
+      }),
+    );
+  }
 
   Future<void> _sortBooks(BuildContext anchor) async {
     final library = widget.library;

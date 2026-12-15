@@ -130,16 +130,17 @@ void main() {
           findsOneWidget,
         );
 
-        // 点击展开：打开 248px 浮层抽屉和遮罩。
+        // 点击展开：窄屏同样按左侧圆角外框延伸展开 248px，无暗色遮罩。
         await tester.tap(toggle);
         await tester.pumpAndSettle();
         final paneRect = tester.getRect(
           find.byKey(const ValueKey('chapter-pane-frame')),
         );
         expect(paneRect.width, 248);
+        expect(tester.getRect(toggle).left, closeTo(248 + 12, 0.5));
         expect(
           find.byKey(const ValueKey('chapter-pane-barrier')),
-          findsOneWidget,
+          findsNothing,
         );
         expect(
           find.byKey(const ValueKey('editor-compact-status')),
