@@ -150,13 +150,16 @@ void main() {
     for (final target in [
       find.byKey(const ValueKey('shelf-create')),
       find.byKey(const ValueKey('shelf-sort')),
+      find.byKey(const ValueKey('shelf-trash')),
       find.byKey(const ValueKey('settings-button')),
     ]) {
       expect(find.descendant(of: bar, matching: target), findsNothing);
       expect(
         tester.getCenter(target).dy,
         closeTo(
-          tester.getCenter(find.byKey(const ValueKey('shelf-search'))).dy,
+          tester
+              .getCenter(find.byKey(const ValueKey('shelf-search-button')))
+              .dy,
           1,
         ),
       );
@@ -198,16 +201,16 @@ void main() {
       final handle = find.byKey(const ValueKey('sidebar-toggle'));
       expect(handle, findsOneWidget);
       expect(find.descendant(of: bar, matching: handle), findsNothing);
-      final status = find.byKey(const ValueKey('editor-save-status'));
+      final status = find.byKey(const ValueKey('editor-compact-status'));
       expect(find.descendant(of: bar, matching: status), findsNothing);
-      expect(status, width >= 1200 ? findsOneWidget : findsNothing);
+      expect(status, findsOneWidget);
       await tester.tap(handle);
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('window-title-bar')), findsOneWidget);
-      expect(status, width >= 1200 ? findsNothing : findsOneWidget);
+      expect(status, findsOneWidget);
       expect(
         find.byKey(const ValueKey('editor-save-status'), skipOffstage: false),
-        findsOneWidget,
+        findsNothing,
       );
       expect(
         find.byKey(const ValueKey('window-close')).hitTestable(),

@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'dart:ui' show lerpDouble;
 
 import 'package:fluent_ui/fluent_ui.dart';
 import 'package:flutter/rendering.dart'
@@ -80,10 +81,13 @@ class ShelfPage extends StatefulWidget {
   State<ShelfPage> createState() => _ShelfPageState();
 }
 
-class _ShelfPageState extends State<ShelfPage> {
+class _ShelfPageState extends State<ShelfPage>
+    with SingleTickerProviderStateMixin {
   final _focus = FocusNode(debugLabel: 'shelf');
   final _searchFocus = FocusNode(debugLabel: 'shelf-search');
   final _searchController = TextEditingController();
+  late final AnimationController _searchAnim;
+  bool _searchExpanded = false;
   String _query = '';
   List<BookSummary> get _visibleBooks {
     final query = _query.trim().toLowerCase();
@@ -106,6 +110,11 @@ class _ShelfPageState extends State<ShelfPage> {
   @override
   void initState() {
     super.initState();
+    _searchAnim = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 220),
+    );
+    _searchFocus.addListener(_onSearchFocusChanged);
     widget.library.addListener(_changed);
     widget.exporter.addListener(_changed);
     widget.library.ensureLoaded();
@@ -127,11 +136,43 @@ class _ShelfPageState extends State<ShelfPage> {
   void dispose() {
     widget.library.removeListener(_changed);
     widget.exporter.removeListener(_changed);
+    _searchFocus.removeListener(_onSearchFocusChanged);
+    _searchAnim.dispose();
     _focus.dispose();
     _searchFocus.dispose();
     _searchController.dispose();
     _fallbackNotices?.dispose();
     super.dispose();
+  }
+
+  void _onSearchFocusChanged() {
+    if (!mounted) return;
+    if (!_searchFocus.hasFocus && _query.isEmpty && _searchExpanded) {
+      _collapseSearch();
+    }
+  }
+
+  void _expandSearch() {
+    if (!mounted) return;
+    setState(() => _searchExpanded = true);
+    if (MediaQuery.maybeDisableAnimationsOf(context) ?? false) {
+      _searchAnim.value = 1.0;
+    } else {
+      unawaited(_searchAnim.forward());
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _searchExpanded) _searchFocus.requestFocus();
+    });
+  }
+
+  void _collapseSearch() {
+    if (!mounted || !_searchExpanded) return;
+    setState(() => _searchExpanded = false);
+    if (MediaQuery.maybeDisableAnimationsOf(context) ?? false) {
+      _searchAnim.value = 0.0;
+    } else {
+      unawaited(_searchAnim.reverse());
+    }
   }
 
   void _changed() {
@@ -330,7 +371,7 @@ class _ShelfPageState extends State<ShelfPage> {
       if (composing.isValid && !composing.isCollapsed) {
         return KeyEventResult.ignored;
       }
-      _clearSearch();
+      _clearSearch(collapse: true);
       _focus.requestFocus();
       return KeyEventResult.handled;
     }
@@ -381,70 +422,181 @@ class _ShelfPageState extends State<ShelfPage> {
     return KeyEventResult.ignored;
   }
 
-  void _clearSearch() {
+  void _clearSearch({bool collapse = false}) {
     setState(() {
       _query = '';
       _selected = 0;
       _keyboardNavigating = false;
     });
     _searchController.clear();
+    if (collapse) {
+      _collapseSearch();
+    } else {
+      _searchFocus.requestFocus();
+    }
   }
 
-  Widget _searchBox(BuildContext context) => TextBox(
-    key: const ValueKey('shelf-search'),
-    controller: _searchController,
-    focusNode: _searchFocus,
-    contextMenuBuilder: buildAppTextContextMenu,
-    decoration: WidgetStateProperty.resolveWith(
-      (states) => BoxDecoration(
-        color: cardSurfaceColor(context),
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(
-          color: states.contains(WidgetState.focused)
-              ? accentColor(context)
-              : hairlineColor(context),
-        ),
-      ),
-    ),
-    unfocusedColor: Colors.transparent,
-    highlightColor: Colors.transparent,
-    placeholder: '搜索作品',
-    placeholderStyle: TextStyle(fontSize: 12.5, color: hintTextColor(context)),
-    style: TextStyle(fontSize: 13, color: bodyTextColor(context)),
-    prefix: Padding(
-      padding: const EdgeInsets.only(left: 10),
-      child: Icon(FluentIcons.search, size: 13, color: mutedTextColor(context)),
-    ),
-    suffix: _query.isEmpty
-        ? null
-        : Padding(
-            padding: const EdgeInsets.only(right: 4),
-            child: IconButton(
-              key: const ValueKey('shelf-search-clear'),
-              style: ButtonStyle(
-                padding: const WidgetStatePropertyAll(EdgeInsets.all(4)),
-                backgroundColor: WidgetStateProperty.resolveWith(
-                  (states) => states.contains(WidgetState.hovered)
-                      ? hoverSurfaceColor(context)
-                      : Colors.transparent,
-                ),
-              ),
-              icon: Icon(
-                FluentIcons.chrome_close,
-                size: 10,
-                color: mutedTextColor(context),
-              ),
-              onPressed: _clearSearch,
+  Widget _searchBox(BuildContext context, {bool hidePrefixIcon = false}) =>
+      TextBox(
+        key: const ValueKey('shelf-search'),
+        controller: _searchController,
+        focusNode: _searchFocus,
+        maxLines: 1,
+        expands: false,
+        contextMenuBuilder: buildAppTextContextMenu,
+        decoration: WidgetStateProperty.resolveWith(
+          (states) => BoxDecoration(
+            color: cardSurfaceColor(context),
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(
+              color: states.contains(WidgetState.focused)
+                  ? accentColor(context)
+                  : hairlineColor(context),
             ),
           ),
-    padding: const EdgeInsets.fromLTRB(8, 5, 8, 5),
-    textAlignVertical: TextAlignVertical.center,
-    onChanged: (value) => setState(() {
-      _query = value;
-      _selected = 0;
-      _keyboardNavigating = false;
-    }),
-  );
+        ),
+        unfocusedColor: Colors.transparent,
+        highlightColor: Colors.transparent,
+        placeholder: '搜索作品',
+        placeholderStyle: TextStyle(
+          fontSize: 12.5,
+          color: hintTextColor(context),
+        ),
+        style: TextStyle(fontSize: 13, color: bodyTextColor(context)),
+        prefix: Padding(
+          padding: const EdgeInsets.only(left: 10),
+          child: Visibility(
+            visible: !hidePrefixIcon,
+            maintainSize: true,
+            maintainAnimation: true,
+            maintainState: true,
+            child: Icon(
+              FluentIcons.search,
+              size: 13,
+              color: mutedTextColor(context),
+            ),
+          ),
+        ),
+        suffix: _query.isEmpty
+            ? null
+            : Padding(
+                padding: const EdgeInsets.only(right: 4),
+                child: IconButton(
+                  key: const ValueKey('shelf-search-clear'),
+                  style: ButtonStyle(
+                    padding: const WidgetStatePropertyAll(EdgeInsets.all(4)),
+                    backgroundColor: WidgetStateProperty.resolveWith(
+                      (states) => states.contains(WidgetState.hovered)
+                          ? hoverSurfaceColor(context)
+                          : Colors.transparent,
+                    ),
+                  ),
+                  icon: Icon(
+                    FluentIcons.chrome_close,
+                    size: 10,
+                    color: mutedTextColor(context),
+                  ),
+                  onPressed: _clearSearch,
+                ),
+              ),
+        padding: const EdgeInsets.fromLTRB(8, 5, 8, 5),
+        textAlignVertical: TextAlignVertical.center,
+        onChanged: (value) => setState(() {
+          _query = value;
+          _selected = 0;
+          _keyboardNavigating = false;
+        }),
+      );
+
+  Widget _searchControl(
+    BuildContext context, {
+    required bool compact,
+    required ButtonStyle style,
+  }) {
+    final double expandedWidth = compact ? 156.0 : 210.0;
+    return AnimatedBuilder(
+      animation: _searchAnim,
+      builder: (BuildContext context, _) {
+        final double raw = _searchAnim.value;
+        if (raw <= 0.001 && !_searchExpanded) {
+          return SizedBox.square(
+            dimension: _toolbarButtonSize,
+            child: Tooltip(
+              message: '搜索作品',
+              triggerMode: TooltipTriggerMode.manual,
+              child: IconButton(
+                key: const ValueKey('shelf-search-button'),
+                icon: const Icon(FluentIcons.search),
+                style: style,
+                onPressed: _expandSearch,
+              ),
+            ),
+          );
+        }
+        final double t = Curves.easeOutCubic.transform(raw.clamp(0.0, 1.0));
+        if (raw >= 0.999) {
+          return SizedBox(
+            width: expandedWidth,
+            height: _toolbarButtonSize,
+            child: _searchBox(context),
+          );
+        }
+        final double currentWidth = lerpDouble(
+          _toolbarButtonSize,
+          expandedWidth,
+          t,
+        )!;
+        return SizedBox(
+          width: currentWidth,
+          height: _toolbarButtonSize,
+          child: Stack(
+            clipBehavior: Clip.hardEdge,
+            children: <Widget>[
+              Positioned.fill(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: cardSurfaceColor(context).withValues(alpha: t),
+                    borderRadius: BorderRadius.circular(lerpDouble(6, 8, t)!),
+                    border: Border.all(
+                      color: hairlineColor(context).withValues(alpha: t),
+                    ),
+                  ),
+                ),
+              ),
+              OverflowBox(
+                minWidth: expandedWidth,
+                maxWidth: expandedWidth,
+                minHeight: _toolbarButtonSize,
+                maxHeight: _toolbarButtonSize,
+                alignment: Alignment.centerLeft,
+                child: Opacity(
+                  opacity: ((t - 0.25) / 0.75).clamp(0.0, 1.0),
+                  child: _searchBox(context, hidePrefixIcon: true),
+                ),
+              ),
+              Positioned(
+                left: lerpDouble(8.0, 10.0, t),
+                top: 0,
+                bottom: 0,
+                child: Center(
+                  child: Icon(
+                    FluentIcons.search,
+                    key: const ValueKey('shelf-search-anim-icon'),
+                    size: lerpDouble(16.0, 13.0, t),
+                    color: Color.lerp(
+                      bodyTextColor(context),
+                      mutedTextColor(context),
+                      t,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
 
   TextStyle _shelfTitleStyle(BuildContext context) => TextStyle(
     fontSize: 20,
@@ -534,12 +686,8 @@ class _ShelfPageState extends State<ShelfPage> {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        SizedBox(
-          width: compact ? 156 : 210,
-          height: _toolbarButtonSize,
-          child: _searchBox(context),
-        ),
-        const SizedBox(width: 8),
+        _searchControl(context, compact: compact, style: style),
+        const SizedBox(width: 6),
         SizedBox.square(
           dimension: _toolbarButtonSize,
           child: Builder(
@@ -552,6 +700,20 @@ class _ShelfPageState extends State<ShelfPage> {
                 style: style,
                 onPressed: () => _sortBooks(anchor),
               ),
+            ),
+          ),
+        ),
+        const SizedBox(width: 6),
+        SizedBox.square(
+          dimension: _toolbarButtonSize,
+          child: Tooltip(
+            message: '回收站',
+            triggerMode: TooltipTriggerMode.manual,
+            child: IconButton(
+              key: const ValueKey('shelf-trash'),
+              icon: const Icon(FluentIcons.delete),
+              style: style,
+              onPressed: () {},
             ),
           ),
         ),

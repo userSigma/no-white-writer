@@ -32,7 +32,11 @@ void main() {
       expect(find.byKey(const ValueKey('toggle-sidebar')), findsNothing);
       expect(find.byKey(const ValueKey('back-to-shelf')), findsNothing);
       expect(find.text('章节标题'), findsNothing);
-      expect(find.byKey(const ValueKey('editor-save-status')), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('editor-compact-status')),
+        findsOneWidget,
+      );
+      expect(find.byKey(const ValueKey('editor-save-status')), findsNothing);
       await tester.tap(handle);
       await tester.pumpAndSettle();
       expect(homeTab.hitTestable(), findsOneWidget);
@@ -118,6 +122,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('shelf-grid-view')), findsNothing);
     expect(find.byKey(const ValueKey('shelf-list-view')), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('shelf-search-button')));
+    await tester.pumpAndSettle();
     await tester.enterText(find.byKey(const ValueKey('shelf-search')), 'alp');
     await tester.pump();
     expect(find.text('Beta'), findsNothing);

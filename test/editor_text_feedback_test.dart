@@ -230,10 +230,18 @@ void main() {
     await finishWidget(tester, h);
   });
 
-  testWidgets('收起目录仍有轻量保存与字数反馈，展开后恢复页脚', (tester) async {
+  testWidgets('编辑画布右下角圆角矩形状态块实时更新字数且不受侧栏展开收起影响', (tester) async {
     final h = await openWriting(tester, 'light');
     const compact = ValueKey('editor-compact-status');
-    expect(find.byKey(compact), findsNothing);
+    expect(find.byKey(compact), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('editor-word-count'), skipOffstage: false),
+      findsNothing,
+    );
+    expect(
+      find.byKey(const ValueKey('editor-save-status'), skipOffstage: false),
+      findsNothing,
+    );
     await tester.tap(find.byKey(const ValueKey('sidebar-toggle')));
     await tester.pumpAndSettle();
     expect(find.byKey(compact), findsOneWidget);
@@ -241,7 +249,6 @@ void main() {
       find.byKey(const ValueKey('editor-compact-word-count')),
       findsOneWidget,
     );
-    expect(find.byKey(const ValueKey('editor-word-count')), findsNothing);
     h.app.editor.text.text = '专注写作';
     await tester.pumpAndSettle();
     expect(
@@ -252,8 +259,7 @@ void main() {
     );
     await tester.tap(find.byKey(const ValueKey('sidebar-toggle')));
     await tester.pumpAndSettle();
-    expect(find.byKey(compact), findsNothing);
-    expect(find.byKey(const ValueKey('editor-word-count')), findsOneWidget);
+    expect(find.byKey(compact), findsOneWidget);
     await finishWidget(tester, h);
   });
 

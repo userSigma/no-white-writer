@@ -41,8 +41,7 @@ Future<void> _pumpEditor(
 }
 
 double _paneWidth(WidgetTester tester) =>
-    tester.getRect(find.byKey(_frameKey, skipOffstage: false)).right -
-    kPageFrameInset;
+    tester.getRect(find.byKey(_frameKey, skipOffstage: false)).right;
 
 /// 等待真实 IO 完成但只推进 1ms 一帧，避免顺手把 200ms 过渡跑完。
 Future<void> _waitIo(WidgetTester tester, bool Function() done) async {
@@ -79,23 +78,22 @@ void main() {
         find.byKey(const ValueKey('window-title-bar')),
       );
       expect(pane.width, 264);
-      expect(pane.topLeft, Offset(bar.left + kPageFrameInset, bar.bottom));
-      expect(pane.bottom, 700 - kPageFrameInset);
+      expect(pane.topLeft, bar.bottomLeft);
+      expect(pane.bottom, 700);
       expect(find.byKey(const ValueKey('chapter-pane-barrier')), findsNothing);
       final decoration =
           tester.widget<Container>(frame).decoration! as BoxDecoration;
-      expect(decoration.color, troughSurfaceColor(tester.element(frame)));
+      expect(decoration.color, tabBarSurfaceColor(tester.element(frame)));
       expect(
         decoration.boxShadow == null || decoration.boxShadow!.isEmpty,
         isTrue,
       );
-      final border = decoration.border! as Border;
-      expect(border.right.width, 1);
-      expect(border.right.color, hairlineColor(tester.element(frame)));
+      expect(decoration.border, isNull);
 
-      // 正文画布在 [264, 1280] 内居中 (center.dx == 264 + (1280 - 264) / 2 = 772)。
-      expect(tester.getRect(title).center.dx, closeTo(772, 0.5));
-      expect(tester.getRect(body).center.dx, closeTo(772, 0.5));
+      // 正文画布在 [264, 1280 - kPageFrameInset] 内居中 (center.dx == (264 + 1274) / 2 = 769)。
+      final double openCenter = (264 + (1280 - kPageFrameInset)) / 2;
+      expect(tester.getRect(title).center.dx, closeTo(openCenter, 0.5));
+      expect(tester.getRect(body).center.dx, closeTo(openCenter, 0.5));
 
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pumpAndSettle();
@@ -129,8 +127,8 @@ void main() {
         find.byKey(const ValueKey('window-title-bar')),
       );
       expect(pane.width, 248);
-      expect(pane.topLeft, Offset(bar.left + kPageFrameInset, bar.bottom));
-      expect(pane.bottom, 700 - kPageFrameInset);
+      expect(pane.topLeft, bar.bottomLeft);
+      expect(pane.bottom, 700);
       expect(
         find.byKey(const ValueKey('chapter-pane-barrier')),
         findsOneWidget,
@@ -245,15 +243,12 @@ void main() {
     expect(gear.center.dx, lessThan(pane.center.dx));
     expect(gear.bottom, inInclusiveRange(pane.bottom - 56, pane.bottom));
 
-    final status = find.byKey(const ValueKey('editor-save-status'));
     expect(
-      find.descendant(
-        of: find.byKey(const ValueKey('sidebar-footer')),
-        matching: status,
-      ),
-      findsOneWidget,
+      find.byKey(const ValueKey('editor-save-status'), skipOffstage: false),
+      findsNothing,
     );
-    // 目录、设置和状态一起隐藏；左上主页标签保持可达。
+    expect(find.byKey(const ValueKey('editor-compact-status')), findsOneWidget);
+    // 目录与设置一起隐藏；左上主页标签保持可达。
     await tester.tap(find.byKey(const ValueKey('sidebar-toggle')));
     await tester.pumpAndSettle();
     expect(
@@ -261,11 +256,7 @@ void main() {
       findsOneWidget,
     );
     expect(find.byKey(const ValueKey('settings-button')), findsNothing);
-    expect(status, findsNothing);
-    expect(
-      find.byKey(const ValueKey('editor-save-status'), skipOffstage: false),
-      findsOneWidget,
-    );
+    expect(find.byKey(const ValueKey('editor-compact-status')), findsOneWidget);
     await finishWidget(tester, h);
   });
 

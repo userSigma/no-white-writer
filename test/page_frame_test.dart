@@ -119,4 +119,54 @@ void main() {
       await finishWidget(tester, h);
     });
   }
+
+  testWidgets('宽屏编辑页侧栏作为左侧圆角外框底槽的自然延伸，收起后左框线缩回 6px', (tester) async {
+    final h = await widgetHarness(tester, width: 1280, height: 700);
+    await tester.runAsync(() => h.app.library.createBook('侧栏外框测试'));
+    final boundary = GlobalKey();
+    await tester.pumpWidget(
+      RepaintBoundary(
+        key: boundary,
+        child: NoWhiteWriterApp(app: h.app),
+      ),
+    );
+    await finishIo(
+      tester,
+      until: () => find.text('侧栏外框测试').evaluate().isNotEmpty,
+    );
+
+    await tester.tap(find.text('侧栏外框测试').first);
+    await finishIo(tester, until: () => editorReady(tester));
+
+    final paneFinder = find.byKey(const ValueKey('chapter-pane-frame'));
+    final frameFinder = find.byKey(const ValueKey('app-page-frame'));
+    expect(paneFinder, findsOneWidget);
+    expect(frameFinder, findsOneWidget);
+
+    final Rect paneRect = tester.getRect(paneFinder);
+    final Rect openFrameRect = tester.getRect(frameFinder);
+    expect(paneRect.left, 0);
+    expect(paneRect.right, 264);
+    expect(openFrameRect.left, 264);
+    expect(openFrameRect.right, 1280 - kPageFrameInset);
+    expect(openFrameRect.bottom, 700 - kPageFrameInset);
+
+    final BuildContext ctx = tester.element(frameFinder);
+    final List<Color> openSamples = await _samplePixels(tester, boundary, [
+      const Offset(120, 300), // 侧栏底槽内部
+      const Offset(264, 300), // 正文画布左边框线 (x=264.5)
+      const Offset(1273, 300), // 正文画布右边框线
+      const Offset(760, 693), // 正文画布底边框线
+    ]);
+    expect(openSamples[0].toARGB32(), tabBarSurfaceColor(ctx).toARGB32());
+    expect(openSamples[1].toARGB32(), hairlineColor(ctx).toARGB32());
+    expect(openSamples[2].toARGB32(), hairlineColor(ctx).toARGB32());
+    expect(openSamples[3].toARGB32(), hairlineColor(ctx).toARGB32());
+
+    // 收起侧栏后画布左边框回到 kPageFrameInset (6px)。
+    await tester.tap(find.byKey(const ValueKey('sidebar-toggle')));
+    await tester.pumpAndSettle();
+    expect(tester.getRect(frameFinder).left, kPageFrameInset);
+    await finishWidget(tester, h);
+  });
 }

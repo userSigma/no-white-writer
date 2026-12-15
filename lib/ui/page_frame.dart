@@ -18,11 +18,17 @@ class AppPageFrame extends StatelessWidget {
     required this.platform,
     required this.child,
     this.connectTopLeft = false,
+    this.leftInset = kPageFrameInset,
+    this.rightInset = kPageFrameInset,
+    this.bottomInset = kPageFrameInset,
   });
 
   final PlatformServices platform;
   final Widget child;
   final bool connectTopLeft;
+  final double leftInset;
+  final double rightInset;
+  final double bottomInset;
 
   @override
   Widget build(BuildContext context) {
@@ -31,14 +37,12 @@ class AppPageFrame extends StatelessWidget {
       builder: (BuildContext context, DesktopWindowState state, _) {
         final bool fullScreen =
             platform.supportsCustomTitleBar && state.fullScreen;
-        final EdgeInsets padding = fullScreen
-            ? const EdgeInsets.all(kPageFrameInset)
-            : const EdgeInsets.fromLTRB(
-                kPageFrameInset,
-                0,
-                kPageFrameInset,
-                kPageFrameInset,
-              );
+        final EdgeInsets padding = EdgeInsets.fromLTRB(
+          leftInset,
+          fullScreen ? kPageFrameInset : 0,
+          rightInset,
+          bottomInset,
+        );
         final double topLeftRadius = fullScreen
             ? kPageFrameRadius
             : (connectTopLeft ? 0.0 : kPageFrameRadius);

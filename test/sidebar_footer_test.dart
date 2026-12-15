@@ -71,15 +71,12 @@ void main() {
       final footer = tester.getRect(
         find.byKey(const ValueKey('sidebar-footer')),
       );
-      final status = find.byKey(const ValueKey('editor-save-status'));
+      expect(find.byKey(const ValueKey('editor-save-status')), findsNothing);
+      expect(find.byKey(const ValueKey('editor-word-count')), findsNothing);
       expect(
-        find.descendant(
-          of: find.byKey(const ValueKey('sidebar-footer')),
-          matching: status,
-        ),
+        find.byKey(const ValueKey('editor-compact-status')),
         findsOneWidget,
       );
-      expect(tester.getRect(status).left, greaterThan(settings.right));
       expect(footer.height, 46);
       expect(footer.bottom, closeTo(pane.bottom, width < 1000 ? 1 : .001));
       final beforeScroll = settings;
@@ -105,7 +102,11 @@ void main() {
         findsOneWidget,
       );
       expect(find.byKey(const ValueKey('settings-button')), findsNothing);
-      expect(status, findsNothing);
+      expect(find.byKey(const ValueKey('editor-save-status')), findsNothing);
+      expect(
+        find.byKey(const ValueKey('editor-compact-status')),
+        findsOneWidget,
+      );
       expect(find.byKey(const ValueKey('chapter-body')), findsOneWidget);
       await finishWidget(tester, h);
     });

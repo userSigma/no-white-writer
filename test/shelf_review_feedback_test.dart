@@ -78,8 +78,11 @@ void main() {
         isFalse,
       );
 
-      final search = tester.getRect(find.byKey(const ValueKey('shelf-search')));
+      final searchButton = tester.getRect(
+        find.byKey(const ValueKey('shelf-search-button')),
+      );
       final recent = tester.getRect(find.byKey(const ValueKey('shelf-sort')));
+      final trash = tester.getRect(find.byKey(const ValueKey('shelf-trash')));
       final settings = tester.getRect(find.byType(SettingsMenuButton));
       final createFinder = find.byKey(const ValueKey('shelf-create'));
       final create = tester.getRect(createFinder);
@@ -88,9 +91,11 @@ void main() {
         find.descendant(of: createFinder, matching: find.text('新建作品')),
         findsOneWidget,
       );
-      expect(search.height, closeTo(recent.height, 1));
-      expect(search.right, lessThanOrEqualTo(recent.left));
-      expect(recent.right, lessThanOrEqualTo(settings.left));
+      expect(searchButton.size, recent.size);
+      expect(trash.size, recent.size);
+      expect(searchButton.right, lessThanOrEqualTo(recent.left));
+      expect(recent.right, lessThanOrEqualTo(trash.left));
+      expect(trash.right, lessThanOrEqualTo(settings.left));
       expect(settings.right, lessThanOrEqualTo(create.left));
       expect(create.right, lessThanOrEqualTo(900));
       await finishWidget(tester, h);

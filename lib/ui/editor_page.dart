@@ -347,9 +347,7 @@ class _EditorPageState extends State<EditorPage> {
           builder: (BuildContext context, BoxConstraints constraints) {
             _wide = constraints.maxWidth >= 1200;
             return Container(
-              color: widget.showTitleBar
-                  ? tabBarSurfaceColor(context)
-                  : paperOrInk(context),
+              color: tabBarSurfaceColor(context),
               child: Column(
                 children: [
                   if (widget.showTitleBar)
@@ -358,19 +356,7 @@ class _EditorPageState extends State<EditorPage> {
                       bottomLineLeftInset: kPageFrameInset + kPageFrameRadius,
                       bottomLineRightInset: kPageFrameInset + kPageFrameRadius,
                     ),
-                  Expanded(
-                    child: widget.showTitleBar
-                        ? AppPageFrame(
-                            platform: widget.platform,
-                            child: LayoutBuilder(
-                              builder: (
-                                BuildContext context,
-                                BoxConstraints inner,
-                              ) => _body(inner.maxWidth),
-                            ),
-                          )
-                        : _body(constraints.maxWidth),
-                  ),
+                  Expanded(child: _body(constraints.maxWidth)),
                 ],
               ),
             );
@@ -411,8 +397,6 @@ class _EditorPageState extends State<EditorPage> {
               enabled: !blocked,
               beforeOpen: () async => _paneDraft.flush(),
             ),
-            const SizedBox(width: 8),
-            Expanded(child: _saveStatus(context)),
           ],
         ),
       ),
@@ -443,11 +427,11 @@ class _EditorPageState extends State<EditorPage> {
               key: const ValueKey('chapter-pane-frame'),
               decoration: BoxDecoration(
                 color: isWidePush
-                    ? troughSurfaceColor(context)
+                    ? tabBarSurfaceColor(context)
                     : menuSurfaceColor(context),
-                border: Border(
-                  right: BorderSide(color: hairlineColor(context)),
-                ),
+                border: isWidePush
+                    ? null
+                    : Border(right: BorderSide(color: hairlineColor(context))),
                 boxShadow: isWidePush
                     ? null
                     : const [
@@ -484,59 +468,67 @@ class _EditorPageState extends State<EditorPage> {
     ),
   );
 
-  /// 宽屏以推开式异色无阴影侧栏展示，窄屏退化为浮层抽屉；共用同一个目录实例。
+  /// 宽屏侧栏作为左侧圆角外框底槽的自然延伸，窄屏退化为浮层抽屉；共用同一个目录实例。
   Widget _body(double width) {
     final double paneWidth = _wide ? 264.0 : math.min(width, 248.0);
     return SidebarValueBuilder(
       expanded: _paneOpen,
       builder: (context, value) {
         final hidden = value <= 0.0001;
+        final double canvasLeft = _wide
+            ? kPageFrameInset + (paneWidth - kPageFrameInset) * value
+            : kPageFrameInset;
         return Stack(
           fit: StackFit.expand,
           children: [
             Positioned(
               key: const ValueKey('writing-canvas-layer'),
-              left: _wide ? paneWidth * value : 0,
+              left: canvasLeft,
               top: 0,
               right: 0,
               bottom: 0,
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  _writingArea(context),
-                  Positioned(
-                    left: 12,
-                    top: 12,
-                    child: SidebarToggleButton(
-                      key: const ValueKey('sidebar-toggle'),
-                      expanded: _paneOpen,
-                      disabled: _carrierBlocked,
-                      onToggle: _paneOpen ? _closePane : _openPane,
+              child: AppPageFrame(
+                platform: widget.platform,
+                leftInset: 0,
+                rightInset: kPageFrameInset,
+                bottomInset: kPageFrameInset,
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    _writingArea(context),
+                    Positioned(
+                      left: 12,
+                      top: 12,
+                      child: SidebarToggleButton(
+                        key: const ValueKey('sidebar-toggle'),
+                        expanded: _paneOpen,
+                        disabled: _carrierBlocked,
+                        onToggle: _paneOpen ? _closePane : _openPane,
+                      ),
                     ),
-                  ),
-                  if (!_paneOpen)
                     Positioned(
                       right: 16,
                       bottom: 12,
                       child: _compactStatus(context),
                     ),
-                  if (!_paneOpen && InputModeScope.isTouchOf(context))
-                    Positioned(
-                      left: 0,
-                      top: 52,
-                      bottom: 0,
-                      width: 18,
-                      child: GestureDetector(
-                        key: const ValueKey('sidebar-touch-edge'),
-                        behavior: HitTestBehavior.translucent,
-                        onHorizontalDragEnd: (details) {
-                          if ((details.primaryVelocity ?? 0) > 250) {
-                            _openPane();
-                          }
-                        },
+                    if (!_paneOpen && InputModeScope.isTouchOf(context))
+                      Positioned(
+                        left: 0,
+                        top: 52,
+                        bottom: 0,
+                        width: 18,
+                        child: GestureDetector(
+                          key: const ValueKey('sidebar-touch-edge'),
+                          behavior: HitTestBehavior.translucent,
+                          onHorizontalDragEnd: (details) {
+                            if ((details.primaryVelocity ?? 0) > 250) {
+                              _openPane();
+                            }
+                          },
+                        ),
                       ),
-                    ),
-                ],
+                  ],
+                ),
               ),
             ),
             // 窄窗中目录会盖住部分正文，点击目录外可先收起。
@@ -610,13 +602,13 @@ class _EditorPageState extends State<EditorPage> {
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
           decoration: BoxDecoration(
             color: cardSurfaceColor(context).withValues(alpha: 0.92),
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: BorderRadius.circular(6),
             border: Border.all(color: hairlineColor(context)),
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: <Widget>[
-              _statusDot(feedback.dot),
+              _statusDot(feedback.dot, key: const ValueKey('editor-save-dot')),
               const SizedBox(width: 6),
               Text(
                 words,
@@ -626,64 +618,6 @@ class _EditorPageState extends State<EditorPage> {
             ],
           ),
         ),
-      ),
-    );
-  }
-
-  Widget _saveStatus(BuildContext context) {
-    final feedback = _saveFeedback(context);
-    final dot = feedback.dot;
-    final label = feedback.label;
-    return Padding(
-      key: const ValueKey('editor-save-status'),
-      padding: const EdgeInsets.symmetric(horizontal: 4),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        mainAxisAlignment: MainAxisAlignment.center,
-        crossAxisAlignment: CrossAxisAlignment.end,
-        children: <Widget>[
-          Tooltip(
-            message: label,
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.end,
-              children: <Widget>[
-                _statusDot(
-                  dot,
-                  key: const ValueKey('editor-save-dot'),
-                  size: 7,
-                ),
-                const SizedBox(width: 6),
-                Flexible(
-                  child: Text(
-                    label,
-                    key: const ValueKey('editor-save-label'),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    textAlign: TextAlign.right,
-                    style: TextStyle(
-                      fontSize: 11,
-                      height: 1.2,
-                      color: mutedTextColor(context),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 2),
-          Text(
-            formatWordCount(workspace.chapter == null ? 0 : editor.wordCount),
-            key: const ValueKey('editor-word-count'),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            textAlign: TextAlign.right,
-            style: TextStyle(
-              fontSize: 12,
-              height: 1.2,
-              color: mutedTextColor(context),
-            ),
-          ),
-        ],
       ),
     );
   }

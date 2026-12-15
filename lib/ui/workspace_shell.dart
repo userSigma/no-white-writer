@@ -308,11 +308,11 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
                 ),
               ),
               Expanded(
-                child: AppPageFrame(
-                  platform: widget.platform,
-                  connectTopLeft: onHome,
-                  child: onHome
-                      ? ShelfPage(
+                child: onHome
+                    ? AppPageFrame(
+                        platform: widget.platform,
+                        connectTopLeft: true,
+                        child: ShelfPage(
                           library: widget.library,
                           editor: widget.editor,
                           exporter: widget.exporter,
@@ -328,23 +328,23 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
                               : widget.recoveredChapterCount,
                           showTitleBar: false,
                           onOpenBook: _openBook,
-                        )
-                      : EditorPage(
-                          key: ValueKey('editor-tab-${activeBook!.id}'),
-                          library: widget.library,
-                          editor: widget.editor,
-                          exporter: widget.exporter,
-                          settings: widget.settings,
-                          i18n: widget.i18n,
-                          platform: widget.platform,
-                          paths: widget.paths,
-                          uiGuards: widget.uiGuards,
-                          recoveredChapterCount: widget.recoveredChapterCount,
-                          book: activeBook,
-                          showTitleBar: false,
-                          onRequestBack: _selectHome,
                         ),
-                ),
+                      )
+                    : EditorPage(
+                        key: ValueKey('editor-tab-${activeBook!.id}'),
+                        library: widget.library,
+                        editor: widget.editor,
+                        exporter: widget.exporter,
+                        settings: widget.settings,
+                        i18n: widget.i18n,
+                        platform: widget.platform,
+                        paths: widget.paths,
+                        uiGuards: widget.uiGuards,
+                        recoveredChapterCount: widget.recoveredChapterCount,
+                        book: activeBook,
+                        showTitleBar: false,
+                        onRequestBack: _selectHome,
+                      ),
               ),
             ],
           ),

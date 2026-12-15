@@ -51,16 +51,28 @@ void main() {
       expect(toggleRect.top, closeTo(titleBar.bottom + 12, 0.5));
 
       if (width >= 1200) {
-        // 宽屏默认展开：位于正文画布左上角 (left == 264 + 12 = 276)。
+        // 宽屏默认展开：侧栏为左侧延伸，位于正文画布左上角 (left == 264 + 12 = 276)。
         final paneRect = tester.getRect(
           find.byKey(const ValueKey('chapter-pane-frame')),
         );
+        expect(paneRect.left, 0);
         expect(paneRect.width, 264);
         expect(toggleRect.left, closeTo(paneRect.right + 12, 0.5));
-        expect(
-          find.byKey(const ValueKey('editor-compact-status')),
-          findsNothing,
-        );
+        final compact = find.byKey(const ValueKey('editor-compact-status'));
+        expect(compact, findsOneWidget);
+        final compactDecor =
+            tester
+                    .widget<Container>(
+                      find
+                          .descendant(
+                            of: compact,
+                            matching: find.byType(Container),
+                          )
+                          .first,
+                    )
+                    .decoration!
+                as BoxDecoration;
+        expect(compactDecor.borderRadius, BorderRadius.circular(6));
 
         // 悬停出现 hoverSurfaceColor 背景和正文色图标。
         final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
@@ -76,14 +88,13 @@ void main() {
         await mouse.removePointer();
         await tester.pumpAndSettle();
 
-        // 点击收起：画布占据全宽，按钮位于页面内 x = 12 (全局 18)，右下角出现轻量悬浮状态。
+        // 点击收起：画布占据全宽，按钮位于页面内 x = 12 (全局 18)，右下角圆角矩形状态常驻。
         await tester.tap(toggle);
         await tester.pumpAndSettle();
 
         expect(tester.getRect(toggle).left, closeTo(kPageFrameInset + 12, 0.5));
         expect(tester.getRect(toggle).top, closeTo(titleBar.bottom + 12, 0.5));
         expect(find.byKey(const ValueKey('chapter-pane-frame')), findsNothing);
-        final compact = find.byKey(const ValueKey('editor-compact-status'));
         expect(compact, findsOneWidget);
         final compactRect = tester.getRect(compact);
         expect(compactRect.right, greaterThan(width - 40));
@@ -96,16 +107,13 @@ void main() {
           findsNothing,
         );
 
-        // Ctrl+\ 再次展开：回到 282px 且右下角悬浮状态隐藏。
+        // Ctrl+\ 再次展开：回到 276px 且右下角状态仍在。
         await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
         await tester.sendKeyEvent(LogicalKeyboardKey.backslash);
         await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
         await tester.pumpAndSettle();
-        expect(
-          tester.getRect(toggle).left,
-          closeTo(kPageFrameInset + 264 + 12, 0.5),
-        );
-        expect(compact, findsNothing);
+        expect(tester.getRect(toggle).left, closeTo(264 + 12, 0.5));
+        expect(compact, findsOneWidget);
 
         // Ctrl+\ 再次收起。
         await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
@@ -114,7 +122,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.byKey(const ValueKey('chapter-pane-frame')), findsNothing);
       } else {
-        // 窄屏默认收起：按钮位于左缘页面内 x = 12 (全局 18)，右下角显示紧凑状态。
+        // 窄屏默认收起：按钮位于左缘页面内 x = 12 (全局 18)，右下角显示圆角矩形状态。
         expect(toggleRect.left, closeTo(kPageFrameInset + 12, 0.5));
         expect(find.byKey(const ValueKey('chapter-pane-frame')), findsNothing);
         expect(
@@ -135,7 +143,7 @@ void main() {
         );
         expect(
           find.byKey(const ValueKey('editor-compact-status')),
-          findsNothing,
+          findsOneWidget,
         );
 
         // Ctrl+\ 收起浮层抽屉。
@@ -184,10 +192,7 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.space);
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('chapter-pane-frame')), findsOneWidget);
-    expect(
-      tester.getRect(toggle).left,
-      closeTo(kPageFrameInset + 264 + 12, 0.5),
-    );
+    expect(tester.getRect(toggle).left, closeTo(264 + 12, 0.5));
     await finishWidget(tester, h);
   });
 

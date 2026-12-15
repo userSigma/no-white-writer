@@ -13,9 +13,8 @@ import 'support/app_harness.dart';
 import 'support/page_harness.dart';
 import 'support/widget_harness.dart';
 
-const _status = ValueKey('editor-save-status');
-const _label = ValueKey('editor-save-label');
-const _words = ValueKey('editor-word-count');
+const _compactStatus = ValueKey('editor-compact-status');
+const _compactWords = ValueKey('editor-compact-word-count');
 const _dot = ValueKey('editor-save-dot');
 
 class _StatusWriter extends AtomicFileWriter {
@@ -61,10 +60,6 @@ Future<AppHarness> _workspace(
     ),
   );
   await finishIo(tester, until: () => editorReady(tester));
-  if (width < 1200) {
-    await tester.tap(find.byKey(const ValueKey('sidebar-toggle')));
-    await tester.pumpAndSettle();
-  }
   return h;
 }
 
@@ -72,120 +67,106 @@ Color _statusColor(WidgetTester tester) =>
     (tester.widget<Container>(find.byKey(_dot)).decoration! as BoxDecoration)
         .color!;
 
-void _expectFooterStatus(WidgetTester tester) {
-  final footer = find.byKey(const ValueKey('sidebar-footer'));
-  final status = find.byKey(_status);
-  expect(find.descendant(of: footer, matching: status), findsOneWidget);
+String _statusDescription(WidgetTester tester) =>
+    tester.widget<Tooltip>(find.byKey(_compactStatus)).message ?? '';
+
+void _expectCompactBadge(WidgetTester tester) {
   expect(
-    find.descendant(
-      of: find.byKey(const ValueKey('window-title-bar')),
-      matching: status,
-    ),
+    find.byKey(const ValueKey('editor-save-status'), skipOffstage: false),
     findsNothing,
   );
-  final footerRect = tester.getRect(footer);
-  final statusRect = tester.getRect(status);
-  final gear = tester.getRect(find.byKey(const ValueKey('settings-button')));
-  expect(statusRect.left, greaterThanOrEqualTo(gear.right + 8));
-  expect(statusRect.right, lessThanOrEqualTo(footerRect.right - 6));
-  expect(statusRect.top, greaterThanOrEqualTo(footerRect.top));
-  expect(statusRect.bottom, lessThanOrEqualTo(footerRect.bottom));
-  final label = tester.getRect(find.byKey(_label));
-  final words = tester.getRect(find.byKey(_words));
-  expect(label.bottom, lessThanOrEqualTo(words.top));
-  expect(words.right, closeTo(statusRect.right - 4, .01));
-  expect(tester.widget<Text>(find.byKey(_label)).maxLines, 1);
   expect(
-    tester.widget<Text>(find.byKey(_label)).overflow,
-    TextOverflow.ellipsis,
+    find.byKey(const ValueKey('editor-word-count'), skipOffstage: false),
+    findsNothing,
   );
+  final compact = find.byKey(_compactStatus);
+  expect(compact, findsOneWidget);
+  final badge = tester.widget<Container>(
+    find.descendant(of: compact, matching: find.byType(Container)).first,
+  );
+  final decor = badge.decoration! as BoxDecoration;
+  expect(decor.borderRadius, BorderRadius.circular(6));
   expect(tester.takeException(), isNull);
 }
 
 void main() {
   for (final width in [1280.0, 900.0]) {
-    testWidgets('$width 保存状态和字数仅在侧栏右下两行显示并随侧栏隐藏', (tester) async {
+    testWidgets('$width 侧栏右下不再显示保存状态与字数，右下角圆角矩形状态块随展开/收起常驻显示', (tester) async {
       final h = await _workspace(tester, width: width);
-      _expectFooterStatus(tester);
-      expect(tester.widget<Text>(find.byKey(_label)).data, '已保存');
-      expect(tester.widget<Text>(find.byKey(_words)).data, '0 字');
-      final before = tester.getRect(find.byKey(_status));
-      await tester.drag(
-        find.byKey(const ValueKey('chapter-pane-host')),
-        const Offset(0, -150),
-      );
+      _expectCompactBadge(tester);
+      expect(_statusDescription(tester), '已保存 · 0 字');
+      expect(tester.widget<Text>(find.byKey(_compactWords)).data, '0 字');
+
+      await tester.tap(find.byKey(const ValueKey('sidebar-toggle')));
       await tester.pumpAndSettle();
-      expect(tester.getRect(find.byKey(_status)), before);
+      _expectCompactBadge(tester);
+
+      h.app.editor.text.text = '实时更新';
+      await tester.pump();
+      expect(tester.widget<Text>(find.byKey(_compactWords)).data, '4 字');
+
       if (width < 1200) {
         await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       } else {
         await tester.tap(find.byKey(const ValueKey('sidebar-toggle')));
       }
       await tester.pumpAndSettle();
-      expect(find.byKey(_status), findsNothing);
-      expect(find.byKey(_words), findsNothing);
-      expect(find.byKey(_status, skipOffstage: false), findsOneWidget);
-      h.app.editor.text.text = '实时更新';
-      await tester.pump();
-      await tester.tap(find.byKey(const ValueKey('sidebar-toggle')));
-      await tester.pumpAndSettle();
-      _expectFooterStatus(tester);
-      expect(tester.widget<Text>(find.byKey(_words)).data, '4 字');
+      _expectCompactBadge(tester);
+      expect(tester.widget<Text>(find.byKey(_compactWords)).data, '4 字');
       await finishWidget(tester, h);
     });
   }
 
-  testWidgets('侧栏保存状态保持实时字数和 dirty saving failed retry 的原状态色', (tester) async {
+  testWidgets('右下角圆角矩形状态块保持实时字数和 dirty saving failed 的原状态色', (tester) async {
     final writer = _StatusWriter();
     final h = await _workspace(tester, writer: writer);
     addTearDown(() {
       final gate = writer.holdIndex;
       if (gate != null && !gate.isCompleted) gate.complete();
     });
-    _expectFooterStatus(tester);
+    _expectCompactBadge(tester);
     expect(_statusColor(tester), AppColors.saveClean);
     await tester.enterText(find.byKey(const ValueKey('chapter-body')), '甲乙丙');
     await tester.pump();
     expect(h.app.editor.state, SaveState.dirty);
-    expect(tester.widget<Text>(find.byKey(_label)).data, '未保存');
-    expect(tester.widget<Text>(find.byKey(_words)).data, '3 字');
+    expect(_statusDescription(tester), '未保存 · 3 字');
+    expect(tester.widget<Text>(find.byKey(_compactWords)).data, '3 字');
     expect(_statusColor(tester), AppColors.saveDirty);
     writer.holdIndex = Completer<void>();
     writer.failIndex = true;
     final saving = h.app.editor.flush();
     await finishIo(tester, until: () => writer.entered);
     expect(h.app.editor.state, SaveState.saving);
-    expect(tester.widget<Text>(find.byKey(_label)).data, '保存中…');
+    expect(_statusDescription(tester), '保存中… · 3 字');
     expect(
       _statusColor(tester),
-      accentSoftColor(tester.element(find.byKey(_status))),
+      accentSoftColor(tester.element(find.byKey(_compactStatus))),
     );
     writer.holdIndex!.complete();
     bool? saved;
     saving.then((value) => saved = value);
     await finishIo(tester, until: () => saved != null);
     expect(saved, isFalse);
-    expect(tester.widget<Text>(find.byKey(_label)).data, '保存失败');
+    expect(_statusDescription(tester), '保存失败 · 3 字');
     expect(_statusColor(tester), AppColors.saveFailed);
-    expect(tester.widget<Text>(find.byKey(_words)).data, '3 字');
-    _expectFooterStatus(tester);
+    expect(tester.widget<Text>(find.byKey(_compactWords)).data, '3 字');
     writer.holdIndex = null;
     writer.failIndex = false;
     await tester.runAsync(() => h.app.editor.flush());
     await tester.pump();
-    expect(tester.widget<Text>(find.byKey(_label)).data, startsWith('已保存 · '));
+    expect(_statusDescription(tester), startsWith('已保存 · '));
     expect(_statusColor(tester), AppColors.saveClean);
     await finishWidget(tester, h);
   });
 
-  testWidgets('目录处理中仍在同一页脚显示并保持字数', (tester) async {
+  testWidgets('目录处理中右下角状态块实时显示处理状态并保持字数', (tester) async {
     final writer = _StatusWriter();
     final h = await _workspace(tester, writer: writer);
     addTearDown(() {
       final gate = writer.holdIndex;
       if (gate != null && !gate.isCompleted) gate.complete();
     });
-    _expectFooterStatus(tester);
+    _expectCompactBadge(tester);
     h.app.editor.text.text = '目录处理';
     await tester.runAsync(() => h.app.editor.flush());
     await tester.pump();
@@ -196,22 +177,21 @@ void main() {
     );
     final operation = pane.workspace.renameVolume(h.app.editor.volume!, '新卷名');
     await finishIo(tester, until: () => writer.entered);
-    expect(tester.widget<Text>(find.byKey(_label)).data, '正在处理…');
-    expect(tester.widget<Text>(find.byKey(_words)).data, '4 字');
-    _expectFooterStatus(tester);
+    expect(_statusDescription(tester), '正在处理… · 4 字');
+    expect(tester.widget<Text>(find.byKey(_compactWords)).data, '4 字');
     writer.holdIndex!.complete();
     bool? done;
     operation.then((value) => done = value);
     await finishIo(tester, until: () => done != null);
     expect(done, isTrue);
-    expect(tester.widget<Text>(find.byKey(_label)).data, startsWith('已保存'));
+    expect(_statusDescription(tester), startsWith('已保存'));
     await finishWidget(tester, h);
   });
 
   for (final width in [1280.0]) {
-    testWidgets('$width 双倍字号时长状态保留 tooltip 单行省略且不挤占设置', (tester) async {
+    testWidgets('$width 双倍字号时保留 blocked 状态提示且不挤占设置', (tester) async {
       final h = await _workspace(tester, width: width, scale: 2);
-      _expectFooterStatus(tester);
+      _expectCompactBadge(tester);
       final editor = h.app.editor;
       final book = editor.book!;
       final volume = editor.volume!;
@@ -222,23 +202,17 @@ void main() {
             .writeAsBytes([0xFF, 0xFE, 0xFA]),
       );
       bool? opened;
-      // 导航尾链创建于 widget 的 fake zone，需边 pump 边等待真实读取。
       editor
           .open(inBook: book, inVolume: volume, inChapter: chapter)
           .then((value) => opened = value);
       await finishIo(tester, until: () => opened != null);
       expect(opened, isFalse);
       expect(editor.state, SaveState.blocked);
-      expect(tester.widget<Text>(find.byKey(_label)).data, '等待输入法上屏');
+      expect(_statusDescription(tester), startsWith('等待输入法上屏'));
       expect(
         _statusColor(tester),
-        mutedTextColor(tester.element(find.byKey(_status))),
+        mutedTextColor(tester.element(find.byKey(_compactStatus))),
       );
-      final tooltip = find
-          .ancestor(of: find.byKey(_label), matching: find.byType(Tooltip))
-          .first;
-      expect(tester.widget<Tooltip>(tooltip).message, '等待输入法上屏');
-      _expectFooterStatus(tester);
       expect(
         find.byKey(const ValueKey('settings-button')).hitTestable(),
         findsOneWidget,
