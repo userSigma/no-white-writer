@@ -103,6 +103,8 @@ const Map<String, String> _zhCn = <String, String>{
   'settings.dataDir.confirmCopy.copyAndSwitch': '复制数据并切换',
   'settings.dataDir.confirmCopy.switchOnly': '仅切换（不复制）',
   'settings.logsDir': '打开日志目录',
+  'settings.logsShare': '分享最新日志',
+  'settings.logsEmpty': '当前还没有日志文件',
   'settings.about': '关于',
   'settings.about.version': '不白写作 {version}',
   'settings.update.check': '检查更新',
@@ -175,6 +177,8 @@ const Map<String, String> _zhCn = <String, String>{
   'export.done.body.epub': '已导出为 EPUB 电子书文件。',
   'export.failed.title': '{label}失败',
   'export.openDir.failed': '系统没有打开该文件夹',
+  'export.share': '分享文件',
+  'export.shareFailed': '分享文件失败：{error}',
 
   // 编号规则浮窗（全局 / 卷内）
   'numbering.global.title': '全局自动章节序号',
@@ -193,6 +197,32 @@ const Map<String, String> _zhCn = <String, String>{
   'numbering.invalidInt': '请输入有效整数',
   'numbering.saving': '保存中…',
   'numbering.save.fallback': '保存未完成，请重试',
+
+  // 移动端存储权限引导
+  'permission.storage.title': '需要文件访问权限',
+  'permission.storage.body': '不白写作将作品直接保存在手机公共目录「Documents/No White Writer」，卸载应用不会丢失作品，也方便与电脑同步。请授予文件访问权限后再开始写作。',
+  'permission.storage.pathHint': '默认保存位置：Documents/No White Writer',
+  'permission.storage.grant': '前往系统设置授权',
+  'permission.storage.recheck': '我已授权，重新检查',
+  'permission.storage.exit': '退出应用',
+  'permission.storage.deniedHint': '尚未检测到文件访问权限，请在系统设置中允许「所有文件访问权限」后返回。',
+
+  // 移动端导航与快捷写作条
+  'mobile.backToShelf': '返回书架',
+  'mobile.openCatalog': '打开目录',
+  'mobile.toolbar.undo': '撤销',
+  'mobile.toolbar.redo': '重做',
+  'mobile.toolbar.hideKeyboard': '收起键盘',
+
+  // 移动端目录选择器
+  'dirPicker.title': '选择文件夹',
+  'dirPicker.newFolder': '新建文件夹',
+  'dirPicker.newFolderHint': '输入文件夹名称',
+  'dirPicker.selectHere': '选择此目录',
+  'dirPicker.up': '上一级',
+  'dirPicker.empty': '此文件夹下没有子目录',
+  'dirPicker.invalidName': '文件夹名称无效',
+  'dirPicker.createFailed': '创建文件夹失败：{error}',
 };
 
 const Map<String, String> _en = <String, String>{
@@ -293,6 +323,8 @@ const Map<String, String> _en = <String, String>{
   'settings.dataDir.confirmCopy.copyAndSwitch': 'Copy data & switch',
   'settings.dataDir.confirmCopy.switchOnly': 'Switch only',
   'settings.logsDir': 'Open logs folder',
+  'settings.logsShare': 'Share Latest Log',
+  'settings.logsEmpty': 'No log files found yet',
   'settings.about': 'About',
   'settings.about.version': 'BuBai Writer {version}',
   'settings.update.check': 'Check for updates',
@@ -370,6 +402,8 @@ const Map<String, String> _en = <String, String>{
   'export.done.body.epub': 'Exported as an EPUB e-book file.',
   'export.failed.title': '{label} failed',
   'export.openDir.failed': 'Could not open the folder',
+  'export.share': 'Share File',
+  'export.shareFailed': 'Failed to share file: {error}',
 
   // Numbering dialogs (global / per-volume)
   'numbering.global.title': 'Global auto chapter numbering',
@@ -388,4 +422,30 @@ const Map<String, String> _en = <String, String>{
   'numbering.invalidInt': 'Enter a valid integer',
   'numbering.saving': 'Saving…',
   'numbering.save.fallback': 'Save did not complete; please retry',
+
+  // Mobile storage permission onboarding
+  'permission.storage.title': 'Storage Access Required',
+  'permission.storage.body': 'No White Writer saves your works directly in shared storage ("Documents/No White Writer") so uninstalling never erases them and syncing with your computer stays easy. Please grant storage access to continue.',
+  'permission.storage.pathHint': 'Default folder: Documents/No White Writer',
+  'permission.storage.grant': 'Grant Access',
+  'permission.storage.recheck': 'I Have Granted Access',
+  'permission.storage.exit': 'Exit',
+  'permission.storage.deniedHint': 'Storage access is still not granted. Please allow All Files Access in system settings and return.',
+
+  // Mobile navigation & editor toolbar
+  'mobile.backToShelf': 'Back to Shelf',
+  'mobile.openCatalog': 'Open Catalog',
+  'mobile.toolbar.undo': 'Undo',
+  'mobile.toolbar.redo': 'Redo',
+  'mobile.toolbar.hideKeyboard': 'Hide Keyboard',
+
+  // Mobile directory picker
+  'dirPicker.title': 'Choose Folder',
+  'dirPicker.newFolder': 'New Folder',
+  'dirPicker.newFolderHint': 'Folder name',
+  'dirPicker.selectHere': 'Select This Folder',
+  'dirPicker.up': 'Up',
+  'dirPicker.empty': 'No subfolders here',
+  'dirPicker.invalidName': 'Invalid folder name',
+  'dirPicker.createFailed': 'Failed to create folder: {error}',
 };
