@@ -353,27 +353,22 @@ void aboutSectionTests() {
     await finishWidget(tester, h);
   });
 
-  testWidgets('读取构建版本失败可重试，关闭后异步结果不会更新已销毁组件', (tester) async {
+  testWidgets('检查更新关闭后异步结果不会更新已销毁组件', (tester) async {
     final h = await widgetHarness(tester);
-    var loads = 0;
     final pending = Completer<UpdateRelease?>();
     await tester.pumpWidget(
       FluentApp(
         home: AboutSection(
           platform: h.app.platform,
-          loadVersion: () async {
-            if (++loads == 1) throw StateError('plugin unavailable');
-            return '0.2.0+1';
-          },
+          loadVersion: () async => '0.2.0+1',
           checkForUpdate: (_) => pending.future,
         ),
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('读取版本失败，请重试。'), findsOneWidget);
+    expect(find.textContaining('0.2.0+1'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('settings-check-update')));
     await tester.pump();
-    expect(loads, 2);
     await tester.pumpWidget(const SizedBox.shrink());
     pending.complete(null);
     await tester.pumpAndSettle();

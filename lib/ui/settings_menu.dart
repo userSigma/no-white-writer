@@ -11,6 +11,7 @@ import '../state/editor_controller.dart';
 import '../state/export_controller.dart';
 import '../state/settings_controller.dart';
 import '../state/ui_operation_guards.dart';
+import 'app_notice.dart';
 import 'settings/about_section.dart';
 import 'settings/appearance_preview.dart';
 import 'breakpoints.dart';
@@ -77,6 +78,7 @@ class SettingsMenuButtonState extends State<SettingsMenuButton> {
           !mounted) {
         return;
       }
+      final AppNoticeController? notices = AppNoticeScope.readOf(context);
       await showDialog<void>(
         context: context,
         barrierDismissible: true,
@@ -86,6 +88,7 @@ class SettingsMenuButtonState extends State<SettingsMenuButton> {
           platform: widget.platform,
           paths: widget.paths,
           uiGuards: widget.uiGuards,
+          notices: notices,
         ),
       );
     } finally {
@@ -120,12 +123,14 @@ class _SettingsDialog extends StatefulWidget {
     required this.platform,
     required this.paths,
     required this.uiGuards,
+    this.notices,
   });
   final SettingsController settings;
   final I18nController i18n;
   final PlatformServices platform;
   final AppPaths paths;
   final UiOperationGuards uiGuards;
+  final AppNoticeController? notices;
   @override
   State<_SettingsDialog> createState() => _SettingsDialogState();
 }
@@ -138,8 +143,6 @@ class _SettingsDialogState extends State<_SettingsDialog> {
   bool _confirming = false;
   bool _flushing = false;
   bool _openingSystemDir = false;
-  String? _message;
-  bool _messageError = false;
   bool get _working => _dataDirectory.working || _openingSystemDir || _flushing;
 
   /// 目录选择进行中或子对话框打开时不允许关闭。
@@ -180,12 +183,20 @@ class _SettingsDialogState extends State<_SettingsDialog> {
   }
 
   void _notice(String? text, {bool error = false}) {
-    if (mounted) {
-      setState(() {
-        _message = text;
-        _messageError = error;
-      });
+    if (!mounted) return;
+    final AppNoticeController? notices =
+        widget.notices ?? AppNoticeScope.readOf(context);
+    if (text == null) {
+      notices?.dismissSlot('settings-notice');
+      return;
     }
+    notices?.show(
+      slot: 'settings-notice',
+      barKey: const ValueKey('settings-notice'),
+      title: text,
+      severity: error ? InfoBarSeverity.error : InfoBarSeverity.success,
+      autoDismiss: true,
+    );
   }
 
   Future<bool> _prepareClose() async {
@@ -273,21 +284,33 @@ class _SettingsDialogState extends State<_SettingsDialog> {
     if (widget.i18n.setLanguage(code)) widget.settings.setLanguage(code);
   }
 
-  ComboBox<double> _combo({
+  Widget _combo({
     required double? value,
     required List<double> values,
     required String Function(double) label,
     required ValueChanged<double?> onChanged,
     Key? comboKey,
-  }) => ComboBox<double>(
-    key: comboKey,
-    isExpanded: true,
-    popupConstraints: const BoxConstraints(maxHeight: 280),
-    value: value,
-    items: [
-      for (final v in values) ComboBoxItem(value: v, child: Text(label(v))),
-    ],
-    onChanged: _working ? null : onChanged,
+  }) => SizedBox(
+    width: 168,
+    child: ComboBox<double>(
+      key: comboKey,
+      isExpanded: true,
+      popupConstraints: const BoxConstraints(maxHeight: 280),
+      value: value,
+      items: [
+        for (final v in values)
+          ComboBoxItem(
+            value: v,
+            child: Text(
+              label(v),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.start,
+            ),
+          ),
+      ],
+      onChanged: _working ? null : onChanged,
+    ),
   );
 
   @override
@@ -308,9 +331,20 @@ class _SettingsDialogState extends State<_SettingsDialog> {
           constraints: Breakpoints.isCompact(context)
               ? const BoxConstraints(maxHeight: 640)
               : const BoxConstraints(maxWidth: 800, maxHeight: 640),
-          style: const ContentDialogThemeData(
-            padding: EdgeInsetsDirectional.fromSTEB(24, 20, 24, 20),
-            actionsPadding: EdgeInsetsDirectional.fromSTEB(24, 16, 24, 16),
+          style: ContentDialogThemeData(
+            padding: const EdgeInsetsDirectional.fromSTEB(24, 20, 24, 22),
+            decoration: BoxDecoration(
+              color: menuSurfaceColor(context),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: hairlineColor(context)),
+              boxShadow: const [
+                BoxShadow(
+                  color: Color(0x28000000),
+                  blurRadius: 24,
+                  offset: Offset(0, 10),
+                ),
+              ],
+            ),
           ),
           title: Row(
             children: [
@@ -318,7 +352,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                 child: Text(
                   t(context, 'settings.title'),
                   style: TextStyle(
-                    color: accentTextColor(context),
+                    color: bodyTextColor(context),
                     fontWeight: FontWeight.w600,
                   ),
                 ),
@@ -335,7 +369,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
           ),
           content: SizedBox(
             width: 800,
-            height: 430,
+            height: 468,
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -362,13 +396,6 @@ class _SettingsDialogState extends State<_SettingsDialog> {
               ],
             ),
           ),
-          actions: [
-            Button(
-              key: const ValueKey('settings-done'),
-              onPressed: _blocked ? null : () => unawaited(requestClose()),
-              child: Text(t(context, 'settings.done')),
-            ),
-          ],
         ),
       ),
     );
@@ -385,17 +412,6 @@ class _SettingsDialogState extends State<_SettingsDialog> {
     children: <Widget>[
       ..._categoryWidgets(context, settings, packs),
       if (error != null) ..._saveError(context, error),
-      if (_message != null)
-        Padding(
-          padding: const EdgeInsets.only(top: 8),
-          child: InfoBar(
-            key: const ValueKey('settings-notice'),
-            title: Text(_message!),
-            severity: _messageError
-                ? InfoBarSeverity.error
-                : InfoBarSeverity.success,
-          ),
-        ),
     ],
   );
 
@@ -408,24 +424,32 @@ class _SettingsDialogState extends State<_SettingsDialog> {
     SettingsCategory.appearance => <Widget>[
       SettingsRow(
         label: t(context, 'settings.language'),
-        child: ComboBox<String>(
-          key: const ValueKey('settings-language'),
-          isExpanded: true,
-          value: packs.any((pack) => pack.code == widget.i18n.currentCode)
-              ? widget.i18n.currentCode
-              : null,
-          items: [
-            for (final pack in packs)
-              ComboBoxItem(
-                value: pack.code,
-                child: Text('${pack.name} (${pack.code})'),
-              ),
-          ],
-          onChanged: _working
-              ? null
-              : (code) {
-                  if (code != null) _setLanguage(code);
-                },
+        child: SizedBox(
+          width: 168,
+          child: ComboBox<String>(
+            key: const ValueKey('settings-language'),
+            isExpanded: true,
+            value: packs.any((pack) => pack.code == widget.i18n.currentCode)
+                ? widget.i18n.currentCode
+                : null,
+            items: [
+              for (final pack in packs)
+                ComboBoxItem(
+                  value: pack.code,
+                  child: Text(
+                    '${pack.name} (${pack.code})',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.start,
+                  ),
+                ),
+            ],
+            onChanged: _working
+                ? null
+                : (code) {
+                    if (code != null) _setLanguage(code);
+                  },
+          ),
         ),
       ),
       CustomThemeSection(
@@ -436,7 +460,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
         },
         notice: _notice,
       ),
-      const SizedBox(height: 24),
+      const SizedBox(height: 16),
       WritingThemePreview(
         fontSize: settings.fontSize,
         lineHeight: settings.lineHeight,
@@ -481,6 +505,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
       ),
       SettingsRow(
         label: t(context, 'settings.blankLine'),
+        showDivider: false,
         child: _toggle(
           'settings-blank-line',
           checked: settings.blankLineBetween,
@@ -523,10 +548,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
     Text(
       t(context, 'settings.saveError', {'error': error}),
       key: const ValueKey('settings-save-error'),
-      style: TextStyle(
-        fontSize: 12,
-        color: FluentTheme.of(context).accentColor.darkest,
-      ),
+      style: TextStyle(fontSize: 12, color: dangerColor(context)),
     ),
     const SizedBox(height: 4),
     Button(

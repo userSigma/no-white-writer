@@ -3,6 +3,8 @@ import 'package:no_white_writer/core/models.dart';
 import 'package:no_white_writer/core/chapter_display.dart';
 import 'package:no_white_writer/core/chapter_numbering.dart';
 
+import 'support/app_harness.dart';
+
 BookIndex _book(List<Volume> volumes) =>
     BookIndex(id: 'b', title: '书', volumes: volumes);
 
@@ -221,27 +223,55 @@ void main() {
     expect(() => rule.label(-1), throwsFormatException);
   });
 
-  test('卷索引往返保留自定义编号而不改原始章名', () {
-    final volume = Volume.fromJson({
-      'id': 'v',
-      'title': '原卷',
-      'order': 4,
-      'numbering': {
-        'enabled': true,
-        'prefix': '',
-        'suffix': '',
-        'style': 'chinese',
-        'padding': 3,
-        'start': 0,
-        'step': 2,
-      },
-      'chapters': [
-        {'id': 'c', 'title': '第 1 章 原名', 'order': 17},
-      ],
-    });
-    expect((volume.toJson()['numbering'] as Map?)?['start'], 0);
-    expect(volume.chapters.single.title, '第 1 章 原名');
-    // 旧数据里显式启用编号的卷迁移后仍可独立编号显示。
-    expect(volume.numberingMode, VolumeNumberingMode.independent);
+  test('纯编号规则独立完成旧字段 JSON 往返及阿拉伯数字格式化', () {
+    final json = <String, dynamic>{
+      'enabled': true,
+      'prefix': '节 ',
+      'suffix': ' ·',
+      'style': 'arabic',
+      'padding': 3,
+      'start': 7,
+      'step': 2,
+    };
+    final rule = ChapterNumbering.fromJson(json);
+    rule.validate(3);
+    expect(rule.toJson(), json);
+    expect(rule.label(0), '节 007 ·');
+    expect(rule.label(2), '节 011 ·');
+  });
+
+  test('仅新建作品默认启用汉字编号，跨卷追加与重载不改写作者标题', () async {
+    final h = await createHarness();
+    addTearDown(h.dispose);
+    final summary = await h.app.library.createBook('新作品');
+    final book = await h.app.library.readBookDetails(summary);
+    final volume = book.volumes.first;
+    expect(volume.title, '未命名卷');
+    expect(book.globalNumbering.enabled, isTrue);
+    expect(book.globalNumbering.style, 'chinese');
+    expect(displayChapterTitle(book, volume, volume.chapters.first), '第一章');
+    final second = await h.app.library.structure.appendChapter(book, volume);
+    expect(displayChapterTitle(book, volume, second), '第二章');
+    final named = await h.app.library.structure.appendChapter(
+      book,
+      volume,
+      title: '重逢',
+    );
+    expect(named.title, '重逢');
+    expect(displayChapterTitle(book, volume, named), '第三章 重逢');
+    final volume2 = await h.app.library.structure.appendVolume(book);
+    final fourth = await h.app.library.structure.appendChapter(book, volume2);
+    expect(volume2.title, '未命名卷');
+    expect(fourth.title, '');
+    expect(displayChapterTitle(book, volume2, fourth), '第四章');
+    final reloaded = await h.app.library.readBookDetails(summary);
+    expect(reloaded.globalNumbering.style, 'chinese');
+    expect(reloaded.globalNumbering.enabled, isTrue);
+    expect(reloaded.allChapters.map((chapter) => chapter.title), [
+      '',
+      '',
+      '重逢',
+      '',
+    ]);
   });
 }

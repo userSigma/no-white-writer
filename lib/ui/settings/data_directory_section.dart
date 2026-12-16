@@ -366,116 +366,96 @@ class DataDirectorySection extends StatelessWidget {
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: draft,
-    builder: (BuildContext context, _) => Column(
-      mainAxisSize: MainAxisSize.min,
-      children: <Widget>[
-        SettingsRow(
-          label: t(context, 'settings.dataDir.label'),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[
-              LayoutBuilder(
-                builder: (BuildContext context, BoxConstraints constraints) {
-                  final Widget box = TextBox(
-                    key: const ValueKey('settings-data-path'),
-                    controller: draft.path,
-                    readOnly: true,
-                    contextMenuBuilder: buildAppTextContextMenu,
-                    enabled: !draft.working,
-                    maxLines: 2,
-                    minLines: 1,
-                  );
-                  final Widget change = Button(
-                    key: const ValueKey('settings-change-data-path'),
-                    onPressed: draft.working
-                        ? null
-                        : () => unawaited(draft.change(context)),
-                    child: Text(t(context, 'settings.dataDir.change')),
-                  );
-                  if (Breakpoints.isCompact(context)) {
-                    return Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: <Widget>[
-                        box,
-                        const SizedBox(height: 8),
-                        change,
-                      ],
-                    );
-                  }
-                  return Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: <Widget>[
-                      Expanded(child: box),
-                      const SizedBox(width: 8),
-                      change,
-                    ],
-                  );
-                },
-              ),
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
+    builder: (BuildContext context, _) => SettingsRow(
+      label: t(context, 'settings.dataDir.label'),
+      stacked: true,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          LayoutBuilder(
+            builder: (BuildContext context, BoxConstraints constraints) {
+              final Widget box = TextBox(
+                key: const ValueKey('settings-data-path'),
+                controller: draft.path,
+                readOnly: true,
+                contextMenuBuilder: buildAppTextContextMenu,
+                enabled: !draft.working,
+                maxLines: 2,
+                minLines: 1,
+              );
+              final Widget change = Button(
+                key: const ValueKey('settings-change-data-path'),
+                onPressed: draft.working
+                    ? null
+                    : () => unawaited(draft.change(context)),
+                child: Text(t(context, 'settings.dataDir.change')),
+              );
+              if (Breakpoints.isCompact(context)) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: <Widget>[box, const SizedBox(height: 8), change],
+                );
+              }
+              return Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: <Widget>[
-                  Button(
-                    key: const ValueKey('settings-copy-data-path'),
-                    onPressed: draft.working || draft.path.text.isEmpty
-                        ? null
-                        : () => unawaited(_copyPath(context)),
-                    child: Text(t(context, 'settings.dataDir.copy')),
-                  ),
-                  Button(
-                    key: const ValueKey('settings-open-data-path'),
-                    onPressed: draft.working
-                        ? null
-                        : () => unawaited(draft.openDirectory(context)),
-                    child: Text(t(context, 'settings.dataDir.open')),
-                  ),
-                  Button(
-                    key: const ValueKey('settings-data-reset'),
-                    onPressed: draft.working
-                        ? null
-                        : () => unawaited(
-                            draft.change(context, useDefault: true),
-                          ),
-                    child: Text(t(context, 'settings.dataDir.reset')),
-                  ),
+                  Expanded(child: box),
+                  const SizedBox(width: 8),
+                  change,
                 ],
+              );
+            },
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: <Widget>[
+              Button(
+                key: const ValueKey('settings-copy-data-path'),
+                onPressed: draft.working || draft.path.text.isEmpty
+                    ? null
+                    : () => unawaited(_copyPath(context)),
+                child: Text(t(context, 'settings.dataDir.copy')),
               ),
-              if (draft.pendingRestart)
-                Padding(
-                  padding: const EdgeInsets.only(top: 6),
-                  child: Text(
-                    t(context, 'settings.dataDir.pendingHint', <String, String>{
-                      'path': paths.dataRootPath,
-                    }),
-                    key: const ValueKey('settings-data-pending'),
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: accentTextColor(context),
-                    ),
-                  ),
-                ),
-              if (draft.dataRootOverride != null)
-                Padding(
-                  padding: const EdgeInsets.only(top: 6),
-                  child: Text(
-                    t(context, 'settings.dataDir.envOverrideHint'),
-                    key: const ValueKey('settings-data-env-override'),
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: mutedTextColor(context),
-                    ),
-                  ),
-                ),
+              Button(
+                key: const ValueKey('settings-open-data-path'),
+                onPressed: draft.working
+                    ? null
+                    : () => unawaited(draft.openDirectory(context)),
+                child: Text(t(context, 'settings.dataDir.open')),
+              ),
+              Button(
+                key: const ValueKey('settings-data-reset'),
+                onPressed: draft.working
+                    ? null
+                    : () => unawaited(draft.change(context, useDefault: true)),
+                child: Text(t(context, 'settings.dataDir.reset')),
+              ),
             ],
           ),
-        ),
-        Padding(
-          padding: const EdgeInsets.symmetric(vertical: 8),
-          child: Container(height: 1, color: hairlineColor(context)),
-        ),
-      ],
+          if (draft.pendingRestart)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Text(
+                t(context, 'settings.dataDir.pendingHint', <String, String>{
+                  'path': paths.dataRootPath,
+                }),
+                key: const ValueKey('settings-data-pending'),
+                style: TextStyle(fontSize: 12, color: accentTextColor(context)),
+              ),
+            ),
+          if (draft.dataRootOverride != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Text(
+                t(context, 'settings.dataDir.envOverrideHint'),
+                key: const ValueKey('settings-data-env-override'),
+                style: TextStyle(fontSize: 12, color: mutedTextColor(context)),
+              ),
+            ),
+        ],
+      ),
     ),
   );
 }

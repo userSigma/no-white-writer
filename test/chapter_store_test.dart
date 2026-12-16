@@ -6,7 +6,6 @@ import 'package:no_white_writer/core/models.dart';
 import 'package:no_white_writer/core/storage/app_paths.dart';
 import 'package:no_white_writer/core/storage/atomic_file_writer.dart';
 import 'package:no_white_writer/core/storage/chapter_store.dart';
-import 'package:no_white_writer/core/storage/export_service.dart';
 
 void main() {
   late Directory temp;
@@ -160,70 +159,40 @@ void main() {
     });
   });
 
-  group('ExportService', () {
-    late ExportService exports;
-
-    setUp(() {
-      exports = ExportService(paths, const AtomicFileWriter());
-    });
-
-    test('单章导出：直接输出至所选目录根目录 + 末尾补换行', () async {
-      final File out = await exports.exportChapter(
-        bookTitle: '测试书',
-        volumeTitle: '第一卷',
-        chapterTitle: '第一章',
-        text: '　　正文',
-        outputDir: '${temp.path}/out',
-      );
-      expect(out.parent.path, Directory('${temp.path}/out').path);
-      expect(out.path, endsWith('${Platform.pathSeparator}第一章.txt'));
-      expect(await out.readAsString(), '　　正文\n');
-    });
-
-    test('重名导出自动加 (2)', () async {
-      for (int i = 0; i < 2; i++) {
-        await exports.exportChapter(
-          bookTitle: '测试书',
-          volumeTitle: '第一卷',
-          chapterTitle: '第一章',
-          text: '正文$i',
-          outputDir: '${temp.path}/out',
+  group('AtomicFileWriter', () {
+    test('同一文件并发字符串及字节写入按请求顺序完成', () async {
+      final Directory dir = await Directory.systemTemp.createTemp('nww_queue_');
+      addTearDown(() => dir.delete(recursive: true));
+      final File file = File('${dir.path}/index.json');
+      const AtomicFileWriter writer = AtomicFileWriter();
+      final List<Future<void>> writes = <Future<void>>[];
+      for (int i = 0; i < 30; i++) {
+        writes.add(
+          i.isEven
+              ? writer.writeAtomically(file, '$i')
+              : writer.writeBytesAtomically(file, '$i'.codeUnits),
         );
       }
-      final File second = File('${temp.path}/out/第一章 (2).txt');
-      expect(await second.exists(), isTrue);
-      expect(await second.readAsString(), '正文1\n');
+      await Future.wait(writes);
+      expect(await file.readAsString(), '29');
+      expect(File('${file.path}.tmp').existsSync(), isFalse);
     });
 
-    test('整卷与整书合并出分隔行', () {
-      final String volume = exports.composeVolume(
-        '第一卷',
-        <({String title, String text})>[
-          (title: '第一章', text: '甲'),
-          (title: '第二章', text: '乙'),
-        ],
+    test('失败的原子写不会阻断下一次写入', () async {
+      final Directory dir = await Directory.systemTemp.createTemp(
+        'nww_queue_fail_',
       );
-      expect(volume, contains('──── 卷：第一卷 ────'));
-      expect(volume, contains('──── 章：第一章 ────\n\n甲\n'));
-      expect(volume.endsWith('\n'), isTrue);
-
-      final String book = exports.composeBook(<
-        ({String volumeTitle, List<({String title, String text})> chapters})
-      >[
-        (
-          volumeTitle: '第一卷',
-          chapters: <({String title, String text})>[(title: '第一章', text: '甲')],
-        ),
-        (
-          volumeTitle: '第二卷',
-          chapters: <({String title, String text})>[(title: '第一章', text: '乙')],
-        ),
-      ]);
-      expect(book.indexOf('──── 卷：第一卷 ────'), greaterThan(-1));
-      expect(
-        book.indexOf('──── 卷：第一卷 ────'),
-        lessThan(book.indexOf('──── 卷：第二卷 ────')),
+      addTearDown(() => dir.delete(recursive: true));
+      final File file = File('${dir.path}/index.json');
+      await Directory(file.path).create();
+      const AtomicFileWriter writer = AtomicFileWriter();
+      await expectLater(
+        writer.writeAtomically(file, '失败'),
+        throwsA(isA<FileSystemException>()),
       );
+      await Directory(file.path).delete();
+      await writer.writeAtomically(file, '成功');
+      expect(await file.readAsString(), '成功');
     });
   });
 }

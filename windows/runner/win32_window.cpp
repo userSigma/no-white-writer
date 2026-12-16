@@ -150,6 +150,17 @@ bool Win32Window::Create(const std::wstring& title,
 }
 
 bool Win32Window::Show() {
+  if (IsWindowVisible(window_handle_)) {
+    return true;
+  }
+  WINDOWPLACEMENT placement{};
+  placement.length = sizeof(WINDOWPLACEMENT);
+  if (GetWindowPlacement(window_handle_, &placement) &&
+      (placement.showCmd == SW_SHOWMAXIMIZED ||
+       placement.showCmd == SW_MAXIMIZE ||
+       placement.showCmd == SW_SHOWMINIMIZED)) {
+    return ShowWindow(window_handle_, SW_SHOW);
+  }
   return ShowWindow(window_handle_, SW_SHOWNORMAL);
 }
 

@@ -1,5 +1,7 @@
 import 'package:fluent_ui/fluent_ui.dart';
 
+import 'theme/tokens.dart';
+
 /// 只呈现导出结果，不做任何文件 IO；打开目录由调用方注入。
 Future<void> showExportNotice(
   BuildContext context, {
@@ -70,13 +72,27 @@ class _ExportNoticeDialogState extends State<_ExportNoticeDialog> {
           if (message != null) SelectableText(message),
           if (path != null) ...[
             const SizedBox(height: 8),
-            SelectableText(path, key: const ValueKey('export-result-path')),
+            Container(
+              key: const ValueKey('export-result-path-box'),
+              width: double.infinity,
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: paperOrInk(context),
+                borderRadius: BorderRadius.circular(6),
+                border: Border.all(color: hairlineColor(context)),
+              ),
+              child: SelectableText(
+                path,
+                key: const ValueKey('export-result-path'),
+              ),
+            ),
           ],
           if (openError != null) ...[
             const SizedBox(height: 8),
             Text(
               '打开文件夹失败：$openError',
               key: const ValueKey('export-open-error'),
+              style: TextStyle(fontSize: 12, color: dangerColor(context)),
             ),
           ],
         ],

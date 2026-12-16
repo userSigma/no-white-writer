@@ -62,25 +62,98 @@ $booksBefore = Get-FileManifest $booksDir
 $booksBefore | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $proof 'books-before.json') -Encoding UTF8
 $outFile = Join-Path $proof 'stdout.txt'
 $errFile = Join-Path $proof 'stderr.txt'
+if (-not ('NwwWindowProbe' -as [type])) {
+  Add-Type -TypeDefinition @"
+using System;
+using System.Runtime.InteropServices;
+using System.Text;
+
+public static class NwwWindowProbe {
+  public delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
+
+  [DllImport("user32.dll")]
+  public static extern bool EnumWindows(EnumWindowsProc lpEnumFunc, IntPtr lParam);
+
+  [DllImport("user32.dll")]
+  public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
+
+  [DllImport("user32.dll")]
+  public static extern bool IsWindowVisible(IntPtr hWnd);
+
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+  public static extern int GetClassName(IntPtr hWnd, StringBuilder lpClassName, int nMaxCount);
+
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+  public static extern int GetWindowText(IntPtr hWnd, StringBuilder lpString, int nMaxCount);
+
+  [DllImport("user32.dll")]
+  public static extern bool PostMessage(IntPtr hWnd, uint Msg, IntPtr wParam, IntPtr lParam);
+
+  public static IntPtr FindVisibleWindow(uint pid, string expectedClass, string expectedTitle) {
+    IntPtr found = IntPtr.Zero;
+    EnumWindows(delegate(IntPtr hWnd, IntPtr lParam) {
+      uint windowPid = 0;
+      GetWindowThreadProcessId(hWnd, out windowPid);
+      if (windowPid != pid || !IsWindowVisible(hWnd)) {
+        return true;
+      }
+      StringBuilder cls = new StringBuilder(256);
+      GetClassName(hWnd, cls, cls.Capacity);
+      if (!string.Equals(cls.ToString(), expectedClass, StringComparison.Ordinal)) {
+        return true;
+      }
+      StringBuilder title = new StringBuilder(512);
+      GetWindowText(hWnd, title, title.Capacity);
+      if (!string.Equals(title.ToString(), expectedTitle, StringComparison.Ordinal)) {
+        return true;
+      }
+      found = hWnd;
+      return false;
+    }, IntPtr.Zero);
+    return found;
+  }
+
+  public static string GetWindowTitle(IntPtr hWnd) {
+    if (hWnd == IntPtr.Zero) {
+      return string.Empty;
+    }
+    StringBuilder title = new StringBuilder(512);
+    GetWindowText(hWnd, title, title.Capacity);
+    return title.ToString();
+  }
+
+  public static bool CloseWindow(IntPtr hWnd) {
+    return PostMessage(hWnd, 0x0010u, IntPtr.Zero, IntPtr.Zero);
+  }
+}
+"@
+}
 $app = $null
 try {
   $app = Start-Process -FilePath $exe -WorkingDirectory $target -PassThru -RedirectStandardOutput $outFile -RedirectStandardError $errFile
   # Retain the native process handle before it exits, so ExitCode stays available.
   $processHandle = $app.Handle
   Write-Output ('APP_PID=' + $app.Id)
+  $windowHandle = [IntPtr]::Zero
+  $windowTitle = ''
   $deadline = (Get-Date).AddSeconds(12)
   do {
     $app.Refresh()
-    if ($app.HasExited -or ($app.MainWindowHandle -ne 0 -and $app.MainWindowTitle -eq $appFolder)) { break }
+    if ($app.HasExited) { break }
+    $windowHandle = [NwwWindowProbe]::FindVisibleWindow([uint32]$app.Id, 'FLUTTER_RUNNER_WIN32_WINDOW', $appFolder)
+    if ($windowHandle -ne [IntPtr]::Zero) {
+      $windowTitle = [NwwWindowProbe]::GetWindowTitle($windowHandle)
+      break
+    }
     Start-Sleep -Milliseconds 100
   } while ((Get-Date) -lt $deadline)
   $app.Refresh()
-  if ($app.HasExited -or $app.MainWindowHandle -eq 0 -or $app.MainWindowTitle -ne $appFolder) {
+  if ($app.HasExited -or $windowHandle -eq [IntPtr]::Zero -or $windowTitle -ne $appFolder) {
     throw 'Normal launch failed to show the expected window (another instance holding the single-instance lock also causes this).'
   }
-  Write-Output ('WINDOW=' + $app.MainWindowHandle)
-  Write-Output ('TITLE=' + $app.MainWindowTitle)
-  $null = $app.CloseMainWindow()
+  Write-Output ('WINDOW=' + $windowHandle.ToInt64())
+  Write-Output ('TITLE=' + $windowTitle)
+  $null = [NwwWindowProbe]::CloseWindow($windowHandle)
   if (-not $app.WaitForExit(5000)) { throw 'Verified app did not close normally.' }
   Write-Output ('EXIT_CODE=' + $app.ExitCode)
   if ($app.ExitCode -ne 0) { throw 'App exited unsuccessfully.' }

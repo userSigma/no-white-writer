@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 
@@ -26,13 +27,17 @@ class LibraryController extends ChangeNotifier {
     required this.bookStore,
     required this.chapterStore,
     required this.settings,
-  });
+    math.Random? random,
+  }) : _random = random ?? math.Random();
+
+  static const int _spinePaletteCount = 6;
 
   final AppPaths paths;
   final LibraryStore libraryStore;
   final BookStore bookStore;
   final ChapterStore chapterStore;
   final SettingsController settings;
+  final math.Random _random;
 
   LibraryIndex _index = LibraryIndex();
   bool loading = true;
@@ -160,7 +165,10 @@ class LibraryController extends ChangeNotifier {
       _mutate(() => _createBook(rawTitle, notes: notes));
 
   Future<BookSummary> _createBook(String rawTitle, {String notes = ''}) async {
-    final String title = rawTitle.trim().isEmpty ? '未命名作品' : rawTitle.trim();
+    final String title = rawTitle.trim();
+    if (title.isEmpty) {
+      throw ArgumentError.value(rawTitle, 'rawTitle', '作品名称不能为空');
+    }
     final DateTime now = DateTime.now();
     final String bookId = newId();
     final BookIndex book = BookIndex(
@@ -178,7 +186,7 @@ class LibraryController extends ChangeNotifier {
       title: title,
       createdAt: now,
       updatedAt: now,
-      coverSeed: title.hashCode,
+      coverSeed: _nextCoverSeed(),
       volumeCount: 1,
       chapterCount: 1,
       wordCount: 0,
@@ -198,6 +206,16 @@ class LibraryController extends ChangeNotifier {
     }
     _notify();
     return summary;
+  }
+
+  int _nextCoverSeed() {
+    if (_index.books.isEmpty) {
+      return _random.nextInt(_spinePaletteCount);
+    }
+    final int lastBucket =
+        _index.books.last.coverSeed.abs() % _spinePaletteCount;
+    final int offset = 1 + _random.nextInt(_spinePaletteCount - 1);
+    return (lastBucket + offset) % _spinePaletteCount;
   }
 
   Future<BookIndex> readBookDetails(BookSummary summary) =>
@@ -285,14 +303,6 @@ class LibraryController extends ChangeNotifier {
     }
     _notify();
   }
-
-  Future<void> renameBook(BookSummary summary, String rawTitle) =>
-      _mutate(() async {
-        final title = rawTitle.trim();
-        if (title.isEmpty || title == summary.title) return;
-        final book = await bookStore.load(summary);
-        await _updateBookDetails(book, title, book.notes);
-      });
 
   Future<void> deleteBook(BookSummary summary) =>
       _mutate(() => _deleteBook(summary));

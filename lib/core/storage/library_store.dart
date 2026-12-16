@@ -78,7 +78,7 @@ class LibraryStore {
           title: book.title,
           createdAt: fallback.createdAt,
           updatedAt: fallback.updatedAt,
-          coverSeed: old?.coverSeed ?? book.title.hashCode,
+          coverSeed: old?.coverSeed ?? book.id.hashCode.abs(),
           lastOpenedChapterId: fallback.lastOpenedChapterId,
           volumeCount: book.volumes.length,
           chapterCount: book.allChapters.length,

@@ -1,6 +1,7 @@
 import 'package:fluent_ui/fluent_ui.dart';
 
 import 'breakpoints.dart';
+import 'input_mode.dart';
 import 'motion.dart';
 
 /// Keeps row actions discoverable by mouse, keyboard and narrow-screen touch.
@@ -20,13 +21,21 @@ class _HoverActionRegionState extends State<HoverActionRegion> {
 
   @override
   Widget build(BuildContext context) => MouseRegion(
-    onEnter: (_) => setState(() => _hovered = true),
-    onExit: (_) => setState(() => _hovered = false),
+    onEnter: (e) {
+      if (isRealMousePointer(e)) setState(() => _hovered = true);
+    },
+    onExit: (e) {
+      if (isRealMousePointer(e)) setState(() => _hovered = false);
+    },
     child: Focus(
       canRequestFocus: false,
       onFocusChange: (focused) => setState(() => _focused = focused),
       child: _ActionVisibility(
-        visible: _hovered || _focused || !Breakpoints.isLarge(context),
+        visible:
+            _hovered ||
+            _focused ||
+            !Breakpoints.isLarge(context) ||
+            InputModeScope.isTouchOf(context),
         child: widget.child,
       ),
     ),

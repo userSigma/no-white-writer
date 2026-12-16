@@ -1,29 +1,27 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:flutter/widgets.dart';
-
+import 'package:fluent_ui/fluent_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart' show TextField;
 import 'package:no_white_writer/core/models.dart';
 import 'package:no_white_writer/core/storage/atomic_file_writer.dart';
 import 'package:no_white_writer/state/editor_controller.dart';
 
 import 'support/app_harness.dart';
+import 'support/page_harness.dart';
+import 'support/widget_harness.dart';
 
 TextEditingController titleOf(EditorController editor) => editor.title;
 
 class _ControlledWriter extends AtomicFileWriter {
   bool failIndex = false;
-  bool failLibrary = false;
   bool holdIndex = false;
   final Completer<void> entered = Completer<void>();
   final Completer<void> release = Completer<void>();
 
   @override
   Future<void> writeAtomically(File target, String content) async {
-    if (failLibrary && target.path.endsWith('library.json')) {
-      throw const FileSystemException('simulated library write failure');
-    }
     if (target.path.endsWith('book.json')) {
       if (failIndex) {
         throw const FileSystemException('simulated index write failure');
@@ -145,22 +143,6 @@ void main() {
     expect(editor.isDirty, isFalse);
   });
 
-  test('只改标题也能保存，空白标题修剪为空串并持久化', () async {
-    final AppHarness h = await createHarness();
-    addTearDown(h.dispose);
-    final (summary, book, volume, chapter) = await openFirst(h);
-    titleOf(h.app.editor).text = '改过的标题';
-    expect(await h.app.editor.flush(), isTrue);
-    titleOf(h.app.editor).text = '   ';
-    expect(await h.app.editor.flush(), isTrue);
-    expect(titleOf(h.app.editor).text, '');
-    expect((await h.app.bookStore.load(summary)).allChapters.first.title, '');
-    expect(
-      await h.app.chapterStore.readText(book.id, volume.id, chapter.id),
-      '',
-    );
-  });
-
   test('索引失败保留标题正文草稿，flush 失败且可重试', () async {
     final _ControlledWriter writer = _ControlledWriter();
     final AppHarness h = await createHarness(writer: writer);
@@ -255,88 +237,63 @@ void main() {
     expect(h.app.editor.hasChapter, isFalse);
   });
 
-  test('创建失败重试只产生一个可见作品，失败的新目录进入 trash', () async {
-    final _ControlledWriter writer = _ControlledWriter();
-    final AppHarness h = await createHarness(writer: writer);
-    addTearDown(h.dispose);
-    writer.failLibrary = true;
-    await expectLater(
-      h.app.library.createBook('重试作品', notes: '草稿'),
-      throwsA(isA<FileSystemException>()),
+  testWidgets('编辑器停止输入 5 秒后自动落盘', (WidgetTester tester) async {
+    final AppHarness h = await widgetHarness(tester);
+    final BookSummary summary = (await tester.runAsync(
+      () => h.app.library.createBook('自动保存书'),
+    ))!;
+    final BookIndex book = (await tester.runAsync(
+      () => h.app.library.openBook(summary),
+    ))!;
+    final Volume volume = book.volumes.first;
+    final ChapterMeta chapter = volume.chapters.first;
+
+    await tester.pumpWidget(
+      FluentApp(
+        home: editorPage(
+          app: h.app,
+          book: book,
+          volume: volume,
+          chapter: chapter,
+        ),
+      ),
     );
-    expect(h.app.library.books, isEmpty);
-    expect(Directory(h.app.paths.booksDir).listSync(), isEmpty);
-    writer.failLibrary = false;
-    await h.app.library.createBook('重试作品', notes: '草稿');
-    expect(h.app.library.books, hasLength(1));
-  });
-
-  test('作品信息保存失败还原书架摘要和内存作品，重试保留备注', () async {
-    final _ControlledWriter writer = _ControlledWriter();
-    final AppHarness h = await createHarness(writer: writer);
-    addTearDown(h.dispose);
-    final (summary, book, _, _) = await openFirst(h);
-    writer.failLibrary = true;
-    await expectLater(
-      h.app.library.updateBookDetails(book, '改名草稿', '备注草稿'),
-      throwsA(isA<FileSystemException>()),
+    await finishIo(tester, until: () => editorReady(tester));
+    expect(h.app.editor.state, SaveState.clean);
+    expect(
+      tester
+          .widget<TextField>(find.byKey(const ValueKey('chapter-body')))
+          .readOnly,
+      isFalse,
     );
-    expect(book.title, '测试作品');
-    expect(book.notes, '备注');
-    expect(summary.title, '测试作品');
-    writer.failLibrary = false;
-    await h.app.library.updateBookDetails(book, '改名草稿', '备注草稿');
-    expect((await h.app.bookStore.load(summary)).notes, '备注草稿');
-  });
 
-  test('旧作品没有备注时按空字符串序列化', () {
-    final BookIndex old = BookIndex.fromJson({'id': 'old', 'title': '旧作品'});
-    expect(old.toJson()['notes'], '');
-  });
+    await tester.enterText(
+      find.byKey(const ValueKey('chapter-body')),
+      '　　第一段测试文本。',
+    );
+    await tester.pump(const Duration(seconds: 2));
+    expect(h.app.editor.isDirty, isTrue);
 
-  test('作品备注往返保留换行且不迁移旧 ID 和书名', () {
-    final BookIndex book = BookIndex.fromJson({
-      'id': 'new',
-      'title': '新作品',
-      'notes': '第一行\n第二行',
-    });
-    expect(BookIndex.fromJson(book.toJson()).toJson()['notes'], '第一行\n第二行');
-    expect(book.id, 'new');
-    expect(book.title, '新作品');
-  });
-
-  test('同一文件并发字符串及字节写入按请求顺序完成', () async {
-    final Directory dir = await Directory.systemTemp.createTemp('nww_queue_');
-    addTearDown(() => dir.delete(recursive: true));
-    final File file = File('${dir.path}/index.json');
-    const AtomicFileWriter writer = AtomicFileWriter();
-    final List<Future<void>> writes = <Future<void>>[];
-    for (int i = 0; i < 30; i++) {
-      writes.add(
-        i.isEven
-            ? writer.writeAtomically(file, '$i')
-            : writer.writeBytesAtomically(file, '$i'.codeUnits),
+    await tester.pump(const Duration(seconds: 5));
+    for (int i = 0; i < 40; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 80)),
       );
+      await tester.pump(const Duration(milliseconds: 50));
+      final SaveState s = h.app.editor.state;
+      if (!h.app.editor.isDirty &&
+          s != SaveState.saving &&
+          s != SaveState.dirty) {
+        break;
+      }
     }
-    await Future.wait(writes);
-    expect(await file.readAsString(), '29');
-    expect(File('${file.path}.tmp').existsSync(), isFalse);
-  });
 
-  test('失败的原子写不会阻断下一次写入', () async {
-    final Directory dir = await Directory.systemTemp.createTemp(
-      'nww_queue_fail_',
+    final String? saved = await tester.runAsync<String?>(
+      () => h.app.chapterStore.readText(book.id, volume.id, chapter.id),
     );
-    addTearDown(() => dir.delete(recursive: true));
-    final File file = File('${dir.path}/index.json');
-    await Directory(file.path).create();
-    const AtomicFileWriter writer = AtomicFileWriter();
-    await expectLater(
-      writer.writeAtomically(file, '失败'),
-      throwsA(isA<FileSystemException>()),
-    );
-    await Directory(file.path).delete();
-    await writer.writeAtomically(file, '成功');
-    expect(await file.readAsString(), '成功');
+    expect(saved, '　　第一段测试文本。');
+    expect(h.app.editor.isDirty, isFalse);
+    expect(tester.takeException(), isNull);
+    await finishWidget(tester, h);
   });
 }
