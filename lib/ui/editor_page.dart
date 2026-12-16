@@ -764,7 +764,13 @@ class _EditorPageState extends State<EditorPage> {
                 child: GestureDetector(
                   key: const ValueKey('mobile-sidebar-scrim'),
                   behavior: HitTestBehavior.opaque,
-                  onTap: _closePane,
+                  onTap: () {
+                    if (workspace.moving) {
+                      workspace.exitMove();
+                    } else {
+                      _closePane();
+                    }
+                  },
                   child: ColoredBox(
                     color: Colors.black.withValues(alpha: 0.35 * value),
                   ),

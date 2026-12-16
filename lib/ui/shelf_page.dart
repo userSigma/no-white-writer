@@ -840,23 +840,25 @@ class _ShelfPageState extends State<ShelfPage>
             Row(
               mainAxisSize: MainAxisSize.min,
               children: <Widget>[
-                SizedBox.square(
-                  dimension: 48,
-                  child: Tooltip(
-                    message: '搜索作品',
-                    triggerMode: TooltipTriggerMode.manual,
-                    child: IconButton(
-                      key: const ValueKey('shelf-search-button'),
-                      icon: const Icon(FluentIcons.search),
-                      style: style,
-                      onPressed: () {
-                        if (_searchExpanded || _query.isNotEmpty) {
-                          _clearSearch(collapse: true);
-                          _focus.requestFocus();
-                        } else {
-                          _expandSearch();
-                        }
-                      },
+                TextFieldTapRegion(
+                  child: SizedBox.square(
+                    dimension: 48,
+                    child: Tooltip(
+                      message: '搜索作品',
+                      triggerMode: TooltipTriggerMode.manual,
+                      child: IconButton(
+                        key: const ValueKey('shelf-search-button'),
+                        icon: const Icon(FluentIcons.search),
+                        style: style,
+                        onPressed: () {
+                          if (_searchExpanded || _query.isNotEmpty) {
+                            _clearSearch(collapse: true);
+                            _focus.requestFocus();
+                          } else {
+                            _expandSearch();
+                          }
+                        },
+                      ),
                     ),
                   ),
                 ),

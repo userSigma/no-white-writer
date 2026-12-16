@@ -1,6 +1,8 @@
 import 'dart:math' as math;
 
 import 'package:fluent_ui/fluent_ui.dart';
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, debugDefaultTargetPlatformOverride;
 import 'package:flutter/services.dart' show SystemUiOverlayStyle;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:no_white_writer/app.dart';
@@ -18,6 +20,8 @@ Future<AppHarness> _mobileHarness(
   double width = 390,
   double height = 844,
 }) async {
+  debugDefaultTargetPlatformOverride = TargetPlatform.android;
+  addTearDown(() => debugDefaultTargetPlatformOverride = null);
   final AppHarness h = await widgetHarness(
     tester,
     width: width,
@@ -95,12 +99,21 @@ void main() {
         expect(find.byKey(const ValueKey('settings-button')), findsOneWidget);
         expect(find.byKey(const ValueKey('shelf-create')), findsOneWidget);
 
-        // 点击搜索切换展开独立全宽搜索框，输入过滤
+        // 点击搜索切换：展开后空查询再点一次应干净收起（不因 TapOutside 失焦后重新弹出）
         await tester.tap(find.byKey(const ValueKey('shelf-search-button')));
         await tester.pumpAndSettle();
         final Finder searchBox = find.byKey(const ValueKey('shelf-search'));
         expect(searchBox, findsOneWidget);
         expect(tester.takeException(), isNull);
+
+        await tester.tap(find.byKey(const ValueKey('shelf-search-button')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('shelf-search')), findsNothing);
+
+        // 再次展开并输入过滤
+        await tester.tap(find.byKey(const ValueKey('shelf-search-button')));
+        await tester.pumpAndSettle();
+        expect(searchBox, findsOneWidget);
 
         await tester.enterText(searchBox, '长安');
         await tester.pumpAndSettle();
@@ -213,6 +226,35 @@ void main() {
     expect(find.byKey(const ValueKey('mobile-sidebar-scrim')), findsNothing);
     expect(find.byKey(const ValueKey('chapter-pane-frame')), findsNothing);
     expect(tester.takeException(), isNull);
+
+    // 移动模式下点击遮罩先退出移动模式、不遗留隐藏移动态，再点遮罩收起抽屉，随后返回键直接回书架
+    await tester.tap(find.byKey(const ValueKey('mobile-editor-catalog')));
+    await tester.pumpAndSettle();
+    final String volumeId = h.app.editor.book!.volumes.first.id;
+    await tester.tap(find.byKey(ValueKey('volume-menu-$volumeId')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('移动'));
+    await finishIo(tester);
+    await tester.pumpAndSettle();
+    expect(find.text('完成移动'), findsOneWidget);
+
+    await tester.tapAt(const Offset(360, 400));
+    await tester.pumpAndSettle();
+    expect(find.text('完成移动'), findsNothing);
+    expect(find.byKey(const ValueKey('chapter-pane-frame')), findsOneWidget);
+
+    await tester.tapAt(const Offset(360, 400));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('chapter-pane-frame')), findsNothing);
+    expect(find.byKey(const ValueKey('mobile-sidebar-scrim')), findsNothing);
+
+    await tester.binding.handlePopRoute();
+    await finishIo(
+      tester,
+      until: () => find.byType(ShelfPage).evaluate().isNotEmpty,
+    );
+    expect(find.byType(ShelfPage), findsOneWidget);
+    expect(find.byType(EditorPage), findsNothing);
 
     await finishWidget(tester, h);
   });
