@@ -20,6 +20,7 @@ import '../state/settings_controller.dart';
 import '../state/ui_operation_guards.dart';
 import '../state/workspace_controller.dart';
 import 'app_notice.dart';
+import 'breakpoints.dart';
 import 'chapter_pane.dart';
 import 'format.dart';
 import 'input_mode.dart';
@@ -291,7 +292,7 @@ class _EditorPageState extends State<EditorPage> {
     super.dispose();
   }
 
-  Future<void> _back() async {
+  Future<void> _handleBack() async {
     if (widget.onRequestBack != null) {
       await widget.onRequestBack!();
       return;
@@ -380,16 +381,19 @@ class _EditorPageState extends State<EditorPage> {
 
   @override
   Widget build(BuildContext context) {
+    final bool compact = Breakpoints.isCompact(context);
     final AppNoticeController? hosted = AppNoticeScope.maybeOf(context);
     if (hosted != null) _hostedNotices = hosted;
     final Widget page = PopScope(
       canPop: _allowPop,
       onPopInvokedWithResult: (bool didPop, Object? result) {
         if (!didPop) {
-          if (_paneOpen) {
+          if (workspace.moving) {
+            workspace.exitMove();
+          } else if (_paneOpen) {
             _closePane();
           } else {
-            _back();
+            _handleBack();
           }
         }
       },
@@ -413,12 +417,16 @@ class _EditorPageState extends State<EditorPage> {
           builder: (BuildContext context, BoxConstraints constraints) {
             _wide = constraints.maxWidth >= 1200;
             return Container(
-              color: tabBarSurfaceColor(context),
+              color: compact
+                  ? paperOrInk(context)
+                  : tabBarSurfaceColor(context),
               child: Column(
                 children: [
-                  if (widget.showTitleBar)
+                  if (widget.showTitleBar && !compact)
                     WindowTitleBar(platform: widget.platform),
-                  Expanded(child: _body(constraints.maxWidth)),
+                  Expanded(
+                    child: _body(constraints.maxWidth, compact: compact),
+                  ),
                 ],
               ),
             );
@@ -465,64 +473,229 @@ class _EditorPageState extends State<EditorPage> {
     );
   }
 
-  Widget _buildSidebarFrame(BuildContext context, {required bool hidden}) =>
-      Offstage(
-        offstage: hidden,
-        child: TickerMode(
-          enabled: !hidden,
-          child: IgnorePointer(
-            ignoring: !_paneOpen,
-            child: ExcludeFocus(
-              excluding: !_paneOpen,
-              child: GestureDetector(
-                onHorizontalDragEnd: (!_wide && _paneOpen && !workspace.moving)
-                    ? (details) {
-                        if ((details.primaryVelocity ?? 0) < -250) {
-                          _closePane();
-                        }
+  Widget _buildSidebarFrame(
+    BuildContext context, {
+    required bool hidden,
+    required bool compact,
+  }) {
+    final Widget inner = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Expanded(
+          child: ChapterPane(
+            key: const ValueKey('chapter-pane-host'),
+            workspace: workspace,
+            expanded: _expanded,
+            onCreated: _created,
+            onSelected: compact ? () => unawaited(_closePane()) : null,
+            draft: _paneDraft,
+            exporter: widget.exporter,
+            selectDirectory: widget.platform.selectDirectory,
+            fallbackExportDirectory: widget.paths.documentsRoot.path,
+            revealPath: widget.platform.revealInFileManager,
+          ),
+        ),
+        if (!compact) _footer(context),
+      ],
+    );
+    return Offstage(
+      offstage: hidden,
+      child: TickerMode(
+        enabled: !hidden,
+        child: IgnorePointer(
+          ignoring: !_paneOpen,
+          child: ExcludeFocus(
+            excluding: !_paneOpen,
+            child: GestureDetector(
+              onHorizontalDragEnd: (!_wide && _paneOpen && !workspace.moving)
+                  ? (details) {
+                      if ((details.primaryVelocity ?? 0) < -250) {
+                        _closePane();
                       }
-                    : null,
-                child: Container(
-                  key: const ValueKey('chapter-pane-frame'),
-                  decoration: BoxDecoration(color: tabBarSurfaceColor(context)),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Expanded(
-                        child: ChapterPane(
-                          key: const ValueKey('chapter-pane-host'),
-                          workspace: workspace,
-                          expanded: _expanded,
-                          onCreated: _created,
-                          draft: _paneDraft,
-                          exporter: widget.exporter,
-                          selectDirectory: widget.platform.selectDirectory,
-                          fallbackExportDirectory:
-                              widget.paths.documentsRoot.path,
-                          revealPath: widget.platform.revealInFileManager,
-                        ),
-                      ),
-                      _footer(context),
-                    ],
-                  ),
-                ),
+                    }
+                  : null,
+              child: Container(
+                key: const ValueKey('chapter-pane-frame'),
+                decoration: BoxDecoration(color: tabBarSurfaceColor(context)),
+                child: compact ? SafeArea(child: inner) : inner,
               ),
             ),
           ),
         ),
-      );
+      ),
+    );
+  }
+
+  String _mobileTopBarTitle(BuildContext context) {
+    final ChapterMeta? chapter = workspace.chapter;
+    if (chapter != null) {
+      final Volume? liveVolume = workspace.book.volumeOfChapter(chapter.id);
+      if (liveVolume != null) {
+        final String chapterTitle = displayChapterTitle(
+          workspace.book,
+          liveVolume,
+          chapter,
+          rawTitle: editor.title.text,
+          untitledLabel: t(context, 'common.untitledChapter'),
+        );
+        if (chapterTitle.trim().isNotEmpty) return chapterTitle;
+      }
+    }
+    return workspace.book.title;
+  }
+
+  Widget _mobileTopBar(BuildContext context) {
+    final feedback = _saveFeedback(context);
+    final String words = formatWordCount(
+      workspace.chapter == null ? 0 : editor.wordCount,
+    );
+    final String description = '${feedback.label} · $words';
+    final bool settingsBlocked = workspace.editingLocked || _paneDraft.value;
+    final Color hover = hoverSurfaceColor(context);
+    final ButtonStyle barButtonStyle = ButtonStyle(
+      padding: const WidgetStatePropertyAll(EdgeInsets.zero),
+      backgroundColor: WidgetStateProperty.resolveWith((states) {
+        if (states.contains(WidgetState.hovered) ||
+            states.contains(WidgetState.pressed)) {
+          return hover;
+        }
+        return hover.withValues(alpha: 0);
+      }),
+      foregroundColor: WidgetStateProperty.resolveWith((states) {
+        if (states.contains(WidgetState.disabled)) return null;
+        return bodyTextColor(context);
+      }),
+    );
+    return ColoredBox(
+      color: paperOrInk(context),
+      child: SafeArea(
+        bottom: false,
+        child: Container(
+          key: const ValueKey('mobile-editor-topbar'),
+          height: 48,
+          decoration: BoxDecoration(
+            color: paperOrInk(context),
+            border: Border(bottom: BorderSide(color: hairlineColor(context))),
+          ),
+          child: Row(
+            children: <Widget>[
+              SizedBox(
+                width: 48,
+                height: 48,
+                child: Tooltip(
+                  message: t(context, 'mobile.backToShelf'),
+                  triggerMode: TooltipTriggerMode.manual,
+                  child: IconButton(
+                    key: const ValueKey('mobile-editor-back'),
+                    icon: const Icon(FluentIcons.back, size: 16),
+                    style: barButtonStyle,
+                    onPressed:
+                        _closing ||
+                            workspace.editingLocked ||
+                            editor.isComposing
+                        ? null
+                        : () => unawaited(_handleBack()),
+                  ),
+                ),
+              ),
+              SizedBox(
+                width: 48,
+                height: 48,
+                child: Tooltip(
+                  message: t(context, 'mobile.openCatalog'),
+                  triggerMode: TooltipTriggerMode.manual,
+                  child: IconButton(
+                    key: const ValueKey('mobile-editor-catalog'),
+                    icon: const Icon(FluentIcons.side_panel, size: 16),
+                    style: barButtonStyle,
+                    onPressed: _carrierBlocked
+                        ? null
+                        : (_paneOpen ? _closePane : _openPane),
+                  ),
+                ),
+              ),
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                  child: Text(
+                    _mobileTopBarTitle(context),
+                    key: const ValueKey('mobile-editor-title'),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: kSystemUiTextStyle.copyWith(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w500,
+                      color: bodyTextColor(context),
+                    ),
+                  ),
+                ),
+              ),
+              Tooltip(
+                message: description,
+                triggerMode: TooltipTriggerMode.manual,
+                child: Semantics(
+                  label: description,
+                  excludeSemantics: true,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 6),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: <Widget>[
+                        _statusDot(
+                          feedback.dot,
+                          key: const ValueKey('editor-save-dot'),
+                        ),
+                        const SizedBox(width: 5),
+                        Text(
+                          words,
+                          key: const ValueKey('editor-compact-word-count'),
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            color: mutedTextColor(context),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              SizedBox(
+                width: 48,
+                height: 48,
+                child: SettingsMenuButton(
+                  editor: widget.editor,
+                  exporter: widget.exporter,
+                  settings: widget.settings,
+                  i18n: widget.i18n,
+                  platform: widget.platform,
+                  paths: widget.paths,
+                  uiGuards: widget.uiGuards,
+                  style: barButtonStyle,
+                  enabled: !settingsBlocked,
+                  beforeOpen: () async => _paneDraft.flush(),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 
   /// 侧栏在所有窗口宽度下均为左侧圆角外框底槽的自然延伸；共用同一个目录实例。
-  Widget _body(double width) {
-    final double paneWidth = _wide
+  Widget _body(double width, {required bool compact}) {
+    final double paneWidth = compact
+        ? math.min(300.0, width * 0.82)
+        : _wide
         ? 264.0
         : math.min(248.0, math.max(180.0, width - 320.0));
     return SidebarValueBuilder(
       expanded: _paneOpen,
       builder: (context, value) {
         final hidden = value <= 0.0001;
-        final double canvasLeft =
-            kPageFrameInset + (paneWidth - kPageFrameInset) * value;
+        final double canvasLeft = compact
+            ? 0.0
+            : kPageFrameInset + (paneWidth - kPageFrameInset) * value;
         return Stack(
           fit: StackFit.expand,
           children: [
@@ -540,22 +713,32 @@ class _EditorPageState extends State<EditorPage> {
                 child: Stack(
                   fit: StackFit.expand,
                   children: [
-                    _writingArea(context),
-                    Positioned(
-                      left: 12,
-                      top: 12,
-                      child: SidebarToggleButton(
-                        key: const ValueKey('sidebar-toggle'),
-                        expanded: _paneOpen,
-                        disabled: _carrierBlocked,
-                        onToggle: _paneOpen ? _closePane : _openPane,
+                    if (compact)
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          _mobileTopBar(context),
+                          Expanded(child: _writingArea(context, compact: true)),
+                        ],
+                      )
+                    else ...[
+                      _writingArea(context, compact: false),
+                      Positioned(
+                        left: 12,
+                        top: 12,
+                        child: SidebarToggleButton(
+                          key: const ValueKey('sidebar-toggle'),
+                          expanded: _paneOpen,
+                          disabled: _carrierBlocked,
+                          onToggle: _paneOpen ? _closePane : _openPane,
+                        ),
                       ),
-                    ),
-                    Positioned(
-                      right: 16,
-                      bottom: 12,
-                      child: _compactStatus(context),
-                    ),
+                      Positioned(
+                        right: 16,
+                        bottom: 12,
+                        child: _compactStatus(context),
+                      ),
+                    ],
                     if (!_paneOpen && InputModeScope.isTouchOf(context))
                       Positioned(
                         left: 0,
@@ -576,6 +759,17 @@ class _EditorPageState extends State<EditorPage> {
                 ),
               ),
             ),
+            if (compact && !hidden)
+              Positioned.fill(
+                child: GestureDetector(
+                  key: const ValueKey('mobile-sidebar-scrim'),
+                  behavior: HitTestBehavior.opaque,
+                  onTap: _closePane,
+                  child: ColoredBox(
+                    color: Colors.black.withValues(alpha: 0.35 * value),
+                  ),
+                ),
+              ),
             Positioned(
               key: const ValueKey('sidebar-layer'),
               left: -paneWidth * (1 - value),
@@ -584,7 +778,11 @@ class _EditorPageState extends State<EditorPage> {
               width: paneWidth,
               child: SizedBox(
                 key: const ValueKey('sidebar-frame'),
-                child: _buildSidebarFrame(context, hidden: hidden),
+                child: _buildSidebarFrame(
+                  context,
+                  hidden: hidden,
+                  compact: compact,
+                ),
               ),
             ),
           ],
@@ -651,7 +849,7 @@ class _EditorPageState extends State<EditorPage> {
     );
   }
 
-  Widget _writingArea(BuildContext context) {
+  Widget _writingArea(BuildContext context, {required bool compact}) {
     final bool readOnly =
         workspace.editingLocked ||
         editor.loading ||
@@ -717,12 +915,10 @@ class _EditorPageState extends State<EditorPage> {
                             child: ConstrainedBox(
                               constraints: const BoxConstraints(maxWidth: 760),
                               child: Padding(
-                                padding: const EdgeInsets.fromLTRB(
-                                  44,
-                                  52,
-                                  44,
-                                  0,
-                                ),
+                                key: const ValueKey('manuscript-padding'),
+                                padding: compact
+                                    ? const EdgeInsets.fromLTRB(20, 20, 20, 0)
+                                    : const EdgeInsets.fromLTRB(44, 52, 44, 0),
                                 child: Column(
                                   crossAxisAlignment:
                                       CrossAxisAlignment.stretch,

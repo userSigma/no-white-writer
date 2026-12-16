@@ -23,6 +23,7 @@ import '../state/settings_controller.dart';
 import '../state/ui_operation_guards.dart';
 import 'app_notice.dart';
 import 'book_details_dialog.dart';
+import 'breakpoints.dart';
 import 'context_menu.dart';
 import 'context_menu_trigger.dart';
 import 'input_mode.dart';
@@ -803,11 +804,147 @@ class _ShelfPageState extends State<ShelfPage>
         },
       );
 
+  Widget _compactShelfToolbar(BuildContext context, LibraryController library) {
+    final ButtonStyle style = _toolbarButtonStyle(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: <Widget>[
+        Row(
+          children: <Widget>[
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  Text(
+                    '全部作品',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: _shelfTitleStyle(context),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    _shelfSummary(library),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: mutedTextColor(context),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                SizedBox.square(
+                  dimension: 48,
+                  child: Tooltip(
+                    message: '搜索作品',
+                    triggerMode: TooltipTriggerMode.manual,
+                    child: IconButton(
+                      key: const ValueKey('shelf-search-button'),
+                      icon: const Icon(FluentIcons.search),
+                      style: style,
+                      onPressed: () {
+                        if (_searchExpanded || _query.isNotEmpty) {
+                          _clearSearch(collapse: true);
+                          _focus.requestFocus();
+                        } else {
+                          _expandSearch();
+                        }
+                      },
+                    ),
+                  ),
+                ),
+                SizedBox.square(
+                  dimension: 48,
+                  child: Builder(
+                    builder: (BuildContext anchor) => Tooltip(
+                      message: '排序',
+                      triggerMode: TooltipTriggerMode.manual,
+                      child: IconButton(
+                        key: const ValueKey('shelf-sort'),
+                        icon: const Icon(FluentIcons.sort),
+                        style: style,
+                        onPressed: () => _sortBooks(anchor),
+                      ),
+                    ),
+                  ),
+                ),
+                SizedBox.square(
+                  dimension: 48,
+                  child: SettingsMenuButton(
+                    key: _settingsKey,
+                    editor: widget.editor,
+                    exporter: widget.exporter,
+                    settings: widget.settings,
+                    i18n: widget.i18n,
+                    platform: widget.platform,
+                    paths: widget.paths,
+                    uiGuards: widget.uiGuards,
+                    style: style,
+                    enabled: !widget.exporter.busy,
+                    beforeOpen: () async {
+                      _focus.requestFocus();
+                      return true;
+                    },
+                  ),
+                ),
+                SizedBox.square(
+                  dimension: 48,
+                  child: Center(
+                    child: SizedBox(
+                      width: 40,
+                      height: 36,
+                      child: Tooltip(
+                        message: '新建作品',
+                        triggerMode: TooltipTriggerMode.manual,
+                        child: Semantics(
+                          label: '新建作品',
+                          child: FilledButton(
+                            key: const ValueKey('shelf-create'),
+                            style: ButtonStyle(
+                              padding: const WidgetStatePropertyAll(
+                                EdgeInsets.zero,
+                              ),
+                              shape: WidgetStatePropertyAll(
+                                RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(8),
+                                ),
+                              ),
+                            ),
+                            onPressed: widget.exporter.busy
+                                ? null
+                                : _createBook,
+                            child: const Icon(FluentIcons.add, size: 15),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+        if (_searchExpanded || _query.isNotEmpty) ...<Widget>[
+          const SizedBox(height: 10),
+          SizedBox(height: 40, child: _searchBox(context)),
+        ],
+      ],
+    );
+  }
+
   Widget _shelfBody(
     BuildContext context,
     LibraryController library,
-    List<BookSummary> books,
-  ) {
+    List<BookSummary> books, {
+    required bool compact,
+  }) {
     if (library.loading) {
       return const Center(child: ProgressRing());
     }
@@ -851,6 +988,52 @@ class _ShelfPageState extends State<ShelfPage>
           '未找到匹配的作品',
           style: TextStyle(fontSize: 14, color: mutedTextColor(context)),
         ),
+      );
+    }
+    if (compact) {
+      _gridColumns = 2;
+      return GridView.builder(
+        key: const ValueKey('shelf-book-grid'),
+        padding: EdgeInsets.fromLTRB(
+          0,
+          8,
+          0,
+          32 + MediaQuery.paddingOf(context).bottom,
+        ),
+        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+          crossAxisCount: 2,
+          crossAxisSpacing: 14,
+          mainAxisSpacing: 16,
+          childAspectRatio: 3 / 4,
+        ),
+        itemCount: books.length,
+        itemBuilder: (context, index) {
+          final summary = books[index];
+          return _BookCard(
+            key: _cards.putIfAbsent(summary.id, GlobalKey.new),
+            summary: summary,
+            stats: library.statsLine(summary),
+            keyboardSelected: _keyboardNavigating && index == _selected,
+            onHoverEnter: () {
+              if (_keyboardNavigating) {
+                setState(() => _keyboardNavigating = false);
+              }
+            },
+            onTap: () {
+              if (_keyboardNavigating) {
+                setState(() => _keyboardNavigating = false);
+              }
+              _openBook(summary);
+            },
+            onMenu: (position) {
+              setState(() {
+                _keyboardNavigating = false;
+                _selected = index;
+              });
+              _menu(summary, position);
+            },
+          );
+        },
       );
     }
     return LayoutBuilder(
@@ -905,49 +1088,71 @@ class _ShelfPageState extends State<ShelfPage>
 
   @override
   Widget build(BuildContext context) {
+    final bool compact = Breakpoints.isCompact(context);
     final library = widget.library;
     final books = _visibleBooks;
     final Widget body = Center(
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 1180),
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 32),
+          padding: EdgeInsets.symmetric(horizontal: compact ? 16 : 32),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(0, 24, 0, 16),
-                child: _shelfToolbar(context, library),
+              if (compact)
+                SafeArea(
+                  bottom: false,
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(0, 10, 0, 10),
+                    child: _compactShelfToolbar(context, library),
+                  ),
+                )
+              else
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(0, 24, 0, 16),
+                  child: _shelfToolbar(context, library),
+                ),
+              Expanded(
+                child: _shelfBody(context, library, books, compact: compact),
               ),
-              Expanded(child: _shelfBody(context, library, books)),
             ],
           ),
         ),
       ),
     );
-    final Widget shelf = Container(
-      color: widget.showTitleBar
-          ? tabBarSurfaceColor(context)
-          : paperOrInk(context),
-      child: Focus(
-        focusNode: _focus,
-        autofocus: true,
-        onKeyEvent: _key,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            if (widget.showTitleBar)
-              WindowTitleBar(
-                platform: widget.platform,
-                leading: const WindowBrand(),
-                draggableLeading: true,
+    final bool showDesktopTitleBar = widget.showTitleBar && !compact;
+    final Widget shelf = PopScope(
+      canPop: !_searchExpanded && _query.isEmpty,
+      onPopInvokedWithResult: (bool didPop, Object? result) {
+        if (!didPop) {
+          _clearSearch(collapse: true);
+          _focus.requestFocus();
+        }
+      },
+      child: Container(
+        color: showDesktopTitleBar
+            ? tabBarSurfaceColor(context)
+            : paperOrInk(context),
+        child: Focus(
+          focusNode: _focus,
+          autofocus: true,
+          onKeyEvent: _key,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (showDesktopTitleBar)
+                WindowTitleBar(
+                  platform: widget.platform,
+                  leading: const WindowBrand(),
+                  draggableLeading: true,
+                ),
+              Expanded(
+                child: showDesktopTitleBar
+                    ? AppPageFrame(platform: widget.platform, child: body)
+                    : body,
               ),
-            Expanded(
-              child: widget.showTitleBar
-                  ? AppPageFrame(platform: widget.platform, child: body)
-                  : body,
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );

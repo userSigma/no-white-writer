@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:fluent_ui/fluent_ui.dart';
 
 import '../core/platform/platform_services.dart';
+import 'breakpoints.dart';
 import 'theme/tokens.dart';
 
 const double kPageFrameInset = 6.0;
@@ -30,6 +31,13 @@ class AppPageFrame extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (Breakpoints.isCompact(context)) {
+      return ColoredBox(
+        key: const ValueKey('app-page-frame'),
+        color: paperOrInk(context),
+        child: child,
+      );
+    }
     return ValueListenableBuilder<DesktopWindowState>(
       valueListenable: platform.windowState,
       builder: (BuildContext context, DesktopWindowState state, _) {

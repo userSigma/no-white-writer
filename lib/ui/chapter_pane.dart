@@ -500,7 +500,13 @@ class _ChapterPaneState extends State<ChapterPane> {
                     onPressed: w.editingLocked || _editingId != null
                         ? null
                         : () async {
-                            await w.select(volume, chapter);
+                            final bool selected = await w.select(
+                              volume,
+                              chapter,
+                            );
+                            if (selected && mounted) {
+                              widget.onSelected?.call();
+                            }
                           },
                     child: Row(
                       children: [
