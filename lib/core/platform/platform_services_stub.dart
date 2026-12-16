@@ -25,10 +25,34 @@ class StubPlatformServices implements PlatformServices {
   String get platformLabel => 'unsupported';
 
   @override
+  bool get isMobile => false;
+
+  @override
+  bool get requiresStoragePermission => false;
+
+  @override
+  bool get usesDirectExport => false;
+
+  @override
+  bool get supportsShareFile => false;
+
+  @override
+  bool get supportsRevealInFileManager => false;
+
+  @override
+  bool get usesInstanceLockFile => false;
+
+  @override
   Future<void> initialize({
     WindowGeometry? geometry,
     bool maximized = false,
   }) async {}
+
+  @override
+  Future<bool> hasStoragePermission() async => true;
+
+  @override
+  Future<bool> requestStoragePermission() async => true;
 
   @override
   Future<Directory> configRoot() async => Directory.current;
@@ -44,6 +68,16 @@ class StubPlatformServices implements PlatformServices {
 
   @override
   Future<Directory> documentsRoot() async => Directory.current;
+
+  @override
+  Future<Directory> exportDefaultRoot() async => Directory.current;
+
+  @override
+  Future<bool> shareFile(
+    String path, {
+    String? mimeType,
+    String? subject,
+  }) async => false;
 
   @override
   Future<void> setWindowTitle(String title) async {}

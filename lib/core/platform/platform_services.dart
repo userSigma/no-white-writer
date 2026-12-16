@@ -47,8 +47,21 @@ class DesktopWindowState {
 abstract interface class PlatformServices {
   String get platformLabel;
 
+  bool get isMobile;
+  bool get requiresStoragePermission;
+  bool get usesDirectExport;
+  bool get supportsShareFile;
+  bool get supportsRevealInFileManager;
+  bool get usesInstanceLockFile;
+
   /// 桌面：初始化窗口管理器并应用几何；移动端：no-op。
   Future<void> initialize({WindowGeometry? geometry, bool maximized = false});
+
+  /// 移动端外置存储读写权限查询；桌面端固定返回 true。
+  Future<bool> hasStoragePermission();
+
+  /// 移动端请求外置存储读写权限（API 30+ 跳转所有文件访问设置页）；桌面端固定返回 true。
+  Future<bool> requestStoragePermission();
 
   /// 固定配置根：存放启动期数据目录指针 `storage_location.json`。
   /// Windows `%APPDATA%\No White Writer`，macOS `~/Library/Application Support/No White Writer`，
@@ -64,8 +77,14 @@ abstract interface class PlatformServices {
   /// 当前生效的数据根：优先 `NWW_DATA_ROOT`，其次自定义数据目录配置，默认 `<系统文档文件夹>\No White Writer`。
   Future<Directory> dataRoot();
 
-  /// 文档根：桌面系统文档目录（Windows Known Folder Documents / `~/Documents`），移动端 app 文档目录。
+  /// 文档根：桌面系统文档目录（Windows Known Folder Documents / `~/Documents`），Android 公共 Documents 目录。
   Future<Directory> documentsRoot();
+
+  /// 默认导出根目录：Android `<公共 Download>/不白写作`，桌面 `<documentsRoot>/不白写作`。
+  Future<Directory> exportDefaultRoot();
+
+  /// 通过系统分享面板分享文件（Android FileProvider）；桌面端返回 false。
+  Future<bool> shareFile(String path, {String? mimeType, String? subject});
 
   Future<void> setWindowTitle(String title);
 

@@ -14,6 +14,7 @@ class FakePlatformServices implements PlatformServices {
     required this.documents,
     Directory? configDir,
     Directory? defaultDataDir,
+    this.exportDir,
     this.dataRootOverride,
   }) : _configDir = configDir ?? Directory(pathJoin(root.path, '.config')),
        _defaultDataDir = defaultDataDir ?? root;
@@ -22,9 +23,33 @@ class FakePlatformServices implements PlatformServices {
   final Directory documents;
   final Directory _configDir;
   final Directory _defaultDataDir;
+  Directory? exportDir;
 
   @override
   String? dataRootOverride;
+
+  @override
+  bool isMobile = false;
+  @override
+  bool requiresStoragePermission = false;
+  @override
+  bool usesDirectExport = false;
+  @override
+  bool supportsShareFile = false;
+  @override
+  bool supportsRevealInFileManager = true;
+  @override
+  bool usesInstanceLockFile = true;
+
+  bool storagePermissionGranted = true;
+  bool storagePermissionRequestResult = true;
+  int hasStoragePermissionCalls = 0;
+  int requestStoragePermissionCalls = 0;
+  Future<bool> Function()? onRequestStoragePermission;
+
+  bool shareFileResult = true;
+  final List<({String path, String? mimeType, String? subject})> sharedFiles =
+      <({String path, String? mimeType, String? subject})>[];
 
   WindowGeometry? lastGeometry;
   String? lastTitle;
@@ -104,7 +129,36 @@ class FakePlatformServices implements PlatformServices {
   Future<Directory> dataRoot() async => root;
 
   @override
+  Future<bool> hasStoragePermission() async {
+    hasStoragePermissionCalls++;
+    return storagePermissionGranted;
+  }
+
+  @override
+  Future<bool> requestStoragePermission() async {
+    requestStoragePermissionCalls++;
+    if (onRequestStoragePermission != null) {
+      return onRequestStoragePermission!();
+    }
+    return storagePermissionRequestResult;
+  }
+
+  @override
   Future<Directory> documentsRoot() async => documents;
+
+  @override
+  Future<Directory> exportDefaultRoot() async =>
+      exportDir ?? Directory(pathJoin(documents.path, '不白写作'));
+
+  @override
+  Future<bool> shareFile(
+    String path, {
+    String? mimeType,
+    String? subject,
+  }) async {
+    sharedFiles.add((path: path, mimeType: mimeType, subject: subject));
+    return shareFileResult;
+  }
 
   @override
   Future<void> setWindowTitle(String title) async {
