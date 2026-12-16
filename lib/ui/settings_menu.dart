@@ -80,51 +80,19 @@ class SettingsMenuButtonState extends State<SettingsMenuButton> {
         return;
       }
       final AppNoticeController? notices = AppNoticeScope.readOf(context);
-      final Widget dialog = _SettingsDialog(
-        settings: widget.settings,
-        i18n: widget.i18n,
-        platform: widget.platform,
-        paths: widget.paths,
-        uiGuards: widget.uiGuards,
-        notices: notices,
-      );
-      if (Breakpoints.isCompact(context)) {
-        final Duration duration = reducedMotion(context, motionSlow);
-        await Navigator.of(context, rootNavigator: true).push<void>(
-          PageRouteBuilder<void>(
-            opaque: false,
-            barrierDismissible: false,
-            barrierColor: Colors.black.withValues(alpha: 0.30),
-            transitionDuration: duration,
-            reverseTransitionDuration: duration,
-            pageBuilder: (_, _, _) => dialog,
-            transitionsBuilder: (_, animation, _, child) {
-              if (duration == Duration.zero) return child;
-              final Animation<double> curved = CurvedAnimation(
-                parent: animation,
-                curve: Curves.easeOutCubic,
-                reverseCurve: Curves.easeInCubic,
-              );
-              return FadeTransition(
-                opacity: curved,
-                child: SlideTransition(
-                  position: Tween<Offset>(
-                    begin: const Offset(0, 0.06),
-                    end: Offset.zero,
-                  ).animate(curved),
-                  child: child,
-                ),
-              );
-            },
+      await Navigator.of(context, rootNavigator: true).push<void>(
+        _SettingsModalRoute(
+          transitionDuration: reducedMotion(context, motionBase),
+          builder: (_) => _SettingsDialog(
+            settings: widget.settings,
+            i18n: widget.i18n,
+            platform: widget.platform,
+            paths: widget.paths,
+            uiGuards: widget.uiGuards,
+            notices: notices,
           ),
-        );
-      } else {
-        await showDialog<void>(
-          context: context,
-          barrierDismissible: true,
-          builder: (_) => dialog,
-        );
-      }
+        ),
+      );
     } finally {
       _opening = false;
     }
@@ -146,6 +114,48 @@ class SettingsMenuButtonState extends State<SettingsMenuButton> {
         onPressed: onPressed,
         style: widget.style,
       ),
+    );
+  }
+}
+
+class _SettingsModalRoute extends PopupRoute<void> {
+  _SettingsModalRoute({
+    required this.builder,
+    required this.transitionDuration,
+  });
+
+  final WidgetBuilder builder;
+
+  @override
+  final Duration transitionDuration;
+
+  @override
+  Color get barrierColor => Colors.transparent;
+
+  @override
+  bool get barrierDismissible => false;
+
+  @override
+  String get barrierLabel => '';
+
+  @override
+  Widget buildPage(
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+  ) => builder(context);
+
+  @override
+  Widget buildTransitions(
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+    Widget child,
+  ) {
+    if (transitionDuration == Duration.zero) return child;
+    return FadeTransition(
+      opacity: animation.drive(CurveTween(curve: Curves.easeOutCubic)),
+      child: child,
     );
   }
 }
@@ -374,77 +384,84 @@ class _SettingsDialogState extends State<_SettingsDialog> {
     AppSettings settings,
     List<LanguagePack> packs,
     String? error,
-  ) => SizedBox.expand(
-    key: const ValueKey('settings-menu'),
-    child: Container(
-      color: menuSurfaceColor(context),
-      child: SafeArea(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: <Widget>[
-            Container(
-              constraints: const BoxConstraints(minHeight: 52),
-              padding: const EdgeInsets.only(left: 16, right: 4),
-              decoration: BoxDecoration(
-                border: Border(
-                  bottom: BorderSide(color: hairlineColor(context)),
+  ) => Semantics(
+    namesRoute: true,
+    label: t(context, 'settings.title'),
+    child: SizedBox.expand(
+      key: const ValueKey('settings-menu'),
+      child: Container(
+        color: menuSurfaceColor(context),
+        child: SafeArea(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              Container(
+                constraints: const BoxConstraints(minHeight: 52),
+                padding: const EdgeInsets.only(left: 16, right: 4),
+                decoration: BoxDecoration(
+                  border: Border(
+                    bottom: BorderSide(color: hairlineColor(context)),
+                  ),
                 ),
-              ),
-              child: Row(
-                children: <Widget>[
-                  Expanded(
-                    child: Text(
-                      t(context, 'settings.title'),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 17,
-                        fontWeight: FontWeight.w600,
-                        color: bodyTextColor(context),
+                child: Row(
+                  children: <Widget>[
+                    Expanded(
+                      child: Semantics(
+                        header: true,
+                        child: Text(
+                          t(context, 'settings.title'),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 17,
+                            fontWeight: FontWeight.w600,
+                            color: bodyTextColor(context),
+                          ),
+                        ),
                       ),
                     ),
-                  ),
-                  Tooltip(
-                    message: t(context, 'common.close'),
-                    child: SizedBox(
-                      width: 48,
-                      height: 48,
-                      child: IconButton(
-                        key: const ValueKey('settings-close'),
-                        icon: const Icon(FluentIcons.chrome_close, size: 16),
-                        onPressed: _blocked
-                            ? null
-                            : () => unawaited(requestClose()),
+                    Tooltip(
+                      message: t(context, 'common.close'),
+                      child: SizedBox(
+                        width: 48,
+                        height: 48,
+                        child: IconButton(
+                          key: const ValueKey('settings-close'),
+                          icon: const Icon(FluentIcons.chrome_close, size: 16),
+                          onPressed: _blocked
+                              ? null
+                              : () => unawaited(requestClose()),
+                        ),
                       ),
                     ),
-                  ),
-                ],
-              ),
-            ),
-            DecoratedBox(
-              decoration: BoxDecoration(
-                border: Border(
-                  bottom: BorderSide(color: hairlineColor(context)),
+                  ],
                 ),
               ),
-              child: SettingsCategories(
-                key: const ValueKey('settings-categories'),
-                axis: Axis.horizontal,
-                selected: _category,
-                onChanged: _working
-                    ? null
-                    : (category) => setState(() => _category = category),
+              DecoratedBox(
+                decoration: BoxDecoration(
+                  border: Border(
+                    bottom: BorderSide(color: hairlineColor(context)),
+                  ),
+                ),
+                child: SettingsCategories(
+                  key: const ValueKey('settings-categories'),
+                  axis: Axis.horizontal,
+                  selected: _category,
+                  onChanged: _working
+                      ? null
+                      : (category) => setState(() => _category = category),
+                ),
               ),
-            ),
-            Expanded(
-              key: const ValueKey('settings-category-content'),
-              child: SingleChildScrollView(
-                key: ValueKey(_category),
-                padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
-                child: _categoryBody(context, settings, packs, error),
+              Expanded(
+                key: const ValueKey('settings-category-content'),
+                child: SingleChildScrollView(
+                  key: ValueKey(_category),
+                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+                  child: _categoryBody(context, settings, packs, error),
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     ),
@@ -455,74 +472,103 @@ class _SettingsDialogState extends State<_SettingsDialog> {
     AppSettings settings,
     List<LanguagePack> packs,
     String? error,
-  ) => ContentDialog(
-    key: const ValueKey('settings-menu'),
-    constraints: const BoxConstraints(maxWidth: 800, maxHeight: 640),
-    style: ContentDialogThemeData(
-      padding: const EdgeInsetsDirectional.fromSTEB(24, 20, 24, 22),
-      decoration: BoxDecoration(
-        color: menuSurfaceColor(context),
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: hairlineColor(context)),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x28000000),
-            blurRadius: 24,
-            offset: Offset(0, 10),
+  ) => Stack(
+    children: <Widget>[
+      Positioned.fill(
+        child: Semantics(
+          button: true,
+          label: t(context, 'common.close'),
+          child: GestureDetector(
+            key: const ValueKey('settings-desktop-backdrop'),
+            behavior: HitTestBehavior.opaque,
+            onTap: _blocked ? null : () => unawaited(requestClose()),
+            child: const ColoredBox(color: Color(0x8A000000)),
           ),
-        ],
+        ),
       ),
-    ),
-    title: Row(
-      children: [
-        Expanded(
-          child: Text(
-            t(context, 'settings.title'),
-            style: TextStyle(
-              color: bodyTextColor(context),
-              fontWeight: FontWeight.w600,
+      SafeArea(
+        child: Center(
+          child: ContentDialog(
+            key: const ValueKey('settings-menu'),
+            constraints: const BoxConstraints(maxWidth: 800, maxHeight: 640),
+            style: ContentDialogThemeData(
+              padding: const EdgeInsetsDirectional.fromSTEB(24, 20, 24, 22),
+              decoration: BoxDecoration(
+                color: menuSurfaceColor(context),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: hairlineColor(context)),
+                boxShadow: const [
+                  BoxShadow(
+                    color: Color(0x28000000),
+                    blurRadius: 24,
+                    offset: Offset(0, 10),
+                  ),
+                ],
+              ),
+            ),
+            title: Listener(
+              behavior: HitTestBehavior.opaque,
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      t(context, 'settings.title'),
+                      style: TextStyle(
+                        color: bodyTextColor(context),
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  Tooltip(
+                    message: t(context, 'common.close'),
+                    child: IconButton(
+                      key: const ValueKey('settings-close'),
+                      icon: const Icon(FluentIcons.chrome_close, size: 14),
+                      onPressed: _blocked
+                          ? null
+                          : () => unawaited(requestClose()),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            content: Listener(
+              behavior: HitTestBehavior.opaque,
+              child: SizedBox(
+                width: 800,
+                height: 468,
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    SizedBox(
+                      width: 144,
+                      child: SettingsCategories(
+                        key: const ValueKey('settings-categories'),
+                        selected: _category,
+                        onChanged: _working
+                            ? null
+                            : (category) =>
+                                  setState(() => _category = category),
+                      ),
+                    ),
+                    gapH(Spacing.lg),
+                    Container(width: 1, color: hairlineColor(context)),
+                    gapH(Spacing.xl),
+                    Expanded(
+                      key: const ValueKey('settings-category-content'),
+                      child: SingleChildScrollView(
+                        key: ValueKey(_category),
+                        child: _categoryBody(context, settings, packs, error),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             ),
           ),
         ),
-        Tooltip(
-          message: t(context, 'common.close'),
-          child: IconButton(
-            key: const ValueKey('settings-close'),
-            icon: const Icon(FluentIcons.chrome_close, size: 14),
-            onPressed: _blocked ? null : () => unawaited(requestClose()),
-          ),
-        ),
-      ],
-    ),
-    content: SizedBox(
-      width: 800,
-      height: 468,
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          SizedBox(
-            width: 144,
-            child: SettingsCategories(
-              key: const ValueKey('settings-categories'),
-              selected: _category,
-              onChanged: _working
-                  ? null
-                  : (category) => setState(() => _category = category),
-            ),
-          ),
-          gapH(Spacing.lg),
-          Container(width: 1, color: hairlineColor(context)),
-          gapH(Spacing.xl),
-          Expanded(
-            key: const ValueKey('settings-category-content'),
-            child: SingleChildScrollView(
-              key: ValueKey(_category),
-              child: _categoryBody(context, settings, packs, error),
-            ),
-          ),
-        ],
       ),
-    ),
+    ],
   );
 
   Widget _categoryBody(

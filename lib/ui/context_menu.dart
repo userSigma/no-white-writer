@@ -76,51 +76,43 @@ class _MobileSheetRoute extends PopupRoute<String> {
     BuildContext context,
     Animation<double> animation,
     Animation<double> secondaryAnimation,
-  ) => Stack(
-    children: <Widget>[
-      Positioned.fill(
-        child: GestureDetector(
-          key: const ValueKey('mobile-action-sheet-scrim'),
-          behavior: HitTestBehavior.opaque,
-          onTap: () => Navigator.of(context).pop(),
-        ),
+  ) {
+    final Widget sheet = Listener(
+      behavior: HitTestBehavior.opaque,
+      child: _MobileActionSheet(
+        key: const ValueKey('mobile-action-sheet'),
+        actions: actions,
       ),
-      Align(
-        alignment: Alignment.bottomCenter,
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: () {},
-          child: _MobileActionSheet(
-            key: const ValueKey('mobile-action-sheet'),
-            actions: actions,
+    );
+    final Widget animatedSheet = transitionDuration == Duration.zero
+        ? sheet
+        : SlideTransition(
+            position: animation.drive(
+              Tween<Offset>(
+                begin: const Offset(0, 1),
+                end: Offset.zero,
+              ).chain(CurveTween(curve: Curves.easeOutCubic)),
+            ),
+            child: FadeTransition(
+              opacity: animation.drive(CurveTween(curve: Curves.easeOutCubic)),
+              child: sheet,
+            ),
+          );
+    return Stack(
+      children: <Widget>[
+        Positioned.fill(
+          child: Semantics(
+            button: true,
+            label: barrierLabel,
+            child: GestureDetector(
+              key: const ValueKey('mobile-action-sheet-scrim'),
+              behavior: HitTestBehavior.opaque,
+              onTap: () => Navigator.of(context).pop(),
+            ),
           ),
         ),
-      ),
-    ],
-  );
-
-  @override
-  Widget buildTransitions(
-    BuildContext context,
-    Animation<double> animation,
-    Animation<double> secondaryAnimation,
-    Widget child,
-  ) {
-    if (transitionDuration == Duration.zero) return child;
-    final Animation<double> curved = CurvedAnimation(
-      parent: animation,
-      curve: Curves.easeOutCubic,
-      reverseCurve: Curves.easeInCubic,
-    );
-    return FadeTransition(
-      opacity: curved,
-      child: SlideTransition(
-        position: Tween<Offset>(
-          begin: const Offset(0, 1),
-          end: Offset.zero,
-        ).animate(curved),
-        child: child,
-      ),
+        Align(alignment: Alignment.bottomCenter, child: animatedSheet),
+      ],
     );
   }
 }
@@ -135,6 +127,7 @@ class _MobileActionSheet extends StatefulWidget {
 }
 
 class _MobileActionSheetState extends State<_MobileActionSheet> {
+  final FocusNode _focus = FocusNode(debugLabel: 'Mobile action sheet');
   final List<({String? title, List<MenuAction> actions})> _stack = [];
 
   @override
@@ -143,12 +136,31 @@ class _MobileActionSheetState extends State<_MobileActionSheet> {
     _stack.add((title: null, actions: widget.actions));
   }
 
+  @override
+  void dispose() {
+    _focus.dispose();
+    super.dispose();
+  }
+
   bool get _canPopLevel => _stack.length > 1;
 
   void _popLevel() {
     if (_canPopLevel) {
       setState(() => _stack.removeLast());
     }
+  }
+
+  KeyEventResult _handleKey(FocusNode node, KeyEvent event) {
+    if (event is! KeyDownEvent ||
+        event.logicalKey != LogicalKeyboardKey.escape) {
+      return KeyEventResult.ignored;
+    }
+    if (_canPopLevel) {
+      _popLevel();
+    } else {
+      Navigator.of(context).pop();
+    }
+    return KeyEventResult.handled;
   }
 
   void _activate(MenuAction action) {
@@ -175,90 +187,102 @@ class _MobileActionSheetState extends State<_MobileActionSheet> {
       onPopInvokedWithResult: (bool didPop, _) {
         if (!didPop && _canPopLevel) _popLevel();
       },
-      child: Semantics(
-        namesRoute: true,
-        label: '上下文菜单',
-        child: Container(
-          width: double.infinity,
-          constraints: BoxConstraints(maxHeight: maxHeight),
-          decoration: BoxDecoration(
-            color: menuSurfaceColor(context),
-            borderRadius: const BorderRadius.vertical(top: Radius.circular(14)),
-            border: Border.all(color: hairlineColor(context)),
-            boxShadow: const [
-              BoxShadow(
-                color: Color(0x28000000),
-                blurRadius: 20,
-                offset: Offset(0, -4),
+      child: Focus(
+        focusNode: _focus,
+        autofocus: true,
+        onKeyEvent: _handleKey,
+        child: Semantics(
+          namesRoute: true,
+          label: '上下文菜单',
+          child: Container(
+            width: double.infinity,
+            constraints: BoxConstraints(maxHeight: maxHeight),
+            decoration: BoxDecoration(
+              color: menuSurfaceColor(context),
+              borderRadius: const BorderRadius.vertical(
+                top: Radius.circular(14),
               ),
-            ],
-          ),
-          clipBehavior: Clip.antiAlias,
-          child: SafeArea(
-            top: false,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: <Widget>[
-                Padding(
-                  padding: const EdgeInsets.only(top: 10, bottom: 6),
-                  child: Center(
-                    child: Container(
-                      width: 36,
-                      height: 4,
-                      decoration: BoxDecoration(
-                        color: hairlineColor(context),
-                        borderRadius: BorderRadius.circular(2),
-                      ),
-                    ),
-                  ),
-                ),
-                if (_canPopLevel)
-                  Container(
-                    constraints: const BoxConstraints(minHeight: 48),
-                    decoration: BoxDecoration(
-                      border: Border(
-                        bottom: BorderSide(color: hairlineColor(context)),
-                      ),
-                    ),
-                    padding: const EdgeInsets.only(left: 4, right: 16),
-                    child: Row(
-                      children: <Widget>[
-                        SizedBox(
-                          width: 48,
-                          height: 48,
-                          child: IconButton(
-                            key: const ValueKey('mobile-sheet-back'),
-                            icon: const Icon(FluentIcons.back, size: 16),
-                            onPressed: _popLevel,
-                          ),
-                        ),
-                        Expanded(
-                          child: Text(
-                            current.title ?? '',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 15,
-                              fontWeight: FontWeight.w600,
-                              color: bodyTextColor(context),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                Flexible(
-                  child: SingleChildScrollView(
-                    padding: const EdgeInsets.only(bottom: 8),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: _buildRows(context, current.actions),
-                    ),
-                  ),
+              border: Border.all(color: hairlineColor(context)),
+              boxShadow: const [
+                BoxShadow(
+                  color: Color(0x28000000),
+                  blurRadius: 20,
+                  offset: Offset(0, -4),
                 ),
               ],
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: SafeArea(
+              top: false,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: <Widget>[
+                  Padding(
+                    padding: const EdgeInsets.only(top: 10, bottom: 6),
+                    child: Center(
+                      child: Container(
+                        width: 36,
+                        height: 4,
+                        decoration: BoxDecoration(
+                          color: hairlineColor(context),
+                          borderRadius: BorderRadius.circular(2),
+                        ),
+                      ),
+                    ),
+                  ),
+                  if (_canPopLevel)
+                    Container(
+                      constraints: const BoxConstraints(minHeight: 48),
+                      decoration: BoxDecoration(
+                        border: Border(
+                          bottom: BorderSide(color: hairlineColor(context)),
+                        ),
+                      ),
+                      padding: const EdgeInsets.only(left: 4, right: 16),
+                      child: Row(
+                        children: <Widget>[
+                          Tooltip(
+                            message: FluentLocalizations.of(context)
+                                .backButtonTooltip,
+                            child: SizedBox(
+                              width: 48,
+                              height: 48,
+                              child: IconButton(
+                                key: const ValueKey('mobile-sheet-back'),
+                                icon: const Icon(FluentIcons.back, size: 16),
+                                onPressed: _popLevel,
+                              ),
+                            ),
+                          ),
+                          Expanded(
+                            child: Text(
+                              current.title ?? '',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w600,
+                                color: bodyTextColor(context),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  Flexible(
+                    child: SingleChildScrollView(
+                      key: ValueKey<int>(_stack.length),
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: _buildRows(context, current.actions),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ),

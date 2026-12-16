@@ -1,6 +1,7 @@
 import 'package:fluent_ui/fluent_ui.dart';
 import 'package:flutter/foundation.dart'
     show TargetPlatform, debugDefaultTargetPlatformOverride;
+import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:no_white_writer/app.dart';
 import 'package:no_white_writer/ui/context_menu.dart';
@@ -9,6 +10,15 @@ import 'package:no_white_writer/ui/theme/tokens.dart';
 import 'support/app_harness.dart';
 import 'support/fake_platform.dart';
 import 'support/widget_harness.dart';
+
+void _setViewport(WidgetTester tester, double width, double height) {
+  tester.view.devicePixelRatio = 1.0;
+  tester.view.physicalSize = Size(width, height);
+  addTearDown(() {
+    tester.view.resetPhysicalSize();
+    tester.view.resetDevicePixelRatio();
+  });
+}
 
 Future<AppHarness> _mobileHarness(
   WidgetTester tester, {
@@ -43,11 +53,7 @@ void main() {
   testWidgets(
     '紧凑视口 (390x844) showContextMenu 渲染底部面板、48dp 触控行高、二级子菜单钻取与禁用/危险态',
     (WidgetTester tester) async {
-      final AppHarness h = await _mobileHarness(
-        tester,
-        width: 390,
-        height: 844,
-      );
+      _setViewport(tester, 390, 844);
       String? result = 'unset';
       late BuildContext hostContext;
 
@@ -172,15 +178,13 @@ void main() {
       expect(sheet, findsNothing);
       expect(result, 'export-txt');
       expect(tester.takeException(), isNull);
-
-      await finishWidget(tester, h);
     },
   );
 
-  testWidgets('紧凑视口底部面板二级子菜单按系统返回先回根层级，再按一次返回关闭并返回 null', (
+  testWidgets('紧凑视口底部面板二级子菜单支持系统返回与 Escape 分级退出，点击外部遮罩直接关闭', (
     WidgetTester tester,
   ) async {
-    final AppHarness h = await _mobileHarness(tester, width: 390, height: 844);
+    _setViewport(tester, 390, 844);
     String? result = 'unset';
 
     await tester.pumpWidget(
@@ -213,13 +217,13 @@ void main() {
       ),
     );
 
+    // 1. 系统返回 (Navigator.maybePop): 子菜单先回根层级，再按一次关闭并返回 null
     await tester.tap(find.byKey(const ValueKey('open-sheet')));
     await tester.pumpAndSettle();
     await tester.tap(find.text('导出'));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('mobile-sheet-back')), findsOneWidget);
 
-    // 第一次系统返回（Navigator.maybePop）-> 退出子菜单回到根层级，面板不关闭
     await Navigator.maybePop(
       tester.element(find.byKey(const ValueKey('mobile-action-sheet'))),
     );
@@ -229,20 +233,49 @@ void main() {
     expect(find.text('编辑'), findsOneWidget);
     expect(result, 'unset');
 
-    // 第二次系统返回 -> 关闭面板并返回 null
     await Navigator.maybePop(
       tester.element(find.byKey(const ValueKey('mobile-action-sheet'))),
     );
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('mobile-action-sheet')), findsNothing);
     expect(result, isNull);
-    expect(tester.takeException(), isNull);
 
-    await finishWidget(tester, h);
+    // 2. Escape 键: 子菜单先回根层级，再按一次关闭并返回 null
+    result = 'unset';
+    await tester.tap(find.byKey(const ValueKey('open-sheet')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('导出'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('mobile-sheet-back')), findsOneWidget);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('mobile-action-sheet')), findsOneWidget);
+    expect(find.byKey(const ValueKey('mobile-sheet-back')), findsNothing);
+    expect(result, 'unset');
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('mobile-action-sheet')), findsNothing);
+    expect(result, isNull);
+
+    // 3. 在二级子菜单中点击外部遮罩: 一次点击直接关闭整个面板并返回 null
+    result = 'unset';
+    await tester.tap(find.byKey(const ValueKey('open-sheet')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('导出'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('mobile-sheet-back')), findsOneWidget);
+
+    await tester.tapAt(const Offset(20, 20));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('mobile-action-sheet')), findsNothing);
+    expect(result, isNull);
+    expect(tester.takeException(), isNull);
   });
 
-  testWidgets('紧凑视口底部面板长菜单可滚动且点击外部遮罩直接关闭并返回 null', (WidgetTester tester) async {
-    final AppHarness h = await _mobileHarness(tester, width: 390, height: 500);
+  testWidgets('紧凑视口底部面板长菜单可滚动到底部并选中第 20 项', (WidgetTester tester) async {
+    _setViewport(tester, 390, 500);
     String? result = 'unset';
 
     await tester.pumpWidget(
@@ -276,19 +309,29 @@ void main() {
     expect(tester.getSize(sheet).height, lessThanOrEqualTo(500 * 0.72 + 0.5));
     expect(tester.takeException(), isNull);
 
-    // 点击遮罩空白区域直接关闭
-    await tester.tapAt(const Offset(20, 20));
+    // 向下滚动到底部并点击「菜单项 20」
+    final Finder scrollable = find.descendant(
+      of: sheet,
+      matching: find.byType(Scrollable),
+    );
+    await tester.scrollUntilVisible(
+      find.text('菜单项 20'),
+      200,
+      scrollable: scrollable,
+    );
     await tester.pumpAndSettle();
-    expect(sheet, findsNothing);
-    expect(result, isNull);
+    await tester.tap(find.text('菜单项 20'));
+    await tester.pumpAndSettle();
 
-    await finishWidget(tester, h);
+    expect(sheet, findsNothing);
+    expect(result, 'item-20');
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('桌面视口 (1280x820) showContextMenu 保持 context-menu-tree 不变', (
     WidgetTester tester,
   ) async {
-    final AppHarness h = await widgetHarness(tester, width: 1280, height: 820);
+    _setViewport(tester, 1280, 820);
 
     await tester.pumpWidget(
       FluentApp(
@@ -317,8 +360,6 @@ void main() {
     await tester.tapAt(const Offset(10, 10));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('context-menu-tree')), findsNothing);
-
-    await finishWidget(tester, h);
   });
 
   for (final Size size in const <Size>[Size(360, 800), Size(390, 844)]) {
@@ -406,7 +447,59 @@ void main() {
     );
   }
 
-  testWidgets('桌面视口 (1280x820) 设置页保持居中 ContentDialog (800px) 与双栏布局不变', (
+  testWidgets('设置页打开期间横竖屏旋转跨越 600dp (390x844 <-> 844x390) 平滑切换且支持遮罩关闭', (
+    WidgetTester tester,
+  ) async {
+    final AppHarness h = await _mobileHarness(tester, width: 390, height: 844);
+
+    await tester.pumpWidget(NoWhiteWriterApp(app: h.app));
+    await finishIo(tester);
+    await tester.pumpAndSettle();
+
+    await _openSettings(tester);
+    expect(find.byType(ContentDialog), findsNothing);
+    expect(
+      find.byKey(const ValueKey('settings-desktop-backdrop')),
+      findsNothing,
+    );
+
+    // 旋转至横屏 844x390 (>= 600dp) -> 切换为带遮罩的居中 ContentDialog
+    tester.view.physicalSize = const Size(844, 390);
+    await tester.pumpAndSettle();
+    expect(find.byType(ContentDialog), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('settings-desktop-backdrop')),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
+
+    // 再旋转回竖屏 390x844 (< 600dp) -> 恢复全屏紧凑设置页
+    tester.view.physicalSize = const Size(390, 844);
+    await tester.pumpAndSettle();
+    expect(find.byType(ContentDialog), findsNothing);
+    expect(
+      find.byKey(const ValueKey('settings-desktop-backdrop')),
+      findsNothing,
+    );
+    final Rect compactRect = tester.getRect(
+      find.byKey(const ValueKey('settings-menu')),
+    );
+    expect(compactRect.width, closeTo(390, 0.5));
+    expect(compactRect.height, closeTo(844, 0.5));
+
+    // 再切回横屏并点击弹窗外遮罩 -> 通过 requestClose 关闭
+    tester.view.physicalSize = const Size(844, 390);
+    await tester.pumpAndSettle();
+    await tester.tapAt(const Offset(8, 8));
+    await finishIo(tester);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('settings-menu')), findsNothing);
+    expect(tester.takeException(), isNull);
+
+    await finishWidget(tester, h);
+  });
+
+  testWidgets('桌面视口 (1280x820) 设置页保持居中 ContentDialog (800px)、双栏布局及遮罩关闭', (
     WidgetTester tester,
   ) async {
     final AppHarness h = await widgetHarness(tester, width: 1280, height: 820);
@@ -437,7 +530,13 @@ void main() {
     );
     expect(navRect.right, lessThan(contentRect.left));
 
-    await tester.tap(find.byKey(const ValueKey('settings-close')));
+    // 点击卡片内部空白处不误关弹窗
+    await tester.tapAt(menuRect.topLeft + const Offset(36, 26));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('settings-menu')), findsOneWidget);
+
+    // 点击弹窗外遮罩关闭弹窗
+    await tester.tapAt(const Offset(10, 10));
     await finishIo(tester);
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('settings-menu')), findsNothing);

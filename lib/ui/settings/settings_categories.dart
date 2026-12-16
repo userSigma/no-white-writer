@@ -76,13 +76,10 @@ class _SettingsCategoriesState extends State<SettingsCategories> {
   }) {
     final bool active = widget.selected == category;
     final ValueChanged<SettingsCategory>? onChanged = widget.onChanged;
-    final Color background = active
-        ? activeSurfaceColor(context)
-        : onChanged != null && _hovered == category
-        ? hoverSurfaceColor(context)
-        : Colors.transparent;
+    final Color activeBg = activeSurfaceColor(context);
+    final Color hoverBg = hoverSurfaceColor(context);
     return Padding(
-      padding: EdgeInsets.only(right: isLast ? 0 : 8),
+      padding: EdgeInsetsDirectional.only(end: isLast ? 0 : 8),
       child: MouseRegion(
         onEnter: (e) {
           if (isRealMousePointer(e)) _setHovered(category);
@@ -110,7 +107,15 @@ class _SettingsCategoriesState extends State<SettingsCategories> {
                   ),
                 ),
               ),
-              backgroundColor: WidgetStatePropertyAll(background),
+              backgroundColor: WidgetStateProperty.resolveWith((states) {
+                if (active) return activeBg;
+                if (states.contains(WidgetState.disabled)) {
+                  return Colors.transparent;
+                }
+                if (states.contains(WidgetState.pressed)) return activeBg;
+                if (onChanged != null && _hovered == category) return hoverBg;
+                return Colors.transparent;
+              }),
             ),
             child: ConstrainedBox(
               constraints: const BoxConstraints(minHeight: 40),
