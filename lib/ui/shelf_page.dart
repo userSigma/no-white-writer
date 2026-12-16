@@ -941,6 +941,35 @@ class _ShelfPageState extends State<ShelfPage>
     );
   }
 
+  Widget _buildBookCard(
+    LibraryController library,
+    BookSummary summary,
+    int index,
+  ) => _BookCard(
+    key: _cards.putIfAbsent(summary.id, GlobalKey.new),
+    summary: summary,
+    stats: library.statsLine(summary),
+    keyboardSelected: _keyboardNavigating && index == _selected,
+    onHoverEnter: () {
+      if (_keyboardNavigating) {
+        setState(() => _keyboardNavigating = false);
+      }
+    },
+    onTap: () {
+      if (_keyboardNavigating) {
+        setState(() => _keyboardNavigating = false);
+      }
+      _openBook(summary);
+    },
+    onMenu: (position) {
+      setState(() {
+        _keyboardNavigating = false;
+        _selected = index;
+      });
+      _menu(summary, position);
+    },
+  );
+
   Widget _shelfBody(
     BuildContext context,
     LibraryController library,
@@ -1009,33 +1038,8 @@ class _ShelfPageState extends State<ShelfPage>
           childAspectRatio: 3 / 4,
         ),
         itemCount: books.length,
-        itemBuilder: (context, index) {
-          final summary = books[index];
-          return _BookCard(
-            key: _cards.putIfAbsent(summary.id, GlobalKey.new),
-            summary: summary,
-            stats: library.statsLine(summary),
-            keyboardSelected: _keyboardNavigating && index == _selected,
-            onHoverEnter: () {
-              if (_keyboardNavigating) {
-                setState(() => _keyboardNavigating = false);
-              }
-            },
-            onTap: () {
-              if (_keyboardNavigating) {
-                setState(() => _keyboardNavigating = false);
-              }
-              _openBook(summary);
-            },
-            onMenu: (position) {
-              setState(() {
-                _keyboardNavigating = false;
-                _selected = index;
-              });
-              _menu(summary, position);
-            },
-          );
-        },
+        itemBuilder: (context, index) =>
+            _buildBookCard(library, books[index], index),
       );
     }
     return LayoutBuilder(
@@ -1056,33 +1060,8 @@ class _ShelfPageState extends State<ShelfPage>
             mainAxisExtent: math.min(_bookCardWidth, width) * 4 / 3,
           ),
           itemCount: books.length,
-          itemBuilder: (context, index) {
-            final summary = books[index];
-            return _BookCard(
-              key: _cards.putIfAbsent(summary.id, GlobalKey.new),
-              summary: summary,
-              stats: library.statsLine(summary),
-              keyboardSelected: _keyboardNavigating && index == _selected,
-              onHoverEnter: () {
-                if (_keyboardNavigating) {
-                  setState(() => _keyboardNavigating = false);
-                }
-              },
-              onTap: () {
-                if (_keyboardNavigating) {
-                  setState(() => _keyboardNavigating = false);
-                }
-                _openBook(summary);
-              },
-              onMenu: (position) {
-                setState(() {
-                  _keyboardNavigating = false;
-                  _selected = index;
-                });
-                _menu(summary, position);
-              },
-            );
-          },
+          itemBuilder: (context, index) =>
+              _buildBookCard(library, books[index], index),
         );
       },
     );

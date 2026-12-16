@@ -3,8 +3,10 @@ import 'dart:math' as math;
 import 'package:fluent_ui/fluent_ui.dart';
 import 'package:flutter/foundation.dart'
     show TargetPlatform, debugDefaultTargetPlatformOverride;
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/services.dart' show SystemUiOverlayStyle;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart' show TextField;
 import 'package:no_white_writer/app.dart';
 import 'package:no_white_writer/core/models.dart';
 import 'package:no_white_writer/ui/editor_page.dart';
@@ -99,14 +101,17 @@ void main() {
         expect(find.byKey(const ValueKey('settings-button')), findsOneWidget);
         expect(find.byKey(const ValueKey('shelf-create')), findsOneWidget);
 
-        // 点击搜索切换：展开后空查询再点一次应干净收起（不因 TapOutside 失焦后重新弹出）
+        // 点击搜索切换：展开后空查询再点一次应干净收起（含鼠标 TapOutside 路径下验证 TextFieldTapRegion）
         await tester.tap(find.byKey(const ValueKey('shelf-search-button')));
         await tester.pumpAndSettle();
         final Finder searchBox = find.byKey(const ValueKey('shelf-search'));
         expect(searchBox, findsOneWidget);
         expect(tester.takeException(), isNull);
 
-        await tester.tap(find.byKey(const ValueKey('shelf-search-button')));
+        await tester.tap(
+          find.byKey(const ValueKey('shelf-search-button')),
+          kind: PointerDeviceKind.mouse,
+        );
         await tester.pumpAndSettle();
         expect(find.byKey(const ValueKey('shelf-search')), findsNothing);
 
@@ -202,11 +207,18 @@ void main() {
     expect(find.byKey(const ValueKey('mobile-sidebar-scrim')), findsNothing);
     expect(find.byKey(const ValueKey('chapter-pane-frame')), findsNothing);
 
+    // 打开抽屉前聚焦正文输入框，打开抽屉后正文应失去焦点（ExcludeFocus 收起软键盘并防背后泄漏输入）
+    final Finder bodyField = find.byKey(const ValueKey('chapter-body'));
+    await tester.tap(bodyField);
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextField>(bodyField).focusNode!.hasFocus, isTrue);
+
     await tester.tap(find.byKey(const ValueKey('mobile-editor-catalog')));
     await tester.pumpAndSettle();
 
     expect(find.byKey(const ValueKey('mobile-sidebar-scrim')), findsOneWidget);
     expect(find.byKey(const ValueKey('chapter-pane-frame')), findsOneWidget);
+    expect(tester.widget<TextField>(bodyField).focusNode!.hasFocus, isFalse);
 
     // 正文画布不被挤右，保持 left == 0
     final Rect canvasRect = tester.getRect(
@@ -305,6 +317,24 @@ void main() {
     expect(h.app.editor.chapter?.id, secondChapter.id);
     expect(find.byKey(const ValueKey('chapter-pane-frame')), findsNothing);
     expect(find.byKey(const ValueKey('mobile-sidebar-scrim')), findsNothing);
+
+    // 移动模式下点选章节行不应关闭抽屉（避免遗留隐藏移动态）
+    await tester.tap(find.byKey(const ValueKey('mobile-editor-catalog')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(ValueKey('chapter-menu-${secondChapter.id}')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('移动'));
+    await finishIo(tester);
+    await tester.pumpAndSettle();
+    expect(find.text('完成移动'), findsOneWidget);
+
+    await tester.tap(
+      find.byKey(ValueKey('select-chapter-${volume.chapters.first.id}')),
+    );
+    await finishIo(tester);
+    await tester.pumpAndSettle();
+    expect(find.text('完成移动'), findsOneWidget);
+    expect(find.byKey(const ValueKey('chapter-pane-frame')), findsOneWidget);
 
     await finishWidget(tester, h);
   });
