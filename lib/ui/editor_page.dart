@@ -177,11 +177,12 @@ class _EditorPageState extends State<EditorPage> {
       if (failure == null) {
         _syncedFailure = null;
         _dismissFailureDialog();
-      } else if (ModalRoute.of(context)?.isCurrent == true &&
+      } else if (editor.state != SaveState.saving &&
+          ModalRoute.of(context)?.isCurrent == true &&
           !_paneDraft.value) {
         _syncedFailure = failure;
         _scheduleFailureDialog(failure);
-      } else {
+      } else if (editor.state != SaveState.saving) {
         _syncedFailure = failure;
       }
     }
