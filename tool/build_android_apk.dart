@@ -11,7 +11,8 @@ Build and package No White Writer Android split-ABI release APKs.
 
   --skip-build               Reuse prebuilt split-ABI release APKs.
   --require-release-signing  Fail fast unless release signing credentials exist,
-                             and enforce ANDROID_REQUIRE_RELEASE_SIGNING=true.
+                             and enforce ANDROID_REQUIRE_RELEASE_SIGNING=true
+                             (cannot be combined with --skip-build).
   --source-dir PATH          Prebuilt APK folder (requires --skip-build);
                              defaults to build/app/outputs/flutter-apk.
   --output-dir PATH          Output folder; defaults to build/packages.
@@ -34,6 +35,12 @@ Future<void> main(List<String> arguments) async {
         '--source-dir requires --skip-build; fresh builds use build/app/outputs/flutter-apk.',
       );
     }
+    if (options.requireReleaseSigning && options.skipBuild) {
+      throw const FormatException(
+        '--require-release-signing cannot be combined with --skip-build; '
+        'omit --skip-build to verify signed release builds.',
+      );
+    }
     final root = File.fromUri(Platform.script).parent.parent.absolute;
     final version = parseInstallerVersion(
       File('${root.path}/pubspec.yaml').readAsStringSync(),
@@ -45,7 +52,7 @@ Future<void> main(List<String> arguments) async {
     ).absolute;
 
     ensureAndroidOutputsAvailable(output, version);
-    if (options.requireReleaseSigning && !options.skipBuild) {
+    if (options.requireReleaseSigning) {
       validateAndroidReleaseSigning(projectRoot: root);
     }
 
@@ -66,10 +73,7 @@ Future<void> main(List<String> arguments) async {
         root,
         shell: true,
         environment: options.requireReleaseSigning
-            ? <String, String>{
-                ...Platform.environment,
-                'ANDROID_REQUIRE_RELEASE_SIGNING': 'true',
-              }
+            ? const <String, String>{'ANDROID_REQUIRE_RELEASE_SIGNING': 'true'}
             : null,
       );
     }

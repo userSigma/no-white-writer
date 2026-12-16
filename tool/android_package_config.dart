@@ -78,6 +78,19 @@ void ensureAndroidOutputsAvailable(
   InstallerVersion version, {
   List<String> abis = androidReleaseAbis,
 }) {
+  final seenAbis = <String>{};
+  for (final abi in abis) {
+    if (!seenAbis.add(abi)) {
+      throw ArgumentError.value(abis, 'abis', 'Duplicate Android ABI: $abi');
+    }
+  }
+  final outputType = FileSystemEntity.typeSync(output.path, followLinks: false);
+  if (outputType != FileSystemEntityType.notFound &&
+      outputType != FileSystemEntityType.directory) {
+    throw StateError(
+      'Output path already exists and is not a directory: ${output.path}',
+    );
+  }
   for (final abi in abis) {
     final outputName = androidApkOutputFilename(version, abi);
     for (final suffix in const ['', '.sha256']) {
@@ -90,24 +103,122 @@ void ensureAndroidOutputsAvailable(
   }
 }
 
+bool _isPropertiesWhitespace(int codeUnit) =>
+    codeUnit == 0x20 || codeUnit == 0x09 || codeUnit == 0x0c;
+
+String _trimLeadingPropertiesWhitespace(String text) {
+  var start = 0;
+  while (start < text.length &&
+      _isPropertiesWhitespace(text.codeUnitAt(start))) {
+    start++;
+  }
+  return text.substring(start);
+}
+
+bool _hasOddTrailingBackslashes(String line) {
+  var count = 0;
+  for (var i = line.length - 1; i >= 0 && line.codeUnitAt(i) == 0x5c; i--) {
+    count++;
+  }
+  return count.isOdd;
+}
+
+String _unescapePropertyString(String input) {
+  final buffer = StringBuffer();
+  for (var i = 0; i < input.length; i++) {
+    final ch = input[i];
+    if (ch != r'\') {
+      buffer.write(ch);
+      continue;
+    }
+    if (i + 1 >= input.length) {
+      break;
+    }
+    final next = input[++i];
+    switch (next) {
+      case 't':
+        buffer.write('\t');
+      case 'n':
+        buffer.write('\n');
+      case 'r':
+        buffer.write('\r');
+      case 'f':
+        buffer.write('\f');
+      case 'u':
+        if (i + 4 >= input.length) {
+          throw const FormatException(
+            r'Malformed \uXXXX escape in android/key.properties.',
+          );
+        }
+        final hex = input.substring(i + 1, i + 5);
+        final codeUnit = int.tryParse(hex, radix: 16);
+        if (codeUnit == null || !RegExp(r'^[0-9a-fA-F]{4}$').hasMatch(hex)) {
+          throw const FormatException(
+            r'Malformed \uXXXX escape in android/key.properties.',
+          );
+        }
+        buffer.writeCharCode(codeUnit);
+        i += 4;
+      default:
+        buffer.write(next);
+    }
+  }
+  return buffer.toString();
+}
+
 Map<String, String> _readKeyProperties(File file) {
   final values = <String, String>{};
-  for (final rawLine in file.readAsLinesSync()) {
-    final line = rawLine.trim();
+  final physicalLines = file.readAsStringSync().split(RegExp(r'\r\n|\n|\r'));
+
+  for (var i = 0; i < physicalLines.length; i++) {
+    var line = _trimLeadingPropertiesWhitespace(physicalLines[i]);
     if (line.isEmpty || line.startsWith('#') || line.startsWith('!')) {
       continue;
     }
-    final eqIndex = line.indexOf('=');
-    final colonIndex = line.indexOf(':');
-    final separator = switch ((eqIndex, colonIndex)) {
-      (-1, -1) => -1,
-      (-1, final c) => c,
-      (final e, -1) => e,
-      (final e, final c) => e < c ? e : c,
-    };
-    if (separator <= 0) continue;
-    final key = line.substring(0, separator).trim();
-    final value = line.substring(separator + 1).trim();
+    final logical = StringBuffer();
+    while (_hasOddTrailingBackslashes(line)) {
+      logical.write(line.substring(0, line.length - 1));
+      if (i + 1 >= physicalLines.length) {
+        line = '';
+        break;
+      }
+      line = _trimLeadingPropertiesWhitespace(physicalLines[++i]);
+    }
+    logical.write(line);
+    final entry = logical.toString();
+    if (entry.isEmpty) continue;
+
+    var keyEnd = 0;
+    var escaped = false;
+    while (keyEnd < entry.length) {
+      final codeUnit = entry.codeUnitAt(keyEnd);
+      if (!escaped &&
+          (codeUnit == 0x3d || // =
+              codeUnit == 0x3a || // :
+              _isPropertiesWhitespace(codeUnit))) {
+        break;
+      }
+      escaped = !escaped && codeUnit == 0x5c;
+      keyEnd++;
+    }
+
+    var valueStart = keyEnd;
+    while (valueStart < entry.length &&
+        _isPropertiesWhitespace(entry.codeUnitAt(valueStart))) {
+      valueStart++;
+    }
+    if (valueStart < entry.length &&
+        (entry.codeUnitAt(valueStart) == 0x3d ||
+            entry.codeUnitAt(valueStart) == 0x3a)) {
+      valueStart++;
+      while (valueStart < entry.length &&
+          _isPropertiesWhitespace(entry.codeUnitAt(valueStart))) {
+        valueStart++;
+      }
+    }
+
+    final key = _unescapePropertyString(entry.substring(0, keyEnd));
+    final value = _unescapePropertyString(entry.substring(valueStart));
     if (key.isNotEmpty) {
       values[key] = value;
     }
@@ -120,17 +231,15 @@ File _resolveAndroidKeystoreFile(Directory projectRoot, String rawPath) {
   if (direct.isAbsolute) {
     return direct;
   }
-  final candidates = <File>[
-    File('${projectRoot.path}/android/$rawPath'),
-    File('${projectRoot.path}/android/app/$rawPath'),
-    File('${projectRoot.path}/$rawPath'),
-  ];
-  for (final candidate in candidates) {
-    if (FileSystemEntity.isFileSync(candidate.path)) {
-      return candidate;
-    }
+  final underAndroid = File('${projectRoot.path}/android/$rawPath');
+  if (FileSystemEntity.isFileSync(underAndroid.path)) {
+    return underAndroid;
   }
-  return candidates.first;
+  final underRepoRoot = File('${projectRoot.path}/$rawPath');
+  if (FileSystemEntity.isFileSync(underRepoRoot.path)) {
+    return underRepoRoot;
+  }
+  return underAndroid;
 }
 
 void validateAndroidReleaseSigning({
@@ -183,14 +292,24 @@ void validateAndroidReleaseSigning({
 }
 
 void validateApkFile(File file) {
-  if (!FileSystemEntity.isFileSync(file.path)) {
-    throw StateError('Missing Android APK input: ${file.path}');
-  }
-  if (file.lengthSync() < 4) {
-    throw StateError('Empty or truncated Android APK input: ${file.path}');
+  final type = FileSystemEntity.typeSync(file.path, followLinks: false);
+  switch (type) {
+    case FileSystemEntityType.notFound:
+      throw StateError('Missing Android APK input: ${file.path}');
+    case FileSystemEntityType.link:
+      throw StateError(
+        'Android APK inputs must not be symbolic links: ${file.path}',
+      );
+    case FileSystemEntityType.file:
+      break;
+    default:
+      throw StateError('Android APK input is not a regular file: ${file.path}');
   }
   final handle = file.openSync();
   try {
+    if (handle.lengthSync() < 4) {
+      throw StateError('Empty or truncated Android APK input: ${file.path}');
+    }
     final header = handle.readSync(4);
     if (header.length != 4 ||
         header[0] != 0x50 ||

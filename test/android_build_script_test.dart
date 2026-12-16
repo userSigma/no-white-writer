@@ -204,10 +204,49 @@ void main() {
       expect(outputDir.existsSync(), isFalse);
     });
 
-    test('validateApkFile rejects empty or truncated files', () {
+    test('validateApkFile rejects 0-byte, truncated, and directory inputs', () {
+      final empty = File('${temp.path}/empty.apk')..writeAsBytesSync(const []);
+      expect(() => validateApkFile(empty), throwsStateError);
+
       final tiny = File('${temp.path}/tiny.apk')
         ..writeAsBytesSync([0x50, 0x4b]);
       expect(() => validateApkFile(tiny), throwsStateError);
+
+      final dirPath = Directory('${temp.path}/not-a-file.apk')..createSync();
+      expect(
+        () => validateApkFile(File(dirPath.path)),
+        throwsA(
+          isA<StateError>().having(
+            (error) => error.message,
+            'message',
+            contains('not a regular file'),
+          ),
+        ),
+      );
+    });
+
+    test('validateApkFile rejects symbolic links', () {
+      final realApk = File('${sourceDir.path}/app-arm64-v8a-release.apk');
+      final linkPath = '${temp.path}/linked.apk';
+      try {
+        Link(linkPath).createSync(realApk.path);
+      } on FileSystemException catch (error) {
+        markTestSkipped(
+          'Symbolic links unavailable in test environment: $error',
+        );
+        return;
+      }
+
+      expect(
+        () => validateApkFile(File(linkPath)),
+        throwsA(
+          isA<StateError>().having(
+            (error) => error.message,
+            'message',
+            contains('symbolic links'),
+          ),
+        ),
+      );
     });
 
     test(
@@ -236,6 +275,30 @@ void main() {
       expect(
         () => ensureAndroidOutputsAvailable(outputDir, version),
         throwsStateError,
+      );
+    });
+
+    test('ensureAndroidOutputsAvailable rejects non-directory output path', () {
+      final blockingFile = File('${temp.path}/output-is-a-file')
+        ..writeAsStringSync('occupied');
+
+      expect(
+        () => ensureAndroidOutputsAvailable(
+          Directory(blockingFile.path),
+          version,
+        ),
+        throwsStateError,
+      );
+    });
+
+    test('ensureAndroidOutputsAvailable rejects duplicate ABIs', () {
+      expect(
+        () => ensureAndroidOutputsAvailable(
+          outputDir,
+          version,
+          abis: const ['arm64-v8a', 'arm64-v8a'],
+        ),
+        throwsArgumentError,
       );
     });
   });
@@ -318,15 +381,48 @@ keyPassword=my-key-pass
       },
     );
 
-    test('passes with android/key.properties and keystore relative to android/app/', () {
-      File('${projectRoot.path}/android/app/app-upload.jks')
-          .writeAsBytesSync([1, 2, 3, 4]);
-      File('${projectRoot.path}/android/key.properties').writeAsStringSync('''
+    test(
+      'rejects keystore placed only in android/app/ to match Gradle resolution',
+      () {
+        File('${projectRoot.path}/android/app/app-upload.jks')
+            .writeAsBytesSync([1, 2, 3, 4]);
+        File('${projectRoot.path}/android/key.properties').writeAsStringSync('''
 storeFile=app-upload.jks
 storePassword=my-store-pass
 keyAlias=my-alias
 keyPassword=my-key-pass
 ''');
+
+        expect(
+          () => validateAndroidReleaseSigning(
+            projectRoot: projectRoot,
+            environment: const {},
+          ),
+          throwsA(
+            isA<StateError>().having(
+              (error) => error.message,
+              'message',
+              contains('does not exist'),
+            ),
+          ),
+        );
+      },
+    );
+
+    test('decodes Java Properties escapes, Windows paths, colons, whitespace delimiters, and line continuations', () {
+      final keystore = File('${projectRoot.path}/sub dir/upload.jks')
+        ..parent.createSync(recursive: true)
+        ..writeAsBytesSync([1, 2, 3, 4]);
+      final javaEscapedPath = keystore.absolute.path
+          .replaceAll(r'\', r'\\')
+          .replaceAll(':', r'\:');
+      File('${projectRoot.path}/android/key.properties').writeAsStringSync(
+        'storeFile: $javaEscapedPath\n'
+        'storePassword = pass\\=with\\:escapes\\u0021\n'
+        'keyAlias   my-alias\n'
+        'keyPassword=split-\\\n'
+        '  key-pass\n',
+      );
 
       expect(
         () => validateAndroidReleaseSigning(
@@ -334,6 +430,31 @@ keyPassword=my-key-pass
           environment: const {},
         ),
         returnsNormally,
+      );
+    });
+
+    test('rejects malformed \\uXXXX escapes in android/key.properties without leaking values', () {
+      const secretPassword = 'SECRET_MALFORMED_PASS_999';
+      File('${projectRoot.path}/android/key.properties').writeAsStringSync(
+        r'storeFile=C:\Users\userSigma\release.jks'
+        '\n'
+        'storePassword=$secretPassword\n'
+        'keyAlias=my-alias\n'
+        'keyPassword=my-key-pass\n',
+      );
+
+      expect(
+        () => validateAndroidReleaseSigning(
+          projectRoot: projectRoot,
+          environment: const {},
+        ),
+        throwsA(
+          isA<FormatException>().having(
+            (error) => error.message,
+            'message',
+            allOf(contains(r'\uXXXX'), isNot(contains(secretPassword))),
+          ),
+        ),
       );
     });
 
@@ -498,8 +619,31 @@ keyPassword=prop-key-pass
       },
     );
 
+    test(
+      'rejects --require-release-signing combined with --skip-build',
+      () async {
+        final temp = Directory.systemTemp.createTempSync(
+          'nww-android-cli-combo-',
+        );
+        addTearDown(() => temp.deleteSync(recursive: true));
+
+        final result = await Process.run('dart', [
+          'run',
+          'tool/build_android_apk.dart',
+          '--require-release-signing',
+          '--skip-build',
+          '--output-dir',
+          '${temp.path}/out',
+        ], runInShell: Platform.isWindows);
+
+        expect(result.exitCode, isNonZero);
+        expect(result.stderr as String, contains('--require-release-signing'));
+      },
+    );
+
     test('fails fast when --require-release-signing is passed without signing credentials', () async {
       if (File('android/key.properties').existsSync()) {
+        markTestSkipped('android/key.properties exists in local workspace');
         return;
       }
       final temp = Directory.systemTemp.createTempSync('nww-android-cli-sign-');
