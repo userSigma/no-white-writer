@@ -50,3 +50,7 @@ app.*.map.json
 # 不白写作：本地验收数据与临时截图/日志
 .devdata/
 
+# Android release signing secrets (never commit)
+android/key.properties
+*.jks
+*.keystore
