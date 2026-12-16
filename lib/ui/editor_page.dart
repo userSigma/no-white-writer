@@ -776,11 +776,13 @@ class _EditorPageState extends State<EditorPage> {
                               onToggle: _paneOpen ? _closePane : _openPane,
                             ),
                           ),
-                          Positioned(
-                            right: 16,
-                            bottom: 12,
-                            child: _compactStatus(context),
-                          ),
+                          if (!(widget.platform.isMobile &&
+                              MediaQuery.viewInsetsOf(context).bottom > 0))
+                            Positioned(
+                              right: 16,
+                              bottom: 12,
+                              child: _compactStatus(context),
+                            ),
                         ],
                         if (!_paneOpen && InputModeScope.isTouchOf(context))
                           Positioned(
@@ -927,233 +929,271 @@ class _EditorPageState extends State<EditorPage> {
       cursorColor: cursorColor,
       child: Material(
         type: MaterialType.transparency,
-        child: Padding(
-          padding: EdgeInsets.only(bottom: keyboardInset),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: <Widget>[
-              Expanded(
-                child: workspace.chapter == null
-                    ? Center(
-                        child: workspace.busy
-                            ? const ProgressRing()
-                            : Column(
-                                mainAxisSize: MainAxisSize.min,
-                                children: <Widget>[
-                                  Text(
-                                    '还没有章节',
-                                    style: TextStyle(
-                                      fontSize: 20,
-                                      color: bodyTextColor(context),
-                                    ),
+        child: LayoutBuilder(
+          builder: (BuildContext context, BoxConstraints areaConstraints) {
+            final double effectiveKeyboardInset = keyboardInset.clamp(
+              0.0,
+              areaConstraints.maxHeight,
+            );
+            final double availableHeight =
+                areaConstraints.maxHeight - effectiveKeyboardInset;
+            final bool renderToolbar =
+                showKeyboardToolbar &&
+                availableHeight >= EditorKeyboardToolbar.height;
+            final ({Color dot, String label})? feedback = renderToolbar
+                ? _saveFeedback(context)
+                : null;
+            return Padding(
+              padding: EdgeInsets.only(bottom: effectiveKeyboardInset),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: <Widget>[
+                  Expanded(
+                    child: workspace.chapter == null
+                        ? Center(
+                            child: workspace.busy
+                                ? const ProgressRing()
+                                : Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: <Widget>[
+                                      Text(
+                                        '还没有章节',
+                                        style: TextStyle(
+                                          fontSize: 20,
+                                          color: bodyTextColor(context),
+                                        ),
+                                      ),
+                                      const SizedBox(height: 12),
+                                      const Text('在目录中新建卷和章节，然后开始写作。'),
+                                      const SizedBox(height: 16),
+                                      Button(
+                                        onPressed: _openPane,
+                                        child: const Text('打开目录管理'),
+                                      ),
+                                    ],
                                   ),
-                                  const SizedBox(height: 12),
-                                  const Text('在目录中新建卷和章节，然后开始写作。'),
-                                  const SizedBox(height: 16),
-                                  Button(
-                                    onPressed: _openPane,
-                                    child: const Text('打开目录管理'),
-                                  ),
-                                ],
-                              ),
-                      )
-                    : LayoutBuilder(
-                        builder:
-                            (BuildContext context, BoxConstraints viewport) {
-                              final double viewportHeight = viewport.maxHeight;
-                              final double fontSize =
-                                  widget.settings.settings.fontSize;
-                              final double lineHeight =
-                                  widget.settings.settings.lineHeight;
-                              final TextStyle bodyStyle = kLiteraryTextStyle
-                                  .copyWith(
-                                    fontSize: fontSize,
-                                    height: lineHeight,
-                                    color: bodyTextColor(context),
-                                    letterSpacing: 0.2,
+                          )
+                        : LayoutBuilder(
+                            builder:
+                                (
+                                  BuildContext context,
+                                  BoxConstraints viewport,
+                                ) {
+                                  final double viewportHeight =
+                                      viewport.maxHeight;
+                                  final double fontSize =
+                                      widget.settings.settings.fontSize;
+                                  final double lineHeight =
+                                      widget.settings.settings.lineHeight;
+                                  final TextStyle bodyStyle = kLiteraryTextStyle
+                                      .copyWith(
+                                        fontSize: fontSize,
+                                        height: lineHeight,
+                                        color: bodyTextColor(context),
+                                        letterSpacing: 0.2,
+                                      );
+                                  final double bottomBuffer = math.max(
+                                    180.0,
+                                    viewportHeight * 0.35,
                                   );
-                              final double bottomBuffer = math.max(
-                                180.0,
-                                viewportHeight * 0.35,
-                              );
-                              return SingleChildScrollView(
-                                key: const ValueKey('manuscript-scroll'),
-                                controller: _manuscriptScroll,
-                                child: Align(
-                                  alignment: Alignment.topCenter,
-                                  child: ConstrainedBox(
-                                    constraints: const BoxConstraints(
-                                      maxWidth: 760,
-                                    ),
-                                    child: Padding(
-                                      key: const ValueKey('manuscript-padding'),
-                                      padding: compact
-                                          ? const EdgeInsets.fromLTRB(
-                                              20,
-                                              20,
-                                              20,
-                                              0,
-                                            )
-                                          : const EdgeInsets.fromLTRB(
-                                              44,
-                                              52,
-                                              44,
-                                              0,
-                                            ),
-                                      child: Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.stretch,
-                                        children: <Widget>[
-                                          if (workspace.book.volumeOfChapter(
-                                                workspace.chapter!.id,
-                                              )
-                                              case final Volume liveVolume)
-                                            if (chapterNumberLabel(
-                                                  workspace.book,
-                                                  liveVolume,
-                                                  workspace.chapter!.id,
-                                                )
-                                                case final label?) ...<Widget>[
-                                              Text(
-                                                label,
-                                                key: const ValueKey(
-                                                  'chapter-number',
-                                                ),
-                                                style: kLiteraryTextStyle
-                                                    .copyWith(
-                                                      fontSize: 14,
-                                                      letterSpacing: 1.0,
-                                                      color: mutedTextColor(
-                                                        context,
-                                                      ),
-                                                    ),
-                                              ),
-                                              const SizedBox(height: 10),
-                                            ],
-                                          TextField(
-                                            key: const ValueKey(
-                                              'chapter-title',
-                                            ),
-                                            contextMenuBuilder:
-                                                buildAppTextContextMenu,
-                                            controller: editor.title,
-                                            focusNode: _titleFocus,
-                                            onTapOutside: editor.isComposing
-                                                ? (_) {}
-                                                : null,
-                                            readOnly: readOnly,
-                                            maxLines: 1,
-                                            style: kLiteraryTextStyle.copyWith(
-                                              fontSize: 26,
-                                              height: 1.35,
-                                              color: bodyTextColor(context),
-                                            ),
-                                            cursorColor: cursorColor,
-                                            cursorWidth: 1.6,
-                                            decoration:
-                                                InputDecoration.collapsed(
-                                                  hintText: '输入章节标题…',
-                                                  hintStyle: kLiteraryTextStyle
-                                                      .copyWith(
-                                                        fontSize: 26,
-                                                        height: 1.35,
-                                                        color: hintTextColor(
-                                                          context,
-                                                        ),
-                                                      ),
-                                                ),
+                                  return SingleChildScrollView(
+                                    key: const ValueKey('manuscript-scroll'),
+                                    controller: _manuscriptScroll,
+                                    child: Align(
+                                      alignment: Alignment.topCenter,
+                                      child: ConstrainedBox(
+                                        constraints: const BoxConstraints(
+                                          maxWidth: 760,
+                                        ),
+                                        child: Padding(
+                                          key: const ValueKey(
+                                            'manuscript-padding',
                                           ),
-                                          const SizedBox(height: 32),
-                                          KeyedSubtree(
-                                            key: ValueKey<int>(_bodyUndoEpoch),
-                                            child: TextField(
-                                              key: const ValueKey(
-                                                'chapter-body',
-                                              ),
-                                              contextMenuBuilder:
-                                                  buildAppTextContextMenu,
-                                              controller: editor.text,
-                                              undoController: _bodyUndo,
-                                              focusNode: _bodyFocus,
-                                              onTapOutside: editor.isComposing
-                                                  ? (_) {}
-                                                  : null,
-                                              readOnly: readOnly,
-                                              autofocus:
-                                                  !_pendingTitleFocus &&
-                                                  !_titleFocus.hasFocus,
-                                              maxLines: null,
-                                              expands: false,
-                                              scrollPadding:
-                                                  EdgeInsets.fromLTRB(
-                                                    24,
-                                                    24,
-                                                    24,
-                                                    math.min(
-                                                      140.0,
-                                                      viewportHeight * 0.25,
+                                          padding: compact
+                                              ? const EdgeInsets.fromLTRB(
+                                                  20,
+                                                  20,
+                                                  20,
+                                                  0,
+                                                )
+                                              : const EdgeInsets.fromLTRB(
+                                                  44,
+                                                  52,
+                                                  44,
+                                                  0,
+                                                ),
+                                          child: Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.stretch,
+                                            children: <Widget>[
+                                              if (workspace.book
+                                                      .volumeOfChapter(
+                                                        workspace.chapter!.id,
+                                                      )
+                                                  case final Volume liveVolume)
+                                                if (chapterNumberLabel(
+                                                      workspace.book,
+                                                      liveVolume,
+                                                      workspace.chapter!.id,
+                                                    )
+                                                    case final label?) ...<
+                                                  Widget
+                                                >[
+                                                  Text(
+                                                    label,
+                                                    key: const ValueKey(
+                                                      'chapter-number',
                                                     ),
-                                                  ),
-                                              style: bodyStyle,
-                                              cursorColor: cursorColor,
-                                              cursorWidth: 1.6,
-                                              decoration:
-                                                  InputDecoration.collapsed(
-                                                    hintText: '从这里开始写…',
-                                                    hintStyle: bodyStyle
+                                                    style: kLiteraryTextStyle
                                                         .copyWith(
-                                                          color: hintTextColor(
+                                                          fontSize: 14,
+                                                          letterSpacing: 1.0,
+                                                          color: mutedTextColor(
                                                             context,
                                                           ),
                                                         ),
                                                   ),
-                                            ),
+                                                  const SizedBox(height: 10),
+                                                ],
+                                              TextField(
+                                                key: const ValueKey(
+                                                  'chapter-title',
+                                                ),
+                                                contextMenuBuilder:
+                                                    buildAppTextContextMenu,
+                                                controller: editor.title,
+                                                focusNode: _titleFocus,
+                                                onTapOutside: editor.isComposing
+                                                    ? (_) {}
+                                                    : null,
+                                                readOnly: readOnly,
+                                                maxLines: 1,
+                                                style: kLiteraryTextStyle
+                                                    .copyWith(
+                                                      fontSize: 26,
+                                                      height: 1.35,
+                                                      color: bodyTextColor(
+                                                        context,
+                                                      ),
+                                                    ),
+                                                cursorColor: cursorColor,
+                                                cursorWidth: 1.6,
+                                                decoration:
+                                                    InputDecoration.collapsed(
+                                                      hintText: '输入章节标题…',
+                                                      hintStyle:
+                                                          kLiteraryTextStyle
+                                                              .copyWith(
+                                                                fontSize: 26,
+                                                                height: 1.35,
+                                                                color:
+                                                                    hintTextColor(
+                                                                      context,
+                                                                    ),
+                                                              ),
+                                                    ),
+                                              ),
+                                              const SizedBox(height: 32),
+                                              KeyedSubtree(
+                                                key: ValueKey<int>(
+                                                  _bodyUndoEpoch,
+                                                ),
+                                                child: TextField(
+                                                  key: const ValueKey(
+                                                    'chapter-body',
+                                                  ),
+                                                  contextMenuBuilder:
+                                                      buildAppTextContextMenu,
+                                                  controller: editor.text,
+                                                  undoController: _bodyUndo,
+                                                  focusNode: _bodyFocus,
+                                                  onTapOutside:
+                                                      editor.isComposing
+                                                      ? (_) {}
+                                                      : null,
+                                                  readOnly: readOnly,
+                                                  autofocus:
+                                                      !_pendingTitleFocus &&
+                                                      !_titleFocus.hasFocus,
+                                                  maxLines: null,
+                                                  expands: false,
+                                                  scrollPadding:
+                                                      EdgeInsets.fromLTRB(
+                                                        24,
+                                                        24,
+                                                        24,
+                                                        math.min(
+                                                          140.0,
+                                                          viewportHeight * 0.25,
+                                                        ),
+                                                      ),
+                                                  style: bodyStyle,
+                                                  cursorColor: cursorColor,
+                                                  cursorWidth: 1.6,
+                                                  decoration:
+                                                      InputDecoration.collapsed(
+                                                        hintText: '从这里开始写…',
+                                                        hintStyle: bodyStyle
+                                                            .copyWith(
+                                                              color:
+                                                                  hintTextColor(
+                                                                    context,
+                                                                  ),
+                                                            ),
+                                                      ),
+                                                ),
+                                              ),
+                                              GestureDetector(
+                                                key: const ValueKey(
+                                                  'manuscript-bottom-buffer',
+                                                ),
+                                                behavior:
+                                                    HitTestBehavior.translucent,
+                                                onTap: () {
+                                                  if (readOnly ||
+                                                      editor.isComposing) {
+                                                    return;
+                                                  }
+                                                  _bodyFocus.requestFocus();
+                                                  editor.text.selection =
+                                                      TextSelection.collapsed(
+                                                        offset: editor
+                                                            .text
+                                                            .text
+                                                            .length,
+                                                      );
+                                                },
+                                                child: SizedBox(
+                                                  width: double.infinity,
+                                                  height: bottomBuffer,
+                                                ),
+                                              ),
+                                            ],
                                           ),
-                                          GestureDetector(
-                                            key: const ValueKey(
-                                              'manuscript-bottom-buffer',
-                                            ),
-                                            behavior:
-                                                HitTestBehavior.translucent,
-                                            onTap: () {
-                                              if (readOnly ||
-                                                  editor.isComposing) {
-                                                return;
-                                              }
-                                              _bodyFocus.requestFocus();
-                                              editor.text.selection =
-                                                  TextSelection.collapsed(
-                                                    offset:
-                                                        editor.text.text.length,
-                                                  );
-                                            },
-                                            child: SizedBox(
-                                              width: double.infinity,
-                                              height: bottomBuffer,
-                                            ),
-                                          ),
-                                        ],
+                                        ),
                                       ),
                                     ),
-                                  ),
-                                ),
-                              );
-                            },
-                      ),
+                                  );
+                                },
+                          ),
+                  ),
+                  if (renderToolbar)
+                    EditorKeyboardToolbar(
+                      controller: editor.text,
+                      undoController: _bodyUndo,
+                      disabled: readOnly || !_bodyFocus.hasFocus,
+                      composing: editor.isComposing,
+                      wordCount: editor.wordCount,
+                      statusDotColor: feedback!.dot,
+                      statusSemanticsLabel:
+                          '${feedback.label} · ${formatWordCount(editor.wordCount)}',
+                      onDismissKeyboard: () =>
+                          FocusManager.instance.primaryFocus?.unfocus(),
+                    ),
+                ],
               ),
-              if (showKeyboardToolbar)
-                EditorKeyboardToolbar(
-                  controller: editor.text,
-                  undoController: _bodyUndo,
-                  disabled: readOnly || !_bodyFocus.hasFocus,
-                  composing: editor.isComposing,
-                  wordCount: editor.wordCount,
-                  statusDotColor: _saveFeedback(context).dot,
-                  onDismissKeyboard: () =>
-                      FocusManager.instance.primaryFocus?.unfocus(),
-                ),
-            ],
-          ),
+            );
+          },
         ),
       ),
     );

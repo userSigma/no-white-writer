@@ -737,6 +737,27 @@ void main() {
     h.app.editor.text.value = composingValue;
     await tester.pump();
 
+    expect(
+      tester
+          .widget<IconButton>(
+            find.byKey(const ValueKey('toolbar-insert-quotes')),
+          )
+          .onPressed,
+      isNull,
+    );
+    expect(
+      tester
+          .widget<IconButton>(find.byKey(const ValueKey('toolbar-undo')))
+          .onPressed,
+      isNull,
+    );
+    expect(
+      tester
+          .widget<IconButton>(find.byKey(const ValueKey('toolbar-redo')))
+          .onPressed,
+      isNull,
+    );
+
     await tester.tap(find.byKey(const ValueKey('toolbar-insert-quotes')));
     await tester.pump();
     expect(h.app.editor.text.value, composingValue);
@@ -752,11 +773,25 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('chapter-title')));
     await tester.pump();
     expect(tester.widget<TextField>(bodyFinder).focusNode!.hasFocus, isFalse);
+    expect(
+      tester
+          .widget<IconButton>(find.byKey(const ValueKey('toolbar-undo')))
+          .onPressed,
+      isNull,
+    );
+    expect(
+      tester
+          .widget<IconButton>(
+            find.byKey(const ValueKey('toolbar-hide-keyboard')),
+          )
+          .onPressed,
+      isNotNull,
+    );
     await tester.tap(find.byKey(const ValueKey('toolbar-insert-quotes')));
     await tester.pump();
     expect(h.app.editor.text.text, beforeUndo);
 
-    // 切换章节应重置撤销栈且不抛 disposed 异常
+    // 切换章节应重置撤销栈且不抛 disposed 异常；切章后聚焦正文仍不可撤销旧章，且新章编辑可正常撤销/重做
     final ChapterMeta secondChapter = book.volumes.first.chapters[1];
     await tester.tap(find.byKey(const ValueKey('mobile-editor-catalog')));
     await tester.pumpAndSettle();
@@ -771,18 +806,182 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
 
-    final IconButton undoAfterSwitch = tester.widget<IconButton>(
-      find.byKey(const ValueKey('toolbar-undo')),
+    await tester.tap(bodyFinder);
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(tester.widget<TextField>(bodyFinder).focusNode!.hasFocus, isTrue);
+    expect(
+      tester
+          .widget<IconButton>(find.byKey(const ValueKey('toolbar-undo')))
+          .onPressed,
+      isNull,
     );
-    expect(undoAfterSwitch.onPressed, isNull);
+
+    // 在第二章插入标点后，重挂载的正文 UndoHistory 应正常记录并支持撤销与重做
+    final String ch2Initial = h.app.editor.text.text;
+    await tester.tap(find.byKey(const ValueKey('toolbar-insert-quotes')));
+    await tester.pump(const Duration(milliseconds: 600));
+    final String ch2Edited = h.app.editor.text.text;
+    expect(ch2Edited, contains('“”'));
+    expect(
+      tester
+          .widget<IconButton>(find.byKey(const ValueKey('toolbar-undo')))
+          .onPressed,
+      isNotNull,
+    );
+
+    await tester.tap(find.byKey(const ValueKey('toolbar-undo')));
+    await tester.pumpAndSettle();
+    expect(h.app.editor.text.text, ch2Initial);
+    expect(
+      tester
+          .widget<IconButton>(find.byKey(const ValueKey('toolbar-redo')))
+          .onPressed,
+      isNotNull,
+    );
+
+    await tester.tap(find.byKey(const ValueKey('toolbar-redo')));
+    await tester.pumpAndSettle();
+    expect(h.app.editor.text.text, ch2Edited);
 
     // 点击收起键盘取消正文焦点
-    await tester.tap(bodyFinder);
-    await tester.pump();
     expect(tester.widget<TextField>(bodyFinder).focusNode!.hasFocus, isTrue);
     await tester.tap(find.byKey(const ValueKey('toolbar-hide-keyboard')));
     await tester.pumpAndSettle();
     expect(tester.widget<TextField>(bodyFinder).focusNode!.hasFocus, isFalse);
+    expect(tester.takeException(), isNull);
+
+    await finishWidget(tester, h);
+  });
+
+  testWidgets('窄屏 (360x800) 在高字数与高字体缩放下五枚标点完整可见且零溢出', (
+    WidgetTester tester,
+  ) async {
+    final AppHarness h = await _mobileHarness(tester, width: 360, height: 800);
+    final BookIndex book = (await tester.runAsync(() async {
+      final BookSummary summary = await h.app.library.createBook('窄屏快捷条');
+      return h.app.library.openBook(summary);
+    }))!;
+
+    tester.platformDispatcher.textScaleFactorTestValue = 1.6;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+
+    await tester.pumpWidget(
+      NoWhiteWriterApp(
+        app: h.app,
+        home: editorPage(app: h.app, book: book),
+      ),
+    );
+    await finishIo(tester, until: () => editorReady(tester));
+
+    h.app.editor.text.text = List<String>.filled(12, '字').join();
+    tester.view.viewInsets = const FakeViewPadding(bottom: 280);
+    addTearDown(tester.view.resetViewInsets);
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    expect(
+      find.byKey(const ValueKey('editor-keyboard-toolbar')),
+      findsOneWidget,
+    );
+    expect(
+      tester
+          .widget<Text>(find.byKey(const ValueKey('toolbar-word-count')))
+          .data,
+      '12 字',
+    );
+
+    // 1.6x 系统缩放下快捷条内仍受 1.15x 限幅且零溢出；常规字数宽度下五枚标点完整落在分隔线左侧
+    final Rect dividerRect = tester.getRect(
+      find.byKey(const ValueKey('toolbar-divider')),
+    );
+    for (final String key in const <String>[
+      'toolbar-insert-quotes',
+      'toolbar-insert-ellipsis',
+      'toolbar-insert-dash',
+      'toolbar-insert-comma',
+      'toolbar-insert-period',
+    ]) {
+      final Rect btnRect = tester.getRect(find.byKey(ValueKey(key)));
+      expect(
+        btnRect.right,
+        lessThanOrEqualTo(dividerRect.left + 0.5),
+        reason: '$key 在 360dp 下应完整位于分隔线左侧不被裁切',
+      );
+    }
+
+    // 切至 1,234 字与 1.6x 缩放：Ahem 测试等宽字较宽时依赖横向滚动，零溢出且句号仍可达
+    h.app.editor.text.text = List<String>.filled(1234, '字').join();
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(
+      tester
+          .widget<Text>(find.byKey(const ValueKey('toolbar-word-count')))
+          .data,
+      '1,234 字',
+    );
+    await tester.ensureVisible(
+      find.byKey(const ValueKey('toolbar-insert-period')),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+
+    await finishWidget(tester, h);
+  });
+
+  testWidgets('移动端横屏 (844x390) 快捷条避让左右挖孔 SafeArea、隐藏右下状态胶囊且极窄剩余高度安全退让零溢出', (
+    WidgetTester tester,
+  ) async {
+    final AppHarness h = await _mobileHarness(tester, width: 844, height: 390);
+    final BookIndex book = (await tester.runAsync(() async {
+      final BookSummary summary = await h.app.library.createBook('横屏快捷条');
+      return h.app.library.openBook(summary);
+    }))!;
+
+    tester.view.viewPadding = const FakeViewPadding(left: 44, right: 44);
+    tester.view.padding = const FakeViewPadding(left: 44, right: 44);
+    addTearDown(() {
+      tester.view.resetViewPadding();
+      tester.view.resetPadding();
+    });
+
+    await tester.pumpWidget(
+      NoWhiteWriterApp(
+        app: h.app,
+        home: editorPage(app: h.app, book: book),
+      ),
+    );
+    await finishIo(tester, until: () => editorReady(tester));
+    await tester.pumpAndSettle();
+
+    // 键盘未弹出时，横屏显示右下状态胶囊、不显示快捷条
+    expect(find.byKey(const ValueKey('editor-compact-status')), findsOneWidget);
+    expect(find.byKey(const ValueKey('editor-keyboard-toolbar')), findsNothing);
+
+    // 键盘弹出 180px：显示快捷条、隐藏右下状态胶囊、左右按钮避让 44px 刘海/挖孔
+    tester.view.viewInsets = const FakeViewPadding(bottom: 180);
+    addTearDown(tester.view.resetViewInsets);
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    expect(find.byKey(const ValueKey('editor-compact-status')), findsNothing);
+    final Finder toolbar = find.byKey(
+      const ValueKey('editor-keyboard-toolbar'),
+    );
+    expect(toolbar, findsOneWidget);
+
+    final Rect quotesRect = tester.getRect(
+      find.byKey(const ValueKey('toolbar-insert-quotes')),
+    );
+    final Rect hideRect = tester.getRect(
+      find.byKey(const ValueKey('toolbar-hide-keyboard')),
+    );
+    expect(quotesRect.left, greaterThanOrEqualTo(44.0));
+    expect(hideRect.right, lessThanOrEqualTo(844.0 - 44.0));
+
+    // 极窄分屏/横屏下剩余高度不足 44dp：安全省略快捷条且零 RenderFlex 溢出
+    tester.view.viewInsets = const FakeViewPadding(bottom: 360);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('editor-keyboard-toolbar')), findsNothing);
     expect(tester.takeException(), isNull);
 
     await finishWidget(tester, h);
