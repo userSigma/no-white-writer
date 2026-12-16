@@ -95,19 +95,27 @@ class IoPlatformServices with WindowListener implements PlatformServices {
     await windowManager.setMinimumSize(minWindowSize);
     final ({Size work, Offset origin}) area = await _workArea();
     final Size target = _initialSize(geometry, area.work);
-    await windowManager.setSize(target);
     final ({double x, double y}) position = _initialPosition(
       geometry,
       area,
       target,
     );
-    await windowManager.setPosition(Offset(position.x, position.y));
-    if (maximized || (geometry?.maximized ?? false)) {
+    await windowManager.setBounds(
+      Rect.fromLTWH(position.x, position.y, target.width, target.height),
+    );
+    final bool shouldMaximize = maximized || (geometry?.maximized ?? false);
+    if (shouldMaximize) {
       await windowManager.maximize();
     }
-    await _syncWindowState();
     await windowManager.show();
     await windowManager.focus();
+    await _syncWindowState();
+    if (shouldMaximize && !_windowState.value.maximized) {
+      _windowState.value = DesktopWindowState(
+        maximized: true,
+        fullScreen: _windowState.value.fullScreen,
+      );
+    }
   }
 
   /// 主显示器工作区（逻辑像素，已排除任务栏）与原点。R18 的收敛基准。

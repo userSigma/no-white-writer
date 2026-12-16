@@ -345,69 +345,66 @@ void main() {
     expect(await pending.readAsBytes(), [7, 8, 9]);
   });
 
-  for (final scope in ['卷', '书']) {
-    test('$scope 导出失败只清理自身临时物，之后可重试', () async {
+  for (final scope in ['章', '卷', '书']) {
+    test('$scope 导出原子写失败清理自身临时物、不改既有导出且可重试', () async {
       final before = await paths.libraryFile.exists();
+      final String stem = switch (scope) {
+        '章' => '章',
+        '卷' => '卷',
+        _ => '书',
+      };
+      final existing = File('$out/$stem.txt');
+      await existing.parent.create(recursive: true);
+      await existing.writeAsBytes([1, 2, 3, 4], flush: true);
+
       Future<File> exportWith(AtomicFileWriter writer) {
         final service = ExportService(paths, writer);
-        return scope == '卷'
-            ? service.exportVolume(
-                bookTitle: '书',
-                volumeTitle: '卷',
-                chapters: [(title: '章', text: '正文')],
-                outputDir: out,
-              )
-            : service.exportBook(
-                bookTitle: '书',
-                volumes: [
-                  (volumeTitle: '卷', chapters: [(title: '章', text: '正文')]),
-                ],
-                outputDir: out,
-              );
+        return switch (scope) {
+          '章' => service.exportChapter(
+            bookTitle: '书',
+            volumeTitle: '卷',
+            chapterTitle: '章',
+            text: '新正文',
+            outputDir: out,
+          ),
+          '卷' => service.exportVolume(
+            bookTitle: '书',
+            volumeTitle: '卷',
+            chapters: [(title: '章', text: '正文')],
+            outputDir: out,
+          ),
+          _ => service.exportBook(
+            bookTitle: '书',
+            volumes: [
+              (volumeTitle: '卷', chapters: [(title: '章', text: '正文')]),
+            ],
+            outputDir: out,
+          ),
+        };
       }
 
       await expectLater(
         exportWith(_PartialExportWriter()),
         throwsA(isA<FileSystemException>()),
       );
+      expect(await existing.readAsBytes(), [1, 2, 3, 4]);
       expect(
-        await Directory(out)
-            .list(recursive: true)
-            .where((e) => e is File)
+        await existing.parent
+            .list()
+            .map((f) => f.uri.pathSegments.last)
             .toList(),
-        isEmpty,
+        ['$stem.txt'],
       );
       final file = await exportWith(const AtomicFileWriter());
+      expect(file.path, endsWith('$stem (2).txt'));
       expect(
         await file.readAsString(),
-        '──── 卷：卷 ────\n\n──── 章：章 ────\n\n正文\n',
+        scope == '章' ? '新正文\n' : '──── 卷：卷 ────\n\n──── 章：章 ────\n\n正文\n',
       );
       expect(await File('${file.path}.tmp').exists(), isFalse);
       expect(await paths.libraryFile.exists(), before);
     });
   }
-
-  test('导出原子写失败清理本次临时物而不改变既有导出', () async {
-    final existing = File('$out/章.txt');
-    await existing.parent.create(recursive: true);
-    await existing.writeAsBytes([1, 2, 3, 4], flush: true);
-    final service = ExportService(paths, _PartialExportWriter());
-    await expectLater(
-      service.exportChapter(
-        bookTitle: '书',
-        volumeTitle: '卷',
-        chapterTitle: '章',
-        text: '新正文',
-        outputDir: out,
-      ),
-      throwsA(isA<FileSystemException>()),
-    );
-    expect(await existing.readAsBytes(), [1, 2, 3, 4]);
-    expect(
-      await existing.parent.list().map((f) => f.uri.pathSegments.last).toList(),
-      ['章.txt'],
-    );
-  });
 
   test('提交后异常须核实完整字节再认定导出成功', () async {
     final service = ExportService(paths, _AfterCommitExportWriter());
@@ -435,22 +432,5 @@ void main() {
       throwsA(isA<FileSystemException>()),
     );
     expect(await Directory(out).list().toList(), isEmpty);
-  });
-
-  test('预先存在的导出临时物不被覆盖或清理', () async {
-    final pending = File('$out/章.txt.tmp');
-    await pending.parent.create(recursive: true);
-    await pending.writeAsBytes([9, 8, 7], flush: true);
-    final service = ExportService(paths, const AtomicFileWriter());
-    final file = await service.exportChapter(
-      bookTitle: '书',
-      volumeTitle: '卷',
-      chapterTitle: '章',
-      text: '新正文',
-      outputDir: out,
-    );
-    expect(file.path, endsWith('章 (2).txt'));
-    expect(await file.readAsString(), '新正文\n');
-    expect(await pending.readAsBytes(), [9, 8, 7]);
   });
 }

@@ -70,7 +70,7 @@ void main() {
       );
       await finishIo(tester, until: () => editorReady(tester));
       if (width < 1200) {
-        await tester.tap(find.byKey(const ValueKey('sidebar-edge-handle')));
+        await tester.tap(find.byKey(const ValueKey('sidebar-toggle')));
         await tester.pumpAndSettle();
       }
       await tapWithMouse(
@@ -79,7 +79,6 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.text('移动'), findsOneWidget);
-      expect(find.text('上移章'), findsNothing);
       await tester.tap(find.text('移动'));
       await finishIo(
         tester,
@@ -166,10 +165,7 @@ void main() {
       if (width < 1000) {
         await tester.sendKeyEvent(LogicalKeyboardKey.escape);
         await tester.pumpAndSettle();
-        expect(
-          find.byKey(const ValueKey('chapter-pane-barrier')),
-          findsNothing,
-        );
+        expect(find.byKey(const ValueKey('chapter-pane-frame')), findsNothing);
       }
       await finishWidget(tester, h);
     });

@@ -114,7 +114,9 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.byKey(const ValueKey('app-error-notice')), findsOneWidget);
+    final errorDialog = find.byKey(const ValueKey('app-error-notice'));
+    expect(errorDialog, findsOneWidget);
+    expect(tester.widget<ContentDialog>(errorDialog), isA<ContentDialog>());
     expect(find.text('出现异常，已记录错误日志'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('app-error-open-logs')));
     await tester.pump();
@@ -123,7 +125,7 @@ void main() {
 
     await tester.tap(find.byKey(const ValueKey('app-error-dismiss')));
     await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('app-error-notice')), findsNothing);
+    expect(errorDialog, findsNothing);
     await finishWidget(tester, h);
   });
 }

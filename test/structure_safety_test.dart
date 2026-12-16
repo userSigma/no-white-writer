@@ -7,8 +7,22 @@ import 'package:no_white_writer/core/chapter_numbering.dart';
 import 'package:no_white_writer/core/chapter_display.dart';
 import 'package:no_white_writer/core/models.dart';
 import 'package:no_white_writer/core/storage/atomic_file_writer.dart';
+import 'package:no_white_writer/core/storage/book_store.dart';
+import 'package:no_white_writer/state/book_mutation_transaction.dart';
 
 import 'support/app_harness.dart';
+
+class _UnreadableBookStore extends BookStore {
+  _UnreadableBookStore(AppHarness h)
+    : super(h.app.paths, const AtomicFileWriter(), h.app.chapterStore);
+  bool unreadable = true;
+
+  @override
+  Future<BookIndex> load(BookSummary summary) {
+    if (unreadable) throw const FileSystemException('service reload fault');
+    return super.load(summary);
+  }
+}
 
 class FaultWriter extends AtomicFileWriter {
   bool failIndex = false, failSummary = false, holdIndex = false;
@@ -242,4 +256,63 @@ void main() {
     );
     expect(volume.chapters.single.id, chapter.id);
   });
+
+  test('structure operations preserve volume/chapter identity', () async {
+    final h = await createHarness();
+    addTearDown(h.dispose);
+    final summary = await h.app.library.createBook('对象身份');
+    final book = await h.app.library.openBook(summary);
+    final originalVolume = book.volumes.single;
+    final originalChapter = originalVolume.chapters.single;
+    final service = h.app.library.structure;
+    await service.renameVolume(book, originalVolume, '改卷名');
+    await service.renameChapter(book, originalChapter, '改章名');
+    final target = await service.appendVolume(book, title: '空卷');
+    final added = await service.appendChapter(book, originalVolume);
+    expect(book.volumes.first, same(originalVolume));
+    expect(book.chapterById(originalChapter.id), same(originalChapter));
+    expect(book.chapterById(added.id), same(added));
+    expect(book.volumes.last, same(target));
+    await service.relocateChapter(book, originalChapter.id, target.id, 0);
+    expect(book.volumeOfChapter(originalChapter.id), same(target));
+    expect(target.chapters.single, same(originalChapter));
+    await service.reorderVolume(book, target.id, 0);
+    expect(book.volumes.first, same(target));
+    expect(book.volumes.last, same(originalVolume));
+    await service.deleteChapter(book, originalVolume, added);
+    expect(originalVolume.chapters, isEmpty);
+    expect(book.chapterById(originalChapter.id), same(originalChapter));
+    final persisted = await h.app.bookStore.load(summary);
+    expect(persisted.volumes.first.id, target.id);
+    expect(persisted.chapterById(originalChapter.id)?.title, '改章名');
+  });
+
+  test(
+    'unreadable actual state blocks book; successful reload clears block',
+    () async {
+      final h = await createHarness();
+      addTearDown(h.dispose);
+      final summary = await h.app.library.createBook('读盘保护');
+      final book = await h.app.library.openBook(summary);
+      final volume = book.volumes.single;
+      final chapter = volume.chapters.single;
+      final store = _UnreadableBookStore(h);
+      final transaction = BookMutationTransaction(
+        bookStore: store,
+        findSummary: (_) => summary,
+        saveSummary: (_) async {},
+        notifyChanged: () {},
+      );
+      await expectLater(
+        transaction.syncActual(book),
+        throwsA(isA<FileSystemException>()),
+      );
+      expect(transaction.blockedBooks, contains(book.id));
+      store.unreadable = false;
+      await transaction.syncActual(book);
+      expect(transaction.blockedBooks, isEmpty);
+      expect(book.volumes.single, same(volume));
+      expect(book.allChapters.single, same(chapter));
+    },
+  );
 }

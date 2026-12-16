@@ -421,16 +421,23 @@ class EditorController extends ChangeNotifier {
   Future<File?> exportEmergencyDraft() async {
     if (!hasChapter) return null;
     await saveNow(force: true);
+    final Volume? liveVolume = book!.volumeOfChapter(chapter!.id);
+    final String rawTitle = _title.text.trim();
+    final String chapterTitle = liveVolume == null
+        ? (rawTitle.isEmpty ? '未命名章节' : rawTitle)
+        : displayChapterTitle(
+            book!,
+            liveVolume,
+            chapter!,
+            rawTitle: _title.text,
+          );
     // 保存失败时仍可导出内存正文，不能因为磁盘错误丢掉逃生路径。
     return exports.exportChapter(
       bookTitle: book!.title,
-      volumeTitle: displayVolumeTitle(volume!),
-      chapterTitle: displayChapterTitle(
-        book!,
-        volume!,
-        chapter!,
-        rawTitle: _title.text,
-      ),
+      volumeTitle: liveVolume == null
+          ? displayVolumeTitle(volume!)
+          : displayVolumeTitle(liveVolume),
+      chapterTitle: chapterTitle,
       text: _text.text,
       outputDir: settings.settings.exportDirectory,
     );

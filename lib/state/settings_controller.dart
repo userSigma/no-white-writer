@@ -100,6 +100,36 @@ class SettingsController extends ChangeNotifier {
     return false;
   }
 
+  /// 更新自定义主题的名称与配色；id 不存在或名称为空时返回 false。
+  bool updateCustomTheme(
+    String id, {
+    required int background,
+    required int accent,
+    required String name,
+  }) {
+    final String trimmed = name.trim();
+    if (trimmed.isEmpty) return false;
+    for (int i = 0; i < settings.customThemes.length; i++) {
+      final CustomTheme current = settings.customThemes[i];
+      if (current.id == id) {
+        if (current.name == trimmed &&
+            current.background == background &&
+            current.accent == accent) {
+          return true;
+        }
+        settings.customThemes[i] = CustomTheme(
+          id: id,
+          name: trimmed,
+          background: background,
+          accent: accent,
+        );
+        _changed();
+        return true;
+      }
+    }
+    return false;
+  }
+
   /// 删除自定义主题；若当前正使用它则回退「跟随系统」。
   bool deleteCustomTheme(String id) {
     final int before = settings.customThemes.length;
@@ -143,6 +173,13 @@ class SettingsController extends ChangeNotifier {
     double height, {
     required bool maximized,
   }) {
+    if (maximized &&
+        settings.windowWidth != null &&
+        settings.windowHeight != null) {
+      settings.windowMaximized = true;
+      _changed();
+      return;
+    }
     settings
       ..windowX = x
       ..windowY = y

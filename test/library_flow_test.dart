@@ -10,6 +10,18 @@ import 'package:no_white_writer/core/storage/library_store.dart';
 import 'package:no_white_writer/state/library_controller.dart';
 import 'package:no_white_writer/state/settings_controller.dart';
 
+class _FailLibraryWriter extends AtomicFileWriter {
+  bool failLibrary = false;
+
+  @override
+  Future<void> writeAtomically(File target, String content) async {
+    if (failLibrary && target.path.endsWith('library.json')) {
+      throw const FileSystemException('simulated library write failure');
+    }
+    await super.writeAtomically(target, content);
+  }
+}
+
 class _Harness {
   _Harness(this.root, this.library, this.chapters, this.books);
 
@@ -19,20 +31,22 @@ class _Harness {
   final BookStore books;
 
   Future<void> dispose() async {
+    library.dispose();
     if (await root.exists()) {
       await root.delete(recursive: true);
     }
   }
 }
 
-Future<_Harness> _build() async {
+Future<_Harness> _build({
+  AtomicFileWriter writer = const AtomicFileWriter(),
+}) async {
   final Directory root = await Directory.systemTemp.createTemp('nww_library_');
   final AppPaths paths = AppPaths(
     dataRoot: root,
     documentsRoot: Directory('${root.path}/docs'),
   );
   await paths.ensureLayout();
-  const AtomicFileWriter writer = AtomicFileWriter();
   final ChapterStore chapters = ChapterStore(paths);
   final BookStore books = BookStore(paths, writer, chapters);
   final LibraryStore libraryStore = LibraryStore(paths, writer);
@@ -78,53 +92,6 @@ void main() {
     expect(await index.readAsString(), contains('测试书'));
   });
 
-  test('新建卷与章：order 递增、字数统计与 book.json 一致', () async {
-    final _Harness h = await _build();
-    addTearDown(h.dispose);
-
-    final BookSummary summary = await h.library.createBook('结构');
-    final BookIndex book = await h.library.openBook(summary);
-    final Volume first = book.volumes.single;
-    await h.chapters.writeText(
-      book.id,
-      first.id,
-      first.chapters.single.id,
-      '一千零一个字',
-    );
-
-    final Volume second = await h.library.structure.appendVolume(book);
-    expect(second.order, 1);
-    final ChapterMeta chapter = await h.library.structure.appendChapter(
-      book,
-      second,
-    );
-    expect(chapter.order, 0);
-
-    final BookIndex reloaded = await h.books.load(summary);
-    expect(reloaded.volumes, hasLength(2));
-    expect(reloaded.volumes[1].chapters.single.title, '');
-  });
-
-  test('重命名与排序会立刻落盘', () async {
-    final _Harness h = await _build();
-    addTearDown(h.dispose);
-
-    final BookSummary summary = await h.library.createBook('顺序');
-    final BookIndex book = await h.library.openBook(summary);
-    final Volume volume = book.volumes.single;
-    final ChapterMeta a = volume.chapters.single;
-    final ChapterMeta b = await h.library.structure.appendChapter(book, volume);
-
-    await h.library.structure.renameChapter(book, b, '第二章 新名字');
-    await h.library.structure.relocateChapter(book, b.id, volume.id, 0);
-
-    final BookIndex reloaded = await h.books.load(summary);
-    final Volume rv = reloaded.volumes.single;
-    expect(rv.chapters.first.title, '第二章 新名字');
-    expect(rv.chapters.first.order, 0);
-    expect(rv.chapters.last.id, a.id);
-  });
-
   test('删除章与书：正文进 trash、书架索引移除', () async {
     final _Harness h = await _build();
     addTearDown(h.dispose);
@@ -147,5 +114,76 @@ void main() {
       Directory('${h.root.path}/books/${summary.id}').existsSync(),
       isFalse,
     );
+  });
+
+  test('新建书拒绝空名称，且连续新建多本同名书籍时书脊色随机不撞色', () async {
+    final _Harness h = await _build();
+    addTearDown(h.dispose);
+
+    await expectLater(h.library.createBook(''), throwsArgumentError);
+    await expectLater(h.library.createBook('   '), throwsArgumentError);
+    expect(h.library.books, isEmpty);
+
+    final List<int> buckets = <int>[];
+    for (int i = 0; i < 8; i++) {
+      final BookSummary summary = await h.library.createBook('同名新作');
+      buckets.add(summary.coverSeed.abs() % 6);
+    }
+    for (int i = 1; i < buckets.length; i++) {
+      expect(buckets[i], isNot(buckets[i - 1]));
+    }
+    expect(buckets.toSet().length, greaterThanOrEqualTo(2));
+  });
+
+  test('创建失败重试只产生一个可见作品，失败的新目录进入 trash', () async {
+    final _FailLibraryWriter writer = _FailLibraryWriter();
+    final _Harness h = await _build(writer: writer);
+    addTearDown(h.dispose);
+    writer.failLibrary = true;
+    await expectLater(
+      h.library.createBook('重试作品', notes: '草稿'),
+      throwsA(isA<FileSystemException>()),
+    );
+    expect(h.library.books, isEmpty);
+    expect(Directory('${h.root.path}/books').listSync(), isEmpty);
+    expect(
+      Directory('${h.root.path}/trash').listSync().whereType<Directory>(),
+      hasLength(1),
+    );
+    writer.failLibrary = false;
+    await h.library.createBook('重试作品', notes: '草稿');
+    expect(h.library.books, hasLength(1));
+  });
+
+  test('作品信息保存失败还原书架摘要和内存作品，重试保留备注', () async {
+    final _FailLibraryWriter writer = _FailLibraryWriter();
+    final _Harness h = await _build(writer: writer);
+    addTearDown(h.dispose);
+    final BookSummary summary = await h.library.createBook('测试作品', notes: '备注');
+    final BookIndex book = await h.library.openBook(summary);
+    writer.failLibrary = true;
+    await expectLater(
+      h.library.updateBookDetails(book, '改名草稿', '备注草稿'),
+      throwsA(isA<FileSystemException>()),
+    );
+    expect(book.title, '测试作品');
+    expect(book.notes, '备注');
+    expect(summary.title, '测试作品');
+    writer.failLibrary = false;
+    await h.library.updateBookDetails(book, '改名草稿', '备注草稿');
+    expect((await h.books.load(summary)).notes, '备注草稿');
+  });
+
+  test('作品备注 JSON 缺省序列化为空串，往返保留换行且不迁移旧 ID 和书名', () {
+    final BookIndex old = BookIndex.fromJson({'id': 'old', 'title': '旧作品'});
+    expect(old.toJson()['notes'], '');
+    final BookIndex book = BookIndex.fromJson({
+      'id': 'new',
+      'title': '新作品',
+      'notes': '第一行\n第二行',
+    });
+    expect(BookIndex.fromJson(book.toJson()).toJson()['notes'], '第一行\n第二行');
+    expect(book.id, 'new');
+    expect(book.title, '新作品');
   });
 }

@@ -10,6 +10,7 @@ import 'package:no_white_writer/core/models.dart';
 import 'package:no_white_writer/core/storage/atomic_file_writer.dart';
 import 'package:no_white_writer/state/editor_controller.dart';
 import 'package:no_white_writer/state/export_controller.dart';
+import 'package:no_white_writer/state/workspace_controller.dart';
 
 import 'support/app_harness.dart';
 
@@ -357,7 +358,6 @@ void main() {
     'deleteVolume',
     'renameVolume',
     'renameChapter',
-    'renameBook',
     'remember',
     'reload',
     'detailsRead',
@@ -412,7 +412,6 @@ void main() {
             library.structure.renameVolume(book, volume, '不准改卷'),
         'renameChapter': () =>
             library.structure.renameChapter(book, second, '不准改章'),
-        'renameBook': () => library.renameBook(summary, '不准改书'),
         'remember': () => library.rememberChapter(book.id, second.id),
         'reload': () => library.load(),
         'detailsRead': () async {
@@ -535,4 +534,51 @@ void main() {
     expect(await Directory('${h.root.path}/exports').exists(), isFalse);
     expect(h.app.editor.structuralBusy, isFalse);
   });
+
+  for (final operation in ['change', 'drag']) {
+    test('在途导出拒绝工作区 $operation，不事后补执行', () async {
+      final entered = Completer<void>();
+      final release = Completer<void>();
+      final h = await createHarness(
+        exportReadBytes: (file) async {
+          if (file.path.endsWith('.txt')) {
+            entered.complete();
+            await release.future;
+          }
+          return file.readAsBytes();
+        },
+      );
+      addTearDown(h.dispose);
+      final summary = await h.app.library.createBook('工作区');
+      final book = await h.app.library.openBook(summary);
+      final w = WorkspaceController(
+        book: book,
+        library: h.app.library,
+        editor: h.app.editor,
+      );
+      addTearDown(w.dispose);
+      expect(await w.initialize(), isTrue);
+      final pending = h.app.exporter.export(ExportTarget.book(book.id));
+      await entered.future;
+      Future<bool>? mutation;
+      var ran = false;
+      try {
+        if (operation == 'drag') {
+          w.moveMode = MoveMode.chapters;
+          expect(w.beginDrag(), isFalse);
+        } else {
+          mutation = w.change(() async {
+            ran = true;
+          });
+          expect(w.busy, isFalse);
+        }
+      } finally {
+        w.endDrag();
+        release.complete();
+        await pending;
+        if (mutation != null) expect(await mutation, isFalse);
+      }
+      expect(ran, isFalse);
+    });
+  }
 }

@@ -50,4 +50,4 @@
 
 ---
 
-正文内置字体为 [霞鹜文楷 GB](https://github.com/lxgw/LxgwWenKai)（SIL Open Font License 1.1，许可证随包附于 `assets/fonts/OFL-LXGWWenKai.txt`）。本项目基于 [GPL-3.0](LICENSE) 开源。
+正文内置字体为 [霞鹜文楷 GB](https://github.com/lxgw/LxgwWenKai)（SIL Open Font License 1.1，许可证随包附于 `assets/fonts/OFL-LXGWWenKai.txt`），界面内置字体为 HarmonyOS Sans SC（HarmonyOS Sans Fonts License Agreement，许可证随包附于 `assets/fonts/LICENSE-HarmonyOS-Sans.txt`）。本项目基于 [GPL-3.0](LICENSE) 开源。

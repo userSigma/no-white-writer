@@ -1,7 +1,8 @@
 import 'dart:async';
-import 'dart:ui' show AppExitResponse;
+import 'dart:ui' show AppExitResponse, PointerDeviceKind;
 
 import 'package:fluent_ui/fluent_ui.dart';
+import 'package:flutter/scheduler.dart' show SchedulerBinding, SchedulerPhase;
 
 import 'app_context.dart';
 import 'core/chapter_display.dart';
@@ -10,6 +11,8 @@ import 'core/models.dart';
 import 'core/logging/app_logger.dart';
 import 'core/platform/platform_services.dart';
 import 'state/editor_controller.dart';
+import 'ui/app_notice.dart';
+import 'ui/input_mode.dart';
 import 'ui/window_title_bar.dart';
 import 'ui/workspace_shell.dart';
 import 'ui/theme/app_font.dart';
@@ -31,18 +34,79 @@ class NoWhiteWriterApp extends StatefulWidget {
 
 class _NoWhiteWriterAppState extends State<NoWhiteWriterApp> {
   final GlobalKey<NavigatorState> _navigatorKey = GlobalKey<NavigatorState>();
+  final AppNoticeController _notices = AppNoticeController();
   late final AppLifecycleListener _lifecycle;
   ThemeMode _themeMode = ThemeMode.system;
   AppThemeData? _customTheme;
-  String? _exitMessage;
-  String? _errorNotice;
   Future<AppExitResponse>? _pendingExit;
+  bool _errorDialogOpen = false;
+  BuildContext? _errorDialogContext;
 
   void _onUncaughtError() {
     final String? summary = AppLogger.instance.lastUncaughtError.value;
-    if (mounted && summary != null && _errorNotice != summary) {
-      setState(() => _errorNotice = summary);
+    if (!mounted) return;
+    if (summary == null) {
+      if (_errorDialogOpen &&
+          _errorDialogContext != null &&
+          _errorDialogContext!.mounted) {
+        Navigator.of(_errorDialogContext!).pop();
+      }
+      return;
     }
+    if (_errorDialogOpen) return;
+    if (SchedulerBinding.instance.schedulerPhase == SchedulerPhase.idle) {
+      _showUncaughtErrorDialog();
+    } else {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _showUncaughtErrorDialog();
+      });
+    }
+  }
+
+  void _showUncaughtErrorDialog() {
+    if (!mounted ||
+        _errorDialogOpen ||
+        AppLogger.instance.lastUncaughtError.value == null) {
+      return;
+    }
+    final BuildContext? navContext = _navigatorKey.currentContext;
+    if (navContext == null || !navContext.mounted) return;
+    _errorDialogOpen = true;
+    unawaited(
+      showDialog<void>(
+        context: navContext,
+        barrierDismissible: false,
+        builder: (BuildContext dialogContext) {
+          _errorDialogContext = dialogContext;
+          return ContentDialog(
+            key: const ValueKey('app-error-notice'),
+            title: const Text('出现异常，已记录错误日志'),
+            content: const Text('错误详情已写入本地日志目录，可打开目录查看。'),
+            actions: <Widget>[
+              Button(
+                key: const ValueKey('app-error-open-logs'),
+                onPressed: () => unawaited(
+                  app.platform.revealInFileManager(app.paths.logsDir),
+                ),
+                child: const Text('打开日志目录'),
+              ),
+              FilledButton(
+                key: const ValueKey('app-error-dismiss'),
+                onPressed: () {
+                  AppLogger.instance.clearUncaughtNotice();
+                  Navigator.of(dialogContext).pop();
+                },
+                child: const Text('知道了'),
+              ),
+            ],
+          );
+        },
+      ).whenComplete(() {
+        _errorDialogOpen = false;
+        _errorDialogContext = null;
+        AppLogger.instance.clearUncaughtNotice();
+      }),
+    );
   }
 
   /// 语言切换即时生效：监听 i18n 并重建（builder 里的 I18nScope 由此更新）。
@@ -75,6 +139,7 @@ class _NoWhiteWriterAppState extends State<NoWhiteWriterApp> {
   @override
   void dispose() {
     _lifecycle.dispose();
+    _notices.dispose();
     app.settings.removeListener(_applyThemeMode);
     app.i18n.removeListener(_onLanguageChanged);
     app.editor.removeListener(_syncTitle);
@@ -158,10 +223,12 @@ class _NoWhiteWriterAppState extends State<NoWhiteWriterApp> {
         !await app.uiGuards.flush()) {
       AppLogger.instance.warn('app.exit.cancelled.busy-or-draft');
       if (mounted) {
-        setState(
-          () => _exitMessage = app.exporter.busy
+        _notices.show(
+          slot: 'app-exit-notice',
+          title: app.exporter.busy
               ? '正在导出，请完成后再关闭。'
               : '草稿尚未完成保存或仍在输入法组词，已取消关闭。',
+          severity: InfoBarSeverity.warning,
         );
       }
       return AppExitResponse.cancel;
@@ -243,6 +310,7 @@ class _NoWhiteWriterAppState extends State<NoWhiteWriterApp> {
           ? buildFluentTheme(custom)
           : buildFluentTheme(AppThemeData.dark),
       themeMode: _themeMode,
+      scrollBehavior: const _AppScrollBehavior(),
       // 语言包切换即时生效：locale 跟随当前语言包（zh-CN → zh，en → en）。
       locale: localeOfLanguageCode(app.i18n.currentCode),
       localizationsDelegates: FluentLocalizations.localizationsDelegates,
@@ -274,71 +342,14 @@ class _NoWhiteWriterAppState extends State<NoWhiteWriterApp> {
               child: I18nScope(
                 controller: app.i18n,
                 languageCode: app.i18n.currentCode,
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    WindowFrame(
-                      platform: app.platform,
+                child: InputModeHost(
+                  child: WindowFrame(
+                    platform: app.platform,
+                    child: AppNoticeHost(
+                      controller: _notices,
                       child: child ?? const SizedBox.shrink(),
                     ),
-                    if (_exitMessage != null)
-                      Align(
-                        alignment: Alignment.bottomCenter,
-                        child: Padding(
-                          padding: const EdgeInsets.all(16),
-                          child: ConstrainedBox(
-                            constraints: const BoxConstraints(maxWidth: 640),
-                            child: InfoBar(
-                              title: Text(_exitMessage!),
-                              severity: InfoBarSeverity.warning,
-                              action: Button(
-                                onPressed: () =>
-                                    setState(() => _exitMessage = null),
-                                child: const Text('知道了'),
-                              ),
-                            ),
-                          ),
-                        ),
-                      )
-                    else if (_errorNotice != null)
-                      Align(
-                        alignment: Alignment.bottomCenter,
-                        child: Padding(
-                          padding: const EdgeInsets.all(16),
-                          child: ConstrainedBox(
-                            constraints: const BoxConstraints(maxWidth: 640),
-                            child: InfoBar(
-                              key: const ValueKey('app-error-notice'),
-                              title: const Text('出现异常，已记录错误日志'),
-                              severity: InfoBarSeverity.error,
-                              action: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Button(
-                                    key: const ValueKey('app-error-open-logs'),
-                                    onPressed: () => unawaited(
-                                      app.platform.revealInFileManager(
-                                        app.paths.logsDir,
-                                      ),
-                                    ),
-                                    child: const Text('打开日志目录'),
-                                  ),
-                                  const SizedBox(width: 8),
-                                  Button(
-                                    key: const ValueKey('app-error-dismiss'),
-                                    onPressed: () {
-                                      AppLogger.instance.clearUncaughtNotice();
-                                      setState(() => _errorNotice = null);
-                                    },
-                                    child: const Text('知道了'),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                  ],
+                  ),
                 ),
               ),
             ),
@@ -360,4 +371,16 @@ class _NoWhiteWriterAppState extends State<NoWhiteWriterApp> {
           ),
     );
   }
+}
+
+class _AppScrollBehavior extends FluentScrollBehavior {
+  const _AppScrollBehavior();
+
+  @override
+  Set<PointerDeviceKind> get dragDevices => const <PointerDeviceKind>{
+    PointerDeviceKind.touch,
+    PointerDeviceKind.stylus,
+    PointerDeviceKind.invertedStylus,
+    PointerDeviceKind.trackpad,
+  };
 }

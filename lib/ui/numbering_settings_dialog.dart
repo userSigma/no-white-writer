@@ -9,6 +9,7 @@ import '../core/models.dart';
 import '../core/text/composing.dart';
 import '../state/workspace_controller.dart';
 import 'text_context_menu.dart';
+import 'theme/tokens.dart';
 
 /// 编号规则编辑浮窗（任务4：两层自动章节序号）。
 ///
@@ -272,14 +273,43 @@ class _NumberingSettingsDialogState extends State<NumberingSettingsDialog> {
                 Text(t(context, 'numbering.preview')),
                 const SizedBox(height: 6),
                 if (rule != null)
-                  for (int i = 0; i < 3; i++)
-                    Text(
-                      '${rule.label(i)} ${i < previewCount ? (_isGlobal ? t(context, 'common.untitledChapter') : widget.volume!.chapters[i].title) : t(context, 'common.untitledChapter')}',
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
+                  Container(
+                    key: const ValueKey('numbering-preview-box'),
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: paperOrInk(context),
+                      borderRadius: BorderRadius.circular(6),
+                      border: Border.all(color: hairlineColor(context)),
                     ),
-                if (error != null) Text(error),
-                if (_failure != null) Text(_failure!),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        for (int i = 0; i < 3; i++)
+                          Padding(
+                            padding: EdgeInsets.only(bottom: i == 2 ? 0 : 4),
+                            child: Text(
+                              '${rule.label(i)} ${i < previewCount ? (_isGlobal ? t(context, 'common.untitledChapter') : widget.volume!.chapters[i].title) : t(context, 'common.untitledChapter')}',
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                if (error != null) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    error,
+                    style: TextStyle(fontSize: 12, color: dangerColor(context)),
+                  ),
+                ],
+                if (_failure != null) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    _failure!,
+                    style: TextStyle(fontSize: 12, color: dangerColor(context)),
+                  ),
+                ],
               ],
             ),
           ),

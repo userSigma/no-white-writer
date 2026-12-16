@@ -8,6 +8,7 @@ import '../core/i18n/i18n.dart';
 import '../core/models.dart';
 import '../state/workspace_controller.dart';
 import 'chapter_volume_name_editor.dart';
+import 'input_mode.dart';
 import 'theme/tokens.dart';
 
 class ChapterMoveItem {
@@ -234,9 +235,15 @@ class ChapterDragInteraction {
         onDragEnd: (_) => stopDrag(),
         child: Tooltip(
           message: t(context, 'sidebar.gripHint'),
+          triggerMode: TooltipTriggerMode.manual,
           child: IconButton(
             key: ValueKey(key),
             icon: const Icon(FluentIcons.gripper_dots_vertical, size: 16),
+            style: InputModeScope.isTouchOf(context)
+                ? const ButtonStyle(
+                    padding: WidgetStatePropertyAll(EdgeInsets.all(8)),
+                  )
+                : null,
             onPressed: w.editingLocked ? null : () {},
           ),
         ),

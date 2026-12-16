@@ -22,6 +22,7 @@ import 'state/editor_controller.dart';
 import 'state/export_controller.dart';
 import 'state/library_controller.dart';
 import 'state/settings_controller.dart';
+import 'ui/page_frame.dart';
 import 'ui/window_title_bar.dart';
 import 'ui/workspace_shell.dart';
 import 'ui/theme/tokens.dart';
@@ -278,43 +279,48 @@ class _AlreadyRunningApp extends StatelessWidget {
         platform: platform,
         child: child ?? const SizedBox.shrink(),
       ),
-      home: Column(
-        children: [
-          WindowTitleBar(
-            platform: platform,
-            leading: const WindowBrand(title: '不白写作已在运行'),
-            draggableLeading: true,
-          ),
-          Expanded(
-            child: ScaffoldPage(
-              // Builder：这里才是 FluentApp 的主题之下，能取到 FluentTheme。
-              content: Builder(
-                builder: (BuildContext context) => Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(32),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: <Widget>[
-                        const Icon(FluentIcons.info, size: 40),
-                        const SizedBox(height: 16),
-                        const Text(
-                          '不白写作已经在运行了',
-                          style: TextStyle(fontSize: 18),
+      home: Builder(
+        builder: (BuildContext context) => Container(
+          color: tabBarSurfaceColor(context),
+          child: Column(
+            children: [
+              WindowTitleBar(
+                platform: platform,
+                leading: const WindowBrand(title: '不白写作已在运行'),
+                draggableLeading: true,
+              ),
+              Expanded(
+                child: AppPageFrame(
+                  platform: platform,
+                  child: ScaffoldPage(
+                    content: Center(
+                      child: Padding(
+                        padding: const EdgeInsets.all(32),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: <Widget>[
+                            const Icon(FluentIcons.info, size: 40),
+                            const SizedBox(height: 16),
+                            const Text(
+                              '不白写作已经在运行了',
+                              style: TextStyle(fontSize: 18),
+                            ),
+                            const SizedBox(height: 8),
+                            Text(
+                              '请从任务栏切回刚才的窗口；这一份实例不会再动磁盘上的作品。',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(color: mutedTextColor(context)),
+                            ),
+                          ],
                         ),
-                        const SizedBox(height: 8),
-                        Text(
-                          '请从任务栏切回刚才的窗口；这一份实例不会再动磁盘上的作品。',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(color: mutedTextColor(context)),
-                        ),
-                      ],
+                      ),
                     ),
                   ),
                 ),
               ),
-            ),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }

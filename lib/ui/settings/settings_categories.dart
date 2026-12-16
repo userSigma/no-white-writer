@@ -1,6 +1,7 @@
 import 'package:fluent_ui/fluent_ui.dart';
 
 import '../../core/i18n/i18n.dart';
+import '../input_mode.dart';
 import '../theme/tokens.dart';
 
 enum SettingsCategory {
@@ -63,10 +64,14 @@ class _SettingsCategoriesState extends State<SettingsCategories> {
       padding: const EdgeInsets.only(bottom: 6),
       // 悬停直接跟踪鼠标，不依赖 Fluent 的焦点高亮模式。
       child: MouseRegion(
-        onEnter: (_) => _setHovered(category),
-        onHover: (_) => _setHovered(category),
-        onExit: (_) {
-          if (_hovered == category) _setHovered(null);
+        onEnter: (e) {
+          if (isRealMousePointer(e)) _setHovered(category);
+        },
+        onHover: (e) {
+          if (isRealMousePointer(e)) _setHovered(category);
+        },
+        onExit: (e) {
+          if (isRealMousePointer(e) && _hovered == category) _setHovered(null);
         },
         child: Semantics(
           selected: active,
@@ -84,32 +89,17 @@ class _SettingsCategoriesState extends State<SettingsCategories> {
               ),
               backgroundColor: WidgetStatePropertyAll(background),
             ),
-            child: Row(
-              children: <Widget>[
-                Container(
-                  key: active
-                      ? ValueKey('settings-category-marker-${category.name}')
-                      : null,
-                  width: 2,
-                  height: 16,
-                  decoration: BoxDecoration(
-                    color: active
-                        ? accentTextColor(context)
-                        : Colors.transparent,
-                    borderRadius: BorderRadius.circular(1),
-                  ),
+            child: Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: Text(
+                t(context, category.labelKey),
+                style: TextStyle(
+                  color: active
+                      ? accentTextColor(context)
+                      : bodyTextColor(context),
+                  fontWeight: FontWeight.normal,
                 ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    t(context, category.labelKey),
-                    style: TextStyle(
-                      color: bodyTextColor(context),
-                      fontWeight: active ? FontWeight.w600 : FontWeight.normal,
-                    ),
-                  ),
-                ),
-              ],
+              ),
             ),
           ),
         ),
