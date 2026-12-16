@@ -79,7 +79,6 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.text('移动'), findsOneWidget);
-      expect(find.text('上移章'), findsNothing);
       await tester.tap(find.text('移动'));
       await finishIo(
         tester,

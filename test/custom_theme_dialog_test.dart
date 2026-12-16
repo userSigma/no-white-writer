@@ -1,6 +1,7 @@
 import 'package:fluent_ui/fluent_ui.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:no_white_writer/core/models.dart';
 import 'package:no_white_writer/ui/settings/custom_theme_dialog.dart';
 import 'package:no_white_writer/ui/theme/tokens.dart';
 
@@ -308,29 +309,62 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('重命名输入区域在大窗口中保持单行紧凑高度', (tester) async {
-    tester.view.physicalSize = const Size(1568, 1007);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
+  testWidgets('编辑自定义主题对话框预填颜色与名称，空白名称禁用保存', (tester) async {
+    final initial = CustomTheme(
+      id: 'edit-1',
+      background: 0xFF123456,
+      accent: 0xFF654321,
+      name: '旧自定',
+    );
+    CustomThemeDraft? result;
     await tester.pumpWidget(
       FluentApp(
         home: Builder(
-          builder: (context) {
-            return Button(
-              onPressed: () => showDialog<String>(
+          builder: (context) => Button(
+            onPressed: () async {
+              result = await showDialog<CustomThemeDraft>(
                 context: context,
-                builder: (_) => const RenameThemeDialog(initial: '旧主题'),
-              ),
-              child: const Text('open'),
-            );
-          },
+                builder: (_) => CustomThemeDialog(initialTheme: initial),
+              );
+            },
+            child: const Text('open'),
+          ),
         ),
       ),
     );
     await tester.tap(find.text('open'));
     await tester.pumpAndSettle();
 
-    expect(tester.getSize(find.byType(TextBox)).height, lessThanOrEqualTo(48));
+    expect(find.text('编辑自定义主题'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('custom-color-swatch-background')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey('custom-color-swatch-accent')),
+      findsOneWidget,
+    );
+    expect(
+      tester.widget<TextBox>(find.byType(TextBox)).controller!.text,
+      '旧自定',
+    );
+
+    await tester.enterText(find.byType(TextBox), '   ');
+    await tester.pump();
+    expect(
+      tester.widget<FilledButton>(find.byType(FilledButton)).onPressed,
+      isNull,
+    );
+
+    await tester.enterText(find.byType(TextBox), '  新自定  ');
+    await tester.pump();
+    await tester.tap(find.text('保存'));
+    await tester.pumpAndSettle();
+
+    expect(result, isNotNull);
+    expect(result!.name, '新自定');
+    expect(result!.background, 0xFF123456);
+    expect(result!.accent, 0xFF654321);
+    expect(tester.takeException(), isNull);
   });
 }

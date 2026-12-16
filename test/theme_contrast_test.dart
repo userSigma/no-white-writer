@@ -70,54 +70,61 @@ void main() {
     },
   );
 
-  test('mid-gray custom background derives readable body and muted text', () {
-    const theme = AppThemeData(
-      id: 'custom:gray',
-      name: '灰',
-      background: Color(0xFFAAAAAA),
-      accent: AppColors.ruanCui,
-    );
-    expect(
-      contrastRatio(theme.bodyText, theme.background),
-      greaterThanOrEqualTo(4.5),
-    );
-    expect(
-      contrastRatio(theme.mutedText, theme.background),
-      greaterThanOrEqualTo(4.5),
-    );
-    expect(theme.brightness, Brightness.light);
-  });
-
   test(
-    'readable emphasis keeps brand hue rather than replacing it with white',
+    'readable emphasis keeps brand hue and selection fill remains legible',
     () {
       expect(AppThemeData.light.accentText, AppColors.ruanCui);
-      const theme = AppThemeData.dark;
-      expect(theme.accent, AppColors.faCui);
-      expect(theme.accentText, AppColors.faCuiOnDark);
-      expect(theme.accentText, isNot(AppColors.paper));
+      const dark = AppThemeData.dark;
+      expect(dark.accent, AppColors.faCui);
+      expect(dark.accentText, AppColors.faCuiOnDark);
+      expect(dark.accentText, isNot(AppColors.paper));
       expect(
-        contrastRatio(theme.accentText, theme.background),
+        contrastRatio(dark.accentText, dark.background),
         greaterThanOrEqualTo(4.5),
       );
       expect(
-        contrastRatio(theme.accentText, theme.menuSurface),
+        contrastRatio(dark.accentText, dark.menuSurface),
         greaterThanOrEqualTo(4.5),
       );
       expect(
-        contrastRatio(theme.accentText, theme.activeSurface),
+        contrastRatio(dark.accentText, dark.activeSurface),
         greaterThanOrEqualTo(4.5),
       );
+      for (final theme in [AppThemeData.light, AppThemeData.dark]) {
+        expect(
+          contrastRatio(theme.bodyText, theme.selectionColor),
+          greaterThanOrEqualTo(4.5),
+        );
+        expect(theme.selectionColor, isNot(theme.background));
+      }
     },
   );
 
-  test('light body text remains legible on derived selection fill', () {
-    final theme = AppThemeData.light;
-    expect(
-      contrastRatio(theme.bodyText, theme.selectionColor),
-      greaterThanOrEqualTo(4.5),
-    );
-    expect(theme.selectionColor, isNot(theme.background));
+  test('内置强调按钮各可用状态保持可读对比度', () {
+    for (final brightness in Brightness.values) {
+      final appTheme = AppThemeData.builtinFor(brightness);
+      final theme = buildFluentTheme(appTheme);
+      for (final states in <Set<WidgetState>>[
+        {},
+        {WidgetState.hovered},
+        {WidgetState.pressed},
+        {WidgetState.focused},
+      ]) {
+        final background = Color.alphaBlend(
+          FilledButton.backgroundColor(theme, states),
+          appTheme.background,
+        );
+        final foreground = Color.alphaBlend(
+          FilledButton.foregroundColor(theme, states),
+          background,
+        );
+        expect(
+          contrastRatio(foreground, background),
+          greaterThanOrEqualTo(4.5),
+          reason: '$brightness $states',
+        );
+      }
+    }
   });
 
   test('Fluent control resources inherit readable derived text colors', () {

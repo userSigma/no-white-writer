@@ -185,52 +185,37 @@ void main() {
     expect(await paths.libraryFile.readAsBytes(), original);
   });
 
-  test('重建写盘失败不覆盖已留存的原书架，恢复后可重试', () async {
-    await seedBook('b');
-    final BookIndex ghost = BookIndex(id: 'ghost', title: '旧摘要');
-    await writeLibrary(<Object?>[summaryOf(ghost).toJson()]);
-    final List<int> original = await paths.libraryFile.readAsBytes();
-    final List<int> chapter = await paths
-        .chapterFile('b', 'v', 'c')
-        .readAsBytes();
-    final InterruptingLibraryWriter writer = InterruptingLibraryWriter(
-      paths.libraryFile,
-    );
+  for (final kind in ['ghost', 'broken']) {
+    test('重建写盘失败（$kind）不覆盖已留存的原书架与正文，恢复后可重试', () async {
+      await seedBook('b');
+      if (kind == 'ghost') {
+        final BookIndex ghost = BookIndex(id: 'ghost', title: '旧摘要');
+        await writeLibrary(<Object?>[summaryOf(ghost).toJson()]);
+      } else {
+        await paths.libraryFile.writeAsString('{broken', flush: true);
+      }
+      final List<int> original = await paths.libraryFile.readAsBytes();
+      final List<int> chapter = await paths
+          .chapterFile('b', 'v', 'c')
+          .readAsBytes();
+      final InterruptingLibraryWriter writer = InterruptingLibraryWriter(
+        paths.libraryFile,
+      );
 
-    final LibraryController controller = await loadController(writer);
+      final LibraryController controller = await loadController(writer);
 
-    expect(controller.error, contains('模拟书架索引写入中断'));
-    expect(await paths.libraryFile.exists(), isFalse);
-    final List<File> retained = await corruptIndexes();
-    expect(retained, hasLength(1));
-    expect(await retained.single.readAsBytes(), original);
-    expect(await paths.chapterFile('b', 'v', 'c').readAsBytes(), chapter);
+      expect(controller.error, contains('模拟书架索引写入中断'));
+      expect(await paths.libraryFile.exists(), isFalse);
+      final List<File> retained = await corruptIndexes();
+      expect(retained, hasLength(1));
+      expect(await retained.single.readAsBytes(), original);
+      expect(await paths.chapterFile('b', 'v', 'c').readAsBytes(), chapter);
 
-    writer.fail = false;
-    await controller.load();
-    expect(controller.error, isNull);
-    expect(controller.books.single.id, 'b');
-  });
-
-  test('损坏书架留存后重建中断，重试仍从作品目录恢复', () async {
-    await seedBook('b');
-    await paths.libraryFile.writeAsString('{broken', flush: true);
-    final InterruptingLibraryWriter writer = InterruptingLibraryWriter(
-      paths.libraryFile,
-    );
-
-    final LibraryController controller = await loadController(writer);
-
-    expect(controller.error, contains('模拟书架索引写入中断'));
-    expect(await paths.libraryFile.exists(), isFalse);
-    final List<File> retained = await corruptIndexes();
-    expect(retained, hasLength(1));
-    expect(await retained.single.readAsString(), '{broken');
-
-    writer.fail = false;
-    await controller.load();
-    expect(controller.error, isNull);
-    expect(controller.books.single.id, 'b');
-    expect(await corruptIndexes(), hasLength(1));
-  });
+      writer.fail = false;
+      await controller.load();
+      expect(controller.error, isNull);
+      expect(controller.books.single.id, 'b');
+      expect(await corruptIndexes(), hasLength(1));
+    });
+  }
 }

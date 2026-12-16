@@ -1,6 +1,8 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:fluent_ui/fluent_ui.dart';
+import 'package:flutter/scheduler.dart' show SchedulerBinding, SchedulerPhase;
 import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:material_ui/material_ui.dart'
     show InputDecoration, Material, MaterialType, TextField;
@@ -93,6 +95,8 @@ class _EditorPageState extends State<EditorPage> {
   AppNoticeController? _fallbackNotices;
   String? _syncedFailure;
   String? _syncedNotice;
+  bool _failureDialogOpen = false;
+  BuildContext? _failureDialogContext;
   EditorController get editor => widget.editor;
   AppNoticeController get _notices =>
       _hostedNotices ?? (_fallbackNotices ??= AppNoticeController());
@@ -138,6 +142,9 @@ class _EditorPageState extends State<EditorPage> {
 
   void _flushOnBlur() {
     if (_disposing ||
+        _failureDialogOpen ||
+        editor.state == SaveState.failed ||
+        editor.state == SaveState.blocked ||
         workspace.busy ||
         editor.loading ||
         editor.isComposing ||
@@ -167,22 +174,15 @@ class _EditorPageState extends State<EditorPage> {
     final AppNoticeController notices = _notices;
     final String? failure = workspace.error ?? editor.errorMessage;
     if (failure != _syncedFailure) {
-      _syncedFailure = failure;
       if (failure == null) {
-        notices.dismissSlot('editor-failure');
+        _syncedFailure = null;
+        _dismissFailureDialog();
+      } else if (ModalRoute.of(context)?.isCurrent == true &&
+          !_paneDraft.value) {
+        _syncedFailure = failure;
+        _scheduleFailureDialog(failure);
       } else {
-        notices.show(
-          slot: 'editor-failure',
-          title: '请留意',
-          content: failure,
-          severity: InfoBarSeverity.error,
-          autoDismiss: false,
-          dismissible: false,
-          action: Button(
-            onPressed: () => editor.flush(),
-            child: const Text('重试保存'),
-          ),
-        );
+        _syncedFailure = failure;
       }
     }
     final String? notice = editor.noticeMessage;
@@ -202,10 +202,75 @@ class _EditorPageState extends State<EditorPage> {
     }
   }
 
+  void _dismissFailureDialog() {
+    if (_failureDialogOpen &&
+        _failureDialogContext != null &&
+        _failureDialogContext!.mounted) {
+      Navigator.of(_failureDialogContext!).pop(false);
+    }
+  }
+
+  void _scheduleFailureDialog(String failure) {
+    if (_failureDialogOpen) return;
+    if (SchedulerBinding.instance.schedulerPhase == SchedulerPhase.idle) {
+      unawaited(_showFailureDialog(failure));
+    } else {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!_disposing && mounted) {
+          final String? current = workspace.error ?? editor.errorMessage;
+          if (current != null &&
+              !_failureDialogOpen &&
+              ModalRoute.of(context)?.isCurrent == true &&
+              !_paneDraft.value) {
+            unawaited(_showFailureDialog(current));
+          }
+        }
+      });
+    }
+  }
+
+  Future<void> _showFailureDialog(String failure) async {
+    if (_disposing || !mounted || _failureDialogOpen) return;
+    _failureDialogOpen = true;
+    bool? retry;
+    try {
+      retry = await showDialog<bool>(
+        context: context,
+        barrierDismissible: false,
+        builder: (BuildContext dialogContext) {
+          _failureDialogContext = dialogContext;
+          return ContentDialog(
+            key: const ValueKey('editor-failure-dialog'),
+            title: const Text('请留意'),
+            content: Text(failure),
+            actions: <Widget>[
+              Button(
+                key: const ValueKey('editor-failure-dismiss'),
+                onPressed: () => Navigator.of(dialogContext).pop(false),
+                child: const Text('知道了'),
+              ),
+              FilledButton(
+                key: const ValueKey('editor-failure-retry'),
+                onPressed: () => Navigator.of(dialogContext).pop(true),
+                child: const Text('重试保存'),
+              ),
+            ],
+          );
+        },
+      );
+    } finally {
+      _failureDialogOpen = false;
+      _failureDialogContext = null;
+    }
+    if (retry == true && !_disposing && mounted) {
+      _syncedFailure = null;
+      unawaited(editor.flush());
+    }
+  }
+
   @override
   void dispose() {
     _disposing = true;
-    _hostedNotices?.dismissSlot('editor-failure');
     _hostedNotices?.dismissSlot('editor-notice');
     _fallbackNotices?.dispose();
     widget.uiGuards.remove(_uiGuard);

@@ -78,16 +78,16 @@ void main() {
 
     test('IME 组合态输入回车不干预', () {
       final TextEditingValue newValue = const TextEditingValue(
-        text: 'nihao',
-        selection: TextSelection.collapsed(offset: 5),
-        composing: TextRange(start: 0, end: 5),
+        text: '正文\n',
+        selection: TextSelection.collapsed(offset: 3),
+        composing: TextRange(start: 0, end: 2),
       );
       expect(
         applyEnterIndent(
-          _value(''),
+          _value('正文'),
           newValue,
           autoIndent: true,
-          blankLineBetween: false,
+          blankLineBetween: true,
         ),
         same(newValue),
       );

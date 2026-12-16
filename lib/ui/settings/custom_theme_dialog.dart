@@ -3,6 +3,7 @@ import 'dart:ui' show PathMetric;
 import 'package:fluent_ui/fluent_ui.dart';
 
 import '../../core/i18n/i18n.dart';
+import '../../core/models.dart';
 import '../theme/tokens.dart';
 import '../text_context_menu.dart';
 import 'color_picker_dialog.dart';
@@ -15,9 +16,11 @@ class CustomThemeDraft {
   final String name;
 }
 
-/// 新建自定义主题：背景色 + 提示颜色（色板 + 弹窗拾色器）+ 可选命名 + 实时预览。
+/// 新建或编辑自定义主题：背景色 + 提示颜色（色板 + 弹窗拾色器）+ 命名 + 实时预览。
 class CustomThemeDialog extends StatefulWidget {
-  const CustomThemeDialog({super.key});
+  const CustomThemeDialog({super.key, this.initialTheme});
+
+  final CustomTheme? initialTheme;
 
   @override
   State<CustomThemeDialog> createState() => _CustomThemeDialogState();
@@ -56,17 +59,32 @@ class _CustomThemeDialogState extends State<CustomThemeDialog> {
   ];
 
   late final TextEditingController _name;
-  Color _background = AppColors.paper;
-  Color _accent = AppColors.ruanCui;
+  late Color _background;
+  late Color _accent;
+
+  bool get _isEditing => widget.initialTheme != null;
 
   @override
   void initState() {
     super.initState();
-    _name = TextEditingController();
+    final CustomTheme? initial = widget.initialTheme;
+    _name = TextEditingController(text: initial?.name ?? '');
+    _background = initial != null ? Color(initial.background) : AppColors.paper;
+    _accent = initial != null ? Color(initial.accent) : AppColors.ruanCui;
+    if (_isEditing) {
+      _name.addListener(_onNameChanged);
+    }
+  }
+
+  void _onNameChanged() {
+    if (mounted) setState(() {});
   }
 
   @override
   void dispose() {
+    if (_isEditing) {
+      _name.removeListener(_onNameChanged);
+    }
     _name.dispose();
     super.dispose();
   }
@@ -83,8 +101,13 @@ class _CustomThemeDialogState extends State<CustomThemeDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final bool canConfirm = !_isEditing || _name.text.trim().isNotEmpty;
     return ContentDialog(
-      title: Text(t(context, 'settings.theme.create.title')),
+      title: Text(
+        _isEditing
+            ? t(context, 'settings.theme.edit.title')
+            : t(context, 'settings.theme.create.title'),
+      ),
       content: SizedBox(
         width: 440,
         child: SingleChildScrollView(
@@ -130,16 +153,22 @@ class _CustomThemeDialogState extends State<CustomThemeDialog> {
           child: Text(t(context, 'common.cancel')),
         ),
         FilledButton(
-          onPressed: () {
-            Navigator.of(context).pop(
-              CustomThemeDraft(
-                _background.toARGB32(),
-                _accent.toARGB32(),
-                _name.text,
-              ),
-            );
-          },
-          child: Text(t(context, 'settings.theme.create.confirm')),
+          onPressed: canConfirm
+              ? () {
+                  Navigator.of(context).pop(
+                    CustomThemeDraft(
+                      _background.toARGB32(),
+                      _accent.toARGB32(),
+                      _isEditing ? _name.text.trim() : _name.text,
+                    ),
+                  );
+                }
+              : null,
+          child: Text(
+            _isEditing
+                ? t(context, 'common.save')
+                : t(context, 'settings.theme.create.confirm'),
+          ),
         ),
       ],
     );
@@ -170,6 +199,15 @@ class _ColorField extends StatefulWidget {
 class _ColorFieldState extends State<_ColorField> {
   Color? _customColor;
   bool _customSelected = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (!widget.palette.contains(widget.selected)) {
+      _customColor = widget.selected;
+      _customSelected = true;
+    }
+  }
 
   Future<void> _pickCustomColor() async {
     final Color? picked = await showDialog<Color>(

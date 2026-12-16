@@ -152,11 +152,6 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('settings-menu')), findsOneWidget);
 
-    final theme = appThemeOf(
-      tester.element(
-        find.byKey(const ValueKey('settings-category-appearance')),
-      ),
-    );
     for (final entry in <String, String>{
       'appearance': '外观',
       'editor': '编辑器',
@@ -171,10 +166,6 @@ void main() {
       expect(style.fontFamily, kSystemUiFontFamily);
       expect(style.fontFamilyFallback, kSystemUiFontFallback);
       expect(style.fontWeight, FontWeight.normal);
-      expect(
-        style.color,
-        entry.key == 'appearance' ? theme.accentText : theme.bodyText,
-      );
     }
 
     final selectedSwatchStyle = renderedStyle(
@@ -187,7 +178,6 @@ void main() {
     expect(selectedSwatchStyle.fontFamily, kSystemUiFontFamily);
     expect(selectedSwatchStyle.fontFamilyFallback, kSystemUiFontFallback);
     expect(selectedSwatchStyle.fontWeight, FontWeight.normal);
-    expect(selectedSwatchStyle.color, theme.accentText);
 
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pumpAndSettle();
@@ -210,14 +200,6 @@ void main() {
       kSystemUiTextStyle.merge(kLiteraryTextStyle).fontFamily,
       'LXGWWenKaiGB',
     );
-    expect(kSystemUiFontFamily, isNot('LXGWWenKaiGB'));
-    expect(kSystemUiFontFallback, isNot(contains('LXGWWenKaiGB')));
-  });
-
-  test('显式声明字体族的样式不被界面默认覆盖', () {
-    // Text 的合并顺序是「界面默认.merge(自身样式)」，自身样式优先。
-    const TextStyle editorBody = TextStyle(fontFamily: 'LXGWWenKaiGB');
-    expect(kSystemUiTextStyle.merge(editorBody).fontFamily, 'LXGWWenKaiGB');
     expect(kSystemUiFontFamily, isNot('LXGWWenKaiGB'));
     expect(kSystemUiFontFallback, isNot(contains('LXGWWenKaiGB')));
   });

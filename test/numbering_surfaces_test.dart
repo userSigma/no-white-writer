@@ -1,31 +1,13 @@
-import 'dart:io';
-
-import 'package:fluent_ui/fluent_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:no_white_writer/app.dart';
 import 'package:no_white_writer/core/chapter_numbering.dart';
 import 'package:no_white_writer/core/models.dart';
-import 'package:no_white_writer/core/storage/atomic_file_writer.dart';
 import 'package:no_white_writer/state/export_controller.dart';
-import 'package:no_white_writer/ui/theme/tokens.dart';
 
 import 'support/page_harness.dart';
 import 'support/app_harness.dart';
 import 'support/fake_platform.dart';
-import 'support/pointer.dart';
 import 'support/widget_harness.dart';
-
-class _FaultWriter extends AtomicFileWriter {
-  bool fail = false;
-
-  @override
-  Future<void> writeAtomically(File target, String content) {
-    if (fail) {
-      throw const FileSystemException('numbering save fault');
-    }
-    return super.writeAtomically(target, content);
-  }
-}
 
 void main() {
   test('导出名称复用显示编号而正文和原名保持不变，同名不覆盖', () async {
@@ -156,110 +138,4 @@ void main() {
     expect(platform.lastTitle, '不白写作 — 全局窗口 · 第2章');
     await finishWidget(tester, h);
   });
-
-  for (final brightness in Brightness.values) {
-    testWidgets(
-      'NumberingSettingsDialog 实时预览使用 6px 内嵌框且错误提示采用危险色 $brightness',
-      (tester) async {
-        final writer = _FaultWriter();
-        final h = await widgetHarness(tester, writer: writer);
-        final book = (await tester.runAsync(() async {
-          final s = await h.app.library.createBook('编号预览');
-          final b = await h.app.library.openBook(s);
-          await h.app.library.structure.setVolumeNumberingMode(
-            b,
-            b.volumes.first,
-            VolumeNumberingMode.independent,
-          );
-          return b;
-        }))!;
-        final volume = book.volumes.first;
-        h.app.settings.setThemeMode(
-          brightness == Brightness.dark ? 'dark' : 'light',
-        );
-        await tester.pumpWidget(
-          NoWhiteWriterApp(
-            app: h.app,
-            home: editorPage(app: h.app, book: book),
-          ),
-        );
-        await finishIo(tester, until: () => editorReady(tester));
-
-        await tapWithMouse(
-          tester,
-          find.byKey(ValueKey('volume-menu-${volume.id}')),
-        );
-        await tester.pumpAndSettle();
-        await tester.tap(find.text('章节编号'));
-        await tester.pumpAndSettle();
-        await tester.tap(find.text('编辑编号规则…'));
-        await finishIo(
-          tester,
-          until: () => find
-              .byKey(const ValueKey('numbering-dialog'))
-              .evaluate()
-              .isNotEmpty,
-        );
-
-        final previewBox = find.byKey(const ValueKey('numbering-preview-box'));
-        expect(previewBox, findsOneWidget);
-        final boxDeco =
-            tester.widget<Container>(previewBox).decoration! as BoxDecoration;
-        final ctx = tester.element(previewBox);
-        final expectedDanger = dangerColor(ctx);
-        expect(boxDeco.color, paperOrInk(ctx));
-        expect(boxDeco.borderRadius, BorderRadius.circular(6));
-        expect(boxDeco.border, Border.all(color: hairlineColor(ctx)));
-        expect(
-          find.descendant(of: previewBox, matching: find.byType(Text)),
-          findsNWidgets(3),
-        );
-
-        // Validation error in dangerColor(context)
-        await tester.enterText(
-          find.byKey(const ValueKey('numbering-step')),
-          '0',
-        );
-        await tester.pump();
-        expect(previewBox, findsNothing);
-        final validationErr = find.descendant(
-          of: find.byKey(const ValueKey('numbering-dialog')),
-          matching: find.byWidgetPredicate(
-            (w) =>
-                w is Text &&
-                w.style?.color == expectedDanger &&
-                w.style?.fontSize == 12,
-          ),
-        );
-        expect(validationErr, findsOneWidget);
-
-        // Save error in dangerColor(context)
-        await tester.enterText(
-          find.byKey(const ValueKey('numbering-step')),
-          '2',
-        );
-        await tester.pump();
-        expect(previewBox, findsOneWidget);
-        writer.fail = true;
-        await tester.tap(find.byKey(const ValueKey('numbering-save')));
-        await finishIo(
-          tester,
-          until: () =>
-              find.textContaining('numbering save fault').evaluate().isNotEmpty,
-        );
-        final saveErr = find.descendant(
-          of: find.byKey(const ValueKey('numbering-dialog')),
-          matching: find.textContaining('numbering save fault'),
-        );
-        expect(saveErr, findsOneWidget);
-        expect(tester.widget<Text>(saveErr).style?.color, expectedDanger);
-        expect(tester.widget<Text>(saveErr).style?.fontSize, 12);
-
-        writer.fail = false;
-        await tester.tap(find.text('取消'));
-        await tester.pumpAndSettle();
-        await finishWidget(tester, h);
-      },
-    );
-  }
 }

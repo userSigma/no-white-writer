@@ -101,37 +101,29 @@ void main() {
     expect(await retained.single.readAsBytes(), original);
   });
 
-  test('卷列表含非对象条目时不静默丢弃索引内容', () async {
-    final Map<String, dynamic> raw = validIndex().toJson()
-      ..['volumes'] = <Object?>[null];
-    await paths.bookFile(bookId).writeAsString(jsonEncode(raw), flush: true);
-    final List<int> original = await paths.bookFile(bookId).readAsBytes();
+  for (final kind in ['卷列表', '章节列表']) {
+    test('$kind含非对象条目时不静默丢弃索引内容', () async {
+      final Map<String, dynamic> raw = validIndex().toJson();
+      if (kind == '卷列表') {
+        raw['volumes'] = <Object?>[null];
+      } else {
+        (raw['volumes'] as List<dynamic>).single['chapters'] = <Object?>[
+          'broken',
+        ];
+      }
+      await paths.bookFile(bookId).writeAsString(jsonEncode(raw), flush: true);
+      final List<int> original = await paths.bookFile(bookId).readAsBytes();
 
-    final BookIndex loaded = await books.load(summary());
+      final BookIndex loaded = await books.load(summary());
 
-    expect(loaded.allChapters.map((ChapterMeta c) => c.id), <String>[
-      chapterId,
-    ]);
-    final List<File> retained = await corruptIndexes();
-    expect(retained, hasLength(1));
-    expect(await retained.single.readAsBytes(), original);
-  });
-
-  test('章节列表含非对象条目时不静默丢弃索引内容', () async {
-    final Map<String, dynamic> raw = validIndex().toJson();
-    (raw['volumes'] as List<dynamic>).single['chapters'] = <Object?>['broken'];
-    await paths.bookFile(bookId).writeAsString(jsonEncode(raw), flush: true);
-    final List<int> original = await paths.bookFile(bookId).readAsBytes();
-
-    final BookIndex loaded = await books.load(summary());
-
-    expect(loaded.allChapters.map((ChapterMeta c) => c.id), <String>[
-      chapterId,
-    ]);
-    final List<File> retained = await corruptIndexes();
-    expect(retained, hasLength(1));
-    expect(await retained.single.readAsBytes(), original);
-  });
+      expect(loaded.allChapters.map((ChapterMeta c) => c.id), <String>[
+        chapterId,
+      ]);
+      final List<File> retained = await corruptIndexes();
+      expect(retained, hasLength(1));
+      expect(await retained.single.readAsBytes(), original);
+    });
+  }
 
   test('重建写盘失败不覆盖原有效索引或正文，恢复后可重试', () async {
     await books.save(validIndex());

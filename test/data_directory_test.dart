@@ -290,6 +290,10 @@ void main() {
       await finishIo(tester);
       expect(platform.revealedPaths, contains(h.app.paths.dataRootPath));
 
+      await tester.tap(find.byKey(const ValueKey('settings-system-logs-dir')));
+      await finishIo(tester);
+      expect(platform.revealedPaths, contains(h.app.paths.logsDir));
+
       // 更改到新空目录 -> 弹出复制/仅切换确认框 -> 选择复制数据并切换
       platform.directoryToSelect = targetDir!.path;
       await tester.tap(find.byKey(const ValueKey('settings-change-data-path')));
@@ -318,7 +322,13 @@ void main() {
       final noticeFinder = find.byKey(const ValueKey('settings-notice'));
       final noticeText = noticeFinder.evaluate().isEmpty
           ? '<none>'
-          : (tester.widget<InfoBar>(noticeFinder).title as Text).data;
+          : tester
+                .widget<Text>(
+                  find
+                      .descendant(of: noticeFinder, matching: find.byType(Text))
+                      .first,
+                )
+                .data;
 
       final savedCustom = await tester.runAsync(
         () => DataDirectoryStore(h.configDir).loadCustomDirectory(),

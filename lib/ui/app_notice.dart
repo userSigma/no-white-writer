@@ -5,7 +5,7 @@ import 'package:fluent_ui/fluent_ui.dart';
 import 'page_frame.dart';
 import 'theme/tokens.dart';
 
-const Duration kAutoDismissNoticeDuration = Duration(seconds: 5);
+const Duration kAutoDismissNoticeDuration = Duration(seconds: 3);
 
 /// 应用统一底部单列通知条目。
 class AppNoticeEntry {
@@ -14,11 +14,9 @@ class AppNoticeEntry {
     required this.title,
     required this.severity,
     required this.autoDismiss,
-    required this.dismissible,
     this.slot,
     this.barKey,
     this.content,
-    this.action,
     this.onDismiss,
   });
 
@@ -28,13 +26,11 @@ class AppNoticeEntry {
   final String title;
   final String? content;
   final InfoBarSeverity severity;
-  final Widget? action;
   final bool autoDismiss;
-  final bool dismissible;
   final VoidCallback? onDismiss;
 }
 
-/// 统一管理底部通知栈与非确认类通知的 5 秒自动消除。
+/// 统一管理底部通知栈与 3 秒自动消除。
 class AppNoticeController extends ChangeNotifier {
   final List<AppNoticeEntry> _entries = <AppNoticeEntry>[];
   final Map<String, Timer> _timers = <String, Timer>{};
@@ -50,10 +46,8 @@ class AppNoticeController extends ChangeNotifier {
     required String title,
     String? content,
     InfoBarSeverity severity = InfoBarSeverity.info,
-    Widget? action,
     bool autoDismiss = true,
     Duration duration = kAutoDismissNoticeDuration,
-    bool dismissible = true,
     VoidCallback? onDismiss,
   }) {
     if (_disposed) return '';
@@ -65,9 +59,7 @@ class AppNoticeController extends ChangeNotifier {
       title: title,
       content: content,
       severity: severity,
-      action: action,
       autoDismiss: autoDismiss,
-      dismissible: dismissible,
       onDismiss: onDismiss,
     );
 
@@ -196,25 +188,24 @@ class _AppNoticeLayer extends StatelessWidget {
       builder: (BuildContext context, _) {
         final List<AppNoticeEntry> entries = controller.entries;
         if (entries.isEmpty) return const SizedBox.shrink();
-        return Align(
-          alignment: Alignment.bottomCenter,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, kPageFrameInset + 12),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 560),
+        return IgnorePointer(
+          child: Align(
+            alignment: Alignment.bottomCenter,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(
+                16,
+                0,
+                16,
+                kPageFrameInset + 12,
+              ),
               child: Column(
                 key: const ValueKey('app-notice-layer'),
                 mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
+                crossAxisAlignment: CrossAxisAlignment.center,
                 children: <Widget>[
                   for (int i = 0; i < entries.length; i++) ...<Widget>[
                     if (i > 0) const SizedBox(height: 8),
-                    _NoticeCard(
-                      entry: entries[i],
-                      onClose: entries[i].dismissible
-                          ? () => controller.dismiss(entries[i].id)
-                          : null,
-                    ),
+                    _NoticeCard(entry: entries[i]),
                   ],
                 ],
               ),
@@ -227,32 +218,61 @@ class _AppNoticeLayer extends StatelessWidget {
 }
 
 class _NoticeCard extends StatelessWidget {
-  const _NoticeCard({required this.entry, required this.onClose});
+  const _NoticeCard({required this.entry});
 
   final AppNoticeEntry entry;
-  final VoidCallback? onClose;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      decoration: BoxDecoration(
-        color: menuSurfaceColor(context),
-        borderRadius: BorderRadius.circular(6),
-        boxShadow: const <BoxShadow>[
-          BoxShadow(
-            color: Color(0x22000000),
-            blurRadius: 14,
-            offset: Offset(0, 4),
-          ),
-        ],
-      ),
-      child: InfoBar(
+    final Color bg = paperOrInk(context);
+    final Color fg = bodyTextColor(context);
+    final String? content = entry.content?.trim();
+    final bool hasContent = content != null && content.isNotEmpty;
+    return ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 380),
+      child: Container(
         key: entry.barKey,
-        title: Text(entry.title),
-        content: entry.content == null ? null : Text(entry.content!),
-        severity: entry.severity,
-        action: entry.action,
-        onClose: onClose,
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+        decoration: BoxDecoration(
+          color: bg,
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(color: hairlineColor(context)),
+          boxShadow: const <BoxShadow>[
+            BoxShadow(
+              color: Color(0x1E000000),
+              blurRadius: 12,
+              offset: Offset(0, 4),
+            ),
+          ],
+        ),
+        child: hasContent
+            ? Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: <Widget>[
+                  Text(
+                    entry.title,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      height: 1.35,
+                      fontWeight: FontWeight.w500,
+                      color: fg,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    content,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(fontSize: 12, height: 1.35, color: fg),
+                  ),
+                ],
+              )
+            : Text(
+                entry.title,
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 12.5, height: 1.35, color: fg),
+              ),
       ),
     );
   }
@@ -294,10 +314,8 @@ String? showAppNotice(
   required String title,
   String? content,
   InfoBarSeverity severity = InfoBarSeverity.info,
-  Widget? action,
   bool autoDismiss = true,
   Duration duration = kAutoDismissNoticeDuration,
-  bool dismissible = true,
   VoidCallback? onDismiss,
 }) {
   return AppNoticeScope.maybeOf(context)?.show(
@@ -306,10 +324,8 @@ String? showAppNotice(
     title: title,
     content: content,
     severity: severity,
-    action: action,
     autoDismiss: autoDismiss,
     duration: duration,
-    dismissible: dismissible,
     onDismiss: onDismiss,
   );
 }

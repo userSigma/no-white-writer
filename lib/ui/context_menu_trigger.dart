@@ -10,6 +10,7 @@ class ContextMenuTrigger extends StatefulWidget {
     required this.child,
     this.onTap,
     this.enabled = true,
+    this.excludeFromSemantics = false,
     this.dedupeWindow = const Duration(milliseconds: 500),
     this.now,
   });
@@ -17,6 +18,7 @@ class ContextMenuTrigger extends StatefulWidget {
   final ValueChanged<Offset> onOpen;
   final VoidCallback? onTap;
   final bool enabled;
+  final bool excludeFromSemantics;
   final Duration dedupeWindow;
   final DateTime Function()? now;
   final Widget child;
@@ -45,6 +47,7 @@ class _ContextMenuTriggerState extends State<ContextMenuTrigger> {
   Widget build(BuildContext context) {
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
+      excludeFromSemantics: widget.excludeFromSemantics,
       onTap: widget.enabled ? widget.onTap : null,
       onSecondaryTapDown: widget.enabled
           ? (TapDownDetails d) => _trigger(d.globalPosition)

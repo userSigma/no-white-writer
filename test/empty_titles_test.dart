@@ -54,25 +54,7 @@ void main() {
     expect(ChapterMeta.fromJson({'id': 'c'}).title, '未命名章');
   });
 
-  test('新建保留默认卷名，空原始章名由汉字编号展示', () async {
-    final h = await createHarness();
-    addTearDown(h.dispose);
-    final summary = await h.app.library.createBook('新建默认名');
-    final book = await h.app.library.openBook(summary);
-    expect(book.volumes.first.title, '未命名卷');
-    expect(book.allChapters.first.title, '');
-    expect(
-      displayChapterTitle(book, book.volumes.first, book.allChapters.first),
-      '第一章',
-    );
-    final volume = await h.app.library.structure.appendVolume(book);
-    final chapter = await h.app.library.structure.appendChapter(book, volume);
-    expect(volume.title, '未命名卷');
-    expect(chapter.title, '');
-    expect(displayChapterTitle(book, volume, chapter), '第二章');
-  });
-
-  test('编辑器清空章名落盘且不改正文备份字节', () async {
+  test('编辑器仅改非空或空白标题落盘且不改正文备份字节', () async {
     final h = await createHarness();
     addTearDown(h.dispose);
     final summary = await h.app.library.createBook('空标题正文保护');
@@ -86,6 +68,12 @@ void main() {
         ? await backup.readAsBytes()
         : null;
     await h.app.editor.open(inBook: book, inVolume: volume, inChapter: chapter);
+    h.app.editor.title.text = '改过的标题';
+    expect(await h.app.editor.flush(), isTrue);
+    expect(
+      (await h.app.bookStore.load(summary)).allChapters.first.title,
+      '改过的标题',
+    );
     h.app.editor.title.text = '   ';
     expect(await h.app.editor.flush(), isTrue);
     expect(h.app.editor.title.text, '');

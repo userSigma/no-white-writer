@@ -141,9 +141,17 @@ class _AppTextContextMenuState extends State<AppTextContextMenu> {
           builder: (context, constraints) {
             const inset = 8.0;
             final anchor = editable.contextMenuAnchors.primaryAnchor;
-            final menuWidth = math.min(
-              240.0,
-              math.max(1.0, constraints.maxWidth - inset * 2),
+            final menuWidth = measureAppMenuWidth(
+              context,
+              items.map(
+                (item) => (
+                  label: _label(context, item),
+                  shortcut: _shortcut(item.type),
+                  checked: false,
+                  hasChildren: false,
+                ),
+              ),
+              maxAvailableWidth: constraints.maxWidth - inset * 2,
             );
             final menuHeight = math.max(1.0, constraints.maxHeight - inset * 2);
             return Padding(

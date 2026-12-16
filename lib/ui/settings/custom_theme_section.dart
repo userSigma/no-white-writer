@@ -7,6 +7,8 @@ import '../../core/i18n/i18n.dart';
 import '../../core/models.dart';
 import '../../state/settings_controller.dart';
 import '../breakpoints.dart';
+import '../context_menu.dart';
+import '../context_menu_trigger.dart';
 import '../input_mode.dart';
 import '../menu_surface.dart';
 import '../motion.dart';
@@ -95,13 +97,41 @@ class _CustomThemeSectionState extends State<CustomThemeSection> {
     widget.notice(t(context, 'settings.theme.created', {'name': created.name}));
   }
 
-  Future<void> _renameCustomTheme(CustomTheme theme) async {
-    final String? name = await _showThemeDialog<String>(
-      RenameThemeDialog(initial: theme.name),
+  Future<void> _editCustomTheme(CustomTheme theme) async {
+    final CustomThemeDraft? draft = await _showThemeDialog<CustomThemeDraft>(
+      CustomThemeDialog(initialTheme: theme),
     );
-    if (name == null || !mounted) return;
-    if (!widget.settings.renameCustomTheme(theme.id, name)) {
+    if (draft == null || !mounted) return;
+    if (!widget.settings.updateCustomTheme(
+      theme.id,
+      background: draft.background,
+      accent: draft.accent,
+      name: draft.name,
+    )) {
       widget.notice(t(context, 'settings.theme.rename.failed'), error: true);
+      return;
+    }
+    widget.notice(
+      t(context, 'settings.theme.updated', {'name': draft.name.trim()}),
+    );
+  }
+
+  Future<void> _openCustomThemeMenu(CustomTheme theme, Offset position) async {
+    widget.onModalChanged(true);
+    String? choice;
+    try {
+      choice = await showContextMenu(context, position, <MenuAction>[
+        MenuAction('edit', t(context, 'common.edit')),
+        MenuAction('delete', t(context, 'common.delete'), destructive: true),
+      ]);
+    } finally {
+      widget.onModalChanged(false);
+    }
+    if (!mounted || choice == null) return;
+    if (choice == 'edit') {
+      await _editCustomTheme(theme);
+    } else if (choice == 'delete') {
+      await _deleteCustomTheme(theme);
     }
   }
 
@@ -182,12 +212,10 @@ class _CustomThemeSectionState extends State<CustomThemeSection> {
                       ? null
                       : () => _selectMode('custom:${theme.id}'),
                   customId: theme.id,
-                  onRename: widget.blocked
+                  onMenu: widget.blocked
                       ? null
-                      : () => unawaited(_renameCustomTheme(theme)),
-                  onDelete: widget.blocked
-                      ? null
-                      : () => unawaited(_deleteCustomTheme(theme)),
+                      : (Offset position) =>
+                            unawaited(_openCustomThemeMenu(theme, position)),
                 ),
               if (settings.customThemes.length <
                   SettingsController.customThemeLimit)
@@ -219,6 +247,7 @@ class _SwatchCardShell extends StatefulWidget {
     required this.idleColor,
     required this.onActivate,
     required this.builder,
+    this.onSecondaryActivate,
     this.selected = false,
     this.padding = const EdgeInsets.all(6),
   });
@@ -226,6 +255,7 @@ class _SwatchCardShell extends StatefulWidget {
   final double width;
   final Color idleColor;
   final VoidCallback? onActivate;
+  final ValueChanged<Offset>? onSecondaryActivate;
   final bool selected;
   final EdgeInsetsGeometry padding;
   final Widget Function(BuildContext context, bool hovered, bool focused)
@@ -273,10 +303,8 @@ class _SwatchCardShellState extends State<_SwatchCardShell> {
         onFocusChange: (value) {
           if (_focused != value) setState(() => _focused = value);
         },
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          excludeFromSemantics: true,
-          onTap: widget.onActivate,
+        child: _wrapPointerActivation(
+          enabled: enabled,
           child: SizedBox(
             width: widget.width,
             child: ConstrainedBox(
@@ -306,6 +334,28 @@ class _SwatchCardShellState extends State<_SwatchCardShell> {
       ),
     );
   }
+
+  Widget _wrapPointerActivation({
+    required bool enabled,
+    required Widget child,
+  }) {
+    final ValueChanged<Offset>? onSecondary = widget.onSecondaryActivate;
+    if (onSecondary != null) {
+      return ContextMenuTrigger(
+        enabled: enabled,
+        excludeFromSemantics: true,
+        onTap: widget.onActivate,
+        onOpen: onSecondary,
+        child: child,
+      );
+    }
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      excludeFromSemantics: true,
+      onTap: widget.onActivate,
+      child: child,
+    );
+  }
 }
 
 class _ThemeSwatchCard extends StatelessWidget {
@@ -317,8 +367,7 @@ class _ThemeSwatchCard extends StatelessWidget {
     required this.selected,
     required this.onTap,
     this.customId,
-    this.onRename,
-    this.onDelete,
+    this.onMenu,
   });
 
   final double width;
@@ -327,8 +376,7 @@ class _ThemeSwatchCard extends StatelessWidget {
   final bool selected;
   final VoidCallback? onTap;
   final String? customId;
-  final VoidCallback? onRename;
-  final VoidCallback? onDelete;
+  final ValueChanged<Offset>? onMenu;
 
   @override
   Widget build(BuildContext context) {
@@ -347,6 +395,7 @@ class _ThemeSwatchCard extends StatelessWidget {
       idleColor: cardSurfaceColor(context),
       selected: selected,
       onActivate: onTap,
+      onSecondaryActivate: isCustom ? onMenu : null,
       builder: (context, hovered, focused) {
         final bool actionsFull =
             hovered ||
@@ -354,6 +403,34 @@ class _ThemeSwatchCard extends StatelessWidget {
             selected ||
             !Breakpoints.isLarge(context) ||
             InputModeScope.isTouchOf(context);
+        if (!isCustom) {
+          return Semantics(
+            button: true,
+            selected: selected,
+            label: label,
+            container: true,
+            onTap: onTap,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                _SwatchPreviewStrip(preview: preview),
+                const SizedBox(height: 6),
+                Row(
+                  children: <Widget>[
+                    Expanded(child: labelText),
+                    if (selected)
+                      Icon(
+                        FluentIcons.check_mark,
+                        size: 10,
+                        color: accentTextColor(context),
+                      ),
+                  ],
+                ),
+              ],
+            ),
+          );
+        }
         return Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -370,75 +447,53 @@ class _ThemeSwatchCard extends StatelessWidget {
                 children: <Widget>[
                   _SwatchPreviewStrip(preview: preview),
                   const SizedBox(height: 6),
-                  if (isCustom)
-                    labelText
-                  else
-                    Row(
-                      children: <Widget>[
-                        Expanded(child: labelText),
-                        if (selected)
-                          Icon(
-                            FluentIcons.check_mark,
-                            size: 10,
-                            color: accentTextColor(context),
-                          ),
-                      ],
-                    ),
                 ],
               ),
             ),
-            if (isCustom) ...<Widget>[
-              const SizedBox(height: 4),
-              AnimatedOpacity(
-                duration: reducedMotion(context, motionFast),
-                opacity: actionsFull ? 1 : 0.55,
-                child: Row(
-                  children: <Widget>[
-                    if (selected)
-                      Padding(
-                        padding: const EdgeInsets.only(right: 4),
-                        child: Icon(
-                          FluentIcons.check_mark,
-                          size: 10,
-                          color: accentTextColor(context),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: <Widget>[
+                Expanded(child: ExcludeSemantics(child: labelText)),
+                const SizedBox(width: 4),
+                AnimatedOpacity(
+                  duration: reducedMotion(context, motionFast),
+                  opacity: actionsFull ? 1 : 0.65,
+                  child: Builder(
+                    builder: (BuildContext buttonContext) => Tooltip(
+                      message: t(context, 'settings.theme.more'),
+                      triggerMode: TooltipTriggerMode.manual,
+                      child: SizedBox(
+                        width: 20,
+                        height: 18,
+                        child: IconButton(
+                          key: ValueKey('custom-theme-menu-$customId'),
+                          icon: Icon(
+                            FluentIcons.more,
+                            size: 12,
+                            color: mutedTextColor(context),
+                          ),
+                          style: const ButtonStyle(
+                            padding: WidgetStatePropertyAll(EdgeInsets.zero),
+                          ),
+                          onPressed: onMenu == null
+                              ? null
+                              : () {
+                                  final RenderBox box =
+                                      buttonContext.findRenderObject()!
+                                          as RenderBox;
+                                  onMenu!(
+                                    box.localToGlobal(
+                                      Offset(0, box.size.height),
+                                    ),
+                                  );
+                                },
                         ),
-                      ),
-                    const Spacer(),
-                    Tooltip(
-                      message: t(context, 'common.rename'),
-                      child: IconButton(
-                        key: ValueKey('custom-theme-rename-$customId'),
-                        icon: Icon(
-                          FluentIcons.edit,
-                          size: 11,
-                          color: mutedTextColor(context),
-                        ),
-                        style: const ButtonStyle(
-                          padding: WidgetStatePropertyAll(EdgeInsets.all(4)),
-                        ),
-                        onPressed: onRename,
                       ),
                     ),
-                    const SizedBox(width: 2),
-                    Tooltip(
-                      message: t(context, 'common.delete'),
-                      child: IconButton(
-                        key: ValueKey('custom-theme-delete-$customId'),
-                        icon: Icon(
-                          FluentIcons.delete,
-                          size: 11,
-                          color: dangerColor(context),
-                        ),
-                        style: const ButtonStyle(
-                          padding: WidgetStatePropertyAll(EdgeInsets.all(4)),
-                        ),
-                        onPressed: onDelete,
-                      ),
-                    ),
-                  ],
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ],
         );
       },

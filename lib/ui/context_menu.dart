@@ -102,9 +102,8 @@ class _MenuTree extends StatefulWidget {
 }
 
 class _MenuTreeState extends State<_MenuTree> {
-  static const double _width = 220;
   static const Duration _hoverDelay = Duration(milliseconds: 240);
-  static const double _dividerHeight = 9;
+  static const double _dividerHeight = 7;
 
   final FocusNode _focus = FocusNode(debugLabel: 'App context menu');
   final List<ScrollController> _scrolls = [];
@@ -288,8 +287,10 @@ class _MenuTreeState extends State<_MenuTree> {
     List<MenuAction> actions,
     double maxHeight,
   ) {
-    // 10px AppMenuSurface 内边距 + 上下各 1px 发丝描边。
-    var height = actions.length * appMenuRowHeight(context) + 12.0;
+    // AppMenuSurface 上下内边距 + 上下各 1px 发丝描边。
+    var height =
+        actions.length * appMenuRowHeight(context) +
+        (kAppMenuSurfacePadding * 2 + 2.0);
     if (_hasDivider(actions)) height += _dividerHeight;
     return math.min(height, math.max(1, maxHeight - 16)).toDouble();
   }
@@ -323,12 +324,21 @@ class _MenuTreeState extends State<_MenuTree> {
       child: LayoutBuilder(
         builder: (context, constraints) {
           final bounds = Size(constraints.maxWidth, constraints.maxHeight);
-          final width = math
-              .min(_width, math.max(1, bounds.width - 16))
-              .toDouble();
           final positions = <Rect>[];
           for (var i = 0; i < _levels.length; i++) {
             final level = _levels[i];
+            final width = measureAppMenuWidth(
+              context,
+              level.actions.map(
+                (action) => (
+                  label: action.label,
+                  shortcut: null,
+                  checked: action.checked,
+                  hasChildren: action.hasChildren,
+                ),
+              ),
+              maxAvailableWidth: bounds.width - 16,
+            );
             final height = _heightFor(context, level.actions, bounds.height);
             Offset origin;
             Rect? parent;
@@ -397,6 +407,8 @@ class _MenuTreeState extends State<_MenuTree> {
     final actions = level.actions;
     final rowHeight = appMenuRowHeight(context);
     final showDivider = _hasDivider(actions);
+    final hasCheck = actions.any((action) => action.checked);
+    final hasSubmenu = actions.any((action) => action.hasChildren);
     return <Widget>[
       for (var i = 0; i < actions.length; i++) ...[
         if (showDivider &&
@@ -408,7 +420,7 @@ class _MenuTreeState extends State<_MenuTree> {
             child: Center(
               child: Container(
                 height: 1,
-                margin: const EdgeInsets.symmetric(horizontal: 8),
+                margin: const EdgeInsets.symmetric(horizontal: 6),
                 color: hairlineColor(context),
               ),
             ),
@@ -427,6 +439,8 @@ class _MenuTreeState extends State<_MenuTree> {
                   : null,
               checked: actions[i].checked,
               hasChildren: actions[i].hasChildren,
+              reserveCheckSlot: hasCheck,
+              reserveChevronSlot: hasSubmenu,
               selected: _keyboardFocus && level.selected == i,
               keyboardFocused: _keyboardFocus && level.selected == i,
               destructive: actions[i].destructive,

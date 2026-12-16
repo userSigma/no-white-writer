@@ -48,26 +48,6 @@ class _ConcurrencyWriter extends AtomicFileWriter {
   }
 }
 
-class _HoldingBookStore extends BookStore {
-  _HoldingBookStore(AppHarness h, AtomicFileWriter writer)
-    : super(h.app.paths, writer, h.app.chapterStore);
-
-  bool holdNextLoad = false;
-  final loadEntered = Completer<void>();
-  final releaseLoad = Completer<void>();
-
-  @override
-  Future<BookIndex> load(BookSummary summary) async {
-    final book = await super.load(summary);
-    if (holdNextLoad) {
-      holdNextLoad = false;
-      loadEntered.complete();
-      await releaseLoad.future;
-    }
-    return book;
-  }
-}
-
 LibraryController _libraryWith(AppHarness h, BookStore store) =>
     LibraryController(
       paths: h.app.paths,
@@ -207,36 +187,49 @@ void main() {
     expect(saved.allChapters.single.title, '后续章名');
     expect(book.volumes.single.title, saved.volumes.single.title);
     expect(book.allChapters.single.title, saved.allChapters.single.title);
+    expect(book.volumes.single, same(volume));
+    expect(book.allChapters.single, same(chapter));
     expect(h.app.library.blockedBooks.contains(book.id), isFalse);
   });
 
-  test('作品重命名从读取到提交保持同一预约边界', () async {
-    final h = await createHarness();
+  test('作品信息修改从提交到导出预约保持同一写屏障', () async {
+    final writer = _ConcurrencyWriter();
+    final h = await createHarness(writer: writer);
     addTearDown(h.dispose);
-    final store = _HoldingBookStore(h, const AtomicFileWriter());
-    final library = _libraryWith(h, store);
+    final library = _libraryWith(h, h.app.bookStore);
     addTearDown(library.dispose);
     await library.load();
     final summary = await library.createBook('旧作品名');
+    final book = await library.openBook(summary);
 
-    store.holdNextLoad = true;
-    final renaming = library.renameBook(summary, '新作品名');
-    final renameOutcome = renaming.then<Object?>(
+    writer.holdFirstBookWrite = true;
+    final updating = library.updateBookDetails(book, '新作品名', '新备注');
+    final updateOutcome = updating.then<Object?>(
       (_) => null,
       onError: (Object error) => error,
     );
-    await store.loadEntered.future;
-    final reservation = library.beginExport();
-    expect(library.exporting, isTrue);
-    store.releaseLoad.complete();
+    await writer.firstBookWriteEntered.future;
+    var exported = false;
+    final reservation = library.beginExport().then((_) {
+      exported = true;
+    });
     try {
-      expect(await renameOutcome, isNull);
+      await Future<void>.delayed(Duration.zero);
+      expect(exported, isFalse);
+      expect(library.exporting, isTrue);
+      writer.releaseFirstBookWrite.complete();
+      expect(await updateOutcome, isNull);
       await reservation;
-      expect((await h.app.bookStore.load(summary)).title, '新作品名');
+      final saved = await h.app.bookStore.load(summary);
+      expect(saved.title, '新作品名');
+      expect(saved.notes, '新备注');
       expect(summary.title, '新作品名');
     } finally {
+      if (!writer.releaseFirstBookWrite.isCompleted) {
+        writer.releaseFirstBookWrite.complete();
+      }
       await reservation;
-      library.endExport();
+      if (library.exporting) library.endExport();
     }
   });
 

@@ -304,14 +304,6 @@ class LibraryController extends ChangeNotifier {
     _notify();
   }
 
-  Future<void> renameBook(BookSummary summary, String rawTitle) =>
-      _mutate(() async {
-        final title = rawTitle.trim();
-        if (title.isEmpty || title == summary.title) return;
-        final book = await bookStore.load(summary);
-        await _updateBookDetails(book, title, book.notes);
-      });
-
   Future<void> deleteBook(BookSummary summary) =>
       _mutate(() => _deleteBook(summary));
 

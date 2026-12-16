@@ -8,6 +8,7 @@ import '../core/platform/platform_services.dart';
 import '../state/workspace_tabs_controller.dart';
 import 'input_mode.dart';
 import 'motion.dart';
+import 'page_frame.dart';
 import 'theme/tokens.dart';
 import 'window_title_bar.dart';
 
@@ -119,7 +120,7 @@ class _WindowTabStripState extends State<WindowTabStrip> {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const SizedBox(width: 6),
+        const SizedBox(width: kPageFrameInset),
         _PinnedHomeTab(
           active: homeActive,
           showTrailingDivider:
@@ -232,12 +233,14 @@ class _CapsuleTabSurface extends StatelessWidget {
     required this.active,
     required this.hovered,
     required this.child,
+    this.inset,
   });
 
   final Key surfaceKey;
   final bool active;
   final bool hovered;
   final Widget child;
+  final EdgeInsetsGeometry? inset;
 
   @override
   Widget build(BuildContext context) {
@@ -249,10 +252,12 @@ class _CapsuleTabSurface extends StatelessWidget {
         : Colors.transparent;
 
     return Padding(
-      padding: const EdgeInsets.symmetric(
-        horizontal: _tabHorizontalInset,
-        vertical: _tabVerticalInset,
-      ),
+      padding:
+          inset ??
+          const EdgeInsets.symmetric(
+            horizontal: _tabHorizontalInset,
+            vertical: _tabVerticalInset,
+          ),
       child: Container(
         key: surfaceKey,
         clipBehavior: Clip.antiAlias,
@@ -353,27 +358,36 @@ class _PinnedHomeTabState extends State<_PinnedHomeTab> {
                   surfaceKey: const ValueKey('tab-home-surface'),
                   active: active,
                   hovered: clickable && _hovered,
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 10),
-                    child: Center(
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            FluentIcons.library,
-                            size: 14,
-                            color: active ? accentColor(context) : foreground,
-                          ),
-                          const SizedBox(width: 6),
-                          Text(
-                            '书架',
-                            style: TextStyle(
-                              fontSize: 12.5,
-                              fontWeight: FontWeight.w400,
-                              color: foreground,
+                  inset: const EdgeInsets.fromLTRB(
+                    0,
+                    _tabVerticalInset,
+                    _tabHorizontalInset,
+                    _tabVerticalInset,
+                  ),
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(minWidth: 100),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      child: Center(
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              FluentIcons.library,
+                              size: 14,
+                              color: active ? accentColor(context) : foreground,
                             ),
-                          ),
-                        ],
+                            const SizedBox(width: 6),
+                            Text(
+                              '书架',
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w400,
+                                color: foreground,
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
                   ),

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:ui' show AppExitResponse, PointerDeviceKind;
 
 import 'package:fluent_ui/fluent_ui.dart';
+import 'package:flutter/scheduler.dart' show SchedulerBinding, SchedulerPhase;
 
 import 'app_context.dart';
 import 'core/chapter_display.dart';
@@ -38,41 +39,73 @@ class _NoWhiteWriterAppState extends State<NoWhiteWriterApp> {
   ThemeMode _themeMode = ThemeMode.system;
   AppThemeData? _customTheme;
   Future<AppExitResponse>? _pendingExit;
+  bool _errorDialogOpen = false;
+  BuildContext? _errorDialogContext;
 
   void _onUncaughtError() {
     final String? summary = AppLogger.instance.lastUncaughtError.value;
     if (!mounted) return;
     if (summary == null) {
-      _notices.dismissSlot('app-error-notice');
+      if (_errorDialogOpen &&
+          _errorDialogContext != null &&
+          _errorDialogContext!.mounted) {
+        Navigator.of(_errorDialogContext!).pop();
+      }
       return;
     }
-    _notices.show(
-      slot: 'app-error-notice',
-      barKey: const ValueKey('app-error-notice'),
-      title: '出现异常，已记录错误日志',
-      severity: InfoBarSeverity.error,
-      autoDismiss: false,
-      dismissible: false,
-      action: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Button(
-            key: const ValueKey('app-error-open-logs'),
-            onPressed: () =>
-                unawaited(app.platform.revealInFileManager(app.paths.logsDir)),
-            child: const Text('打开日志目录'),
-          ),
-          const SizedBox(width: 8),
-          Button(
-            key: const ValueKey('app-error-dismiss'),
-            onPressed: () {
-              AppLogger.instance.clearUncaughtNotice();
-              _notices.dismissSlot('app-error-notice');
-            },
-            child: const Text('知道了'),
-          ),
-        ],
-      ),
+    if (_errorDialogOpen) return;
+    if (SchedulerBinding.instance.schedulerPhase == SchedulerPhase.idle) {
+      _showUncaughtErrorDialog();
+    } else {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _showUncaughtErrorDialog();
+      });
+    }
+  }
+
+  void _showUncaughtErrorDialog() {
+    if (!mounted ||
+        _errorDialogOpen ||
+        AppLogger.instance.lastUncaughtError.value == null) {
+      return;
+    }
+    final BuildContext? navContext = _navigatorKey.currentContext;
+    if (navContext == null || !navContext.mounted) return;
+    _errorDialogOpen = true;
+    unawaited(
+      showDialog<void>(
+        context: navContext,
+        barrierDismissible: false,
+        builder: (BuildContext dialogContext) {
+          _errorDialogContext = dialogContext;
+          return ContentDialog(
+            key: const ValueKey('app-error-notice'),
+            title: const Text('出现异常，已记录错误日志'),
+            content: const Text('错误详情已写入本地日志目录，可打开目录查看。'),
+            actions: <Widget>[
+              Button(
+                key: const ValueKey('app-error-open-logs'),
+                onPressed: () => unawaited(
+                  app.platform.revealInFileManager(app.paths.logsDir),
+                ),
+                child: const Text('打开日志目录'),
+              ),
+              FilledButton(
+                key: const ValueKey('app-error-dismiss'),
+                onPressed: () {
+                  AppLogger.instance.clearUncaughtNotice();
+                  Navigator.of(dialogContext).pop();
+                },
+                child: const Text('知道了'),
+              ),
+            ],
+          );
+        },
+      ).whenComplete(() {
+        _errorDialogOpen = false;
+        _errorDialogContext = null;
+        AppLogger.instance.clearUncaughtNotice();
+      }),
     );
   }
 
@@ -196,12 +229,6 @@ class _NoWhiteWriterAppState extends State<NoWhiteWriterApp> {
               ? '正在导出，请完成后再关闭。'
               : '草稿尚未完成保存或仍在输入法组词，已取消关闭。',
           severity: InfoBarSeverity.warning,
-          autoDismiss: false,
-          dismissible: false,
-          action: Button(
-            onPressed: () => _notices.dismissSlot('app-exit-notice'),
-            child: const Text('知道了'),
-          ),
         );
       }
       return AppExitResponse.cancel;

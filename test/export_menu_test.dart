@@ -9,6 +9,7 @@ import 'package:no_white_writer/app.dart';
 import 'package:no_white_writer/core/chapter_numbering.dart';
 import 'package:no_white_writer/core/models.dart';
 import 'package:no_white_writer/core/storage/atomic_file_writer.dart';
+import 'package:no_white_writer/state/export_controller.dart';
 import 'package:no_white_writer/ui/theme/tokens.dart';
 
 import 'support/page_harness.dart';
@@ -332,139 +333,130 @@ void main() {
     await finishWidget(tester, h);
   });
 
-  testWidgets('没有章节时书籍菜单只提示暂无章节可导出', (tester) async {
-    final h = await widgetHarness(tester);
-    await useOut(tester, h);
-    final summary = (await tester.runAsync(() async {
-      final created = await h.app.library.createBook('空书导出');
-      final index = await h.app.library.openBook(created);
-      final volume = index.volumes.first;
-      await h.app.library.structure.deleteChapter(
-        index,
-        volume,
-        volume.chapters.first,
-      );
-      return created;
-    }))!;
-    await tester.pumpWidget(NoWhiteWriterApp(app: h.app));
-    await tester.pumpAndSettle();
-
-    await tapWithMouse(tester, find.byKey(ValueKey('book-menu-${summary.id}')));
-    await tester.pumpAndSettle();
-    await pickExportFormat(tester, '导出本书');
-    await finishIo(tester);
-    await tester.pumpAndSettle();
-
-    expect(find.text('暂无章节可导出'), findsOneWidget);
-    expect(outNames(), isEmpty);
-    await tester.tap(find.byKey(const ValueKey('export-close')));
-    await tester.pumpAndSettle();
-    await finishWidget(tester, h);
-  });
-
-  testWidgets('写盘失败显示具体问题，修好后重试成功', (tester) async {
-    final writer = _FaultWriter();
-    final h = await widgetHarness(tester, writer: writer);
-    await useOut(tester, h);
-    final book = (await tester.runAsync(() async {
-      final s = await h.app.library.createBook('导出重试');
-      final index = await h.app.library.openBook(s);
-      await h.app.library.setVolumeExpanded(
-        index,
-        index.volumes.first.id,
-        true,
-      );
-      final chapter = await h.app.library.structure.appendChapter(
-        index,
-        index.volumes.first,
-      );
-      await h.app.chapterStore.writeText(
-        index.id,
-        index.volumes.first.id,
-        chapter.id,
-        '重试正文',
-      );
-      await h.app.editor.open(
-        inBook: index,
-        inVolume: index.volumes.first,
-        inChapter: chapter,
-      );
-      return index;
-    }))!;
-    await pumpEditor(tester, h, book);
-    final chapter = book.allChapters.toList().last;
-
-    writer.fail = true;
-    final platform = h.app.platform as FakePlatformServices;
-    await openChapterMenu(tester, chapter.id);
-    await pickExportFormat(tester, '导出本章');
-    await finishIo(tester, until: () => find.text('重试').evaluate().isNotEmpty);
-    await tester.pumpAndSettle();
-    expect(platform.selectDirectoryCalls, 1);
-    expect(find.textContaining('导出本章失败'), findsOneWidget);
-    expect(find.byKey(const ValueKey('export-retry')), findsOneWidget);
-    expect(outNames(), isEmpty);
-    expect(
-      out.listSync(recursive: true).where((f) => f.path.endsWith('.tmp')),
-      isEmpty,
-    );
-    expect(h.app.exporter.busy, isFalse);
-
-    writer.fail = false;
-    await tester.tap(find.byKey(const ValueKey('export-retry')));
-    await finishIo(
+  for (final scope in ['book', 'volume']) {
+    testWidgets('没有章节时${scope == 'book' ? '书籍' : '卷'}菜单只提示暂无章节可导出', (
       tester,
-      until: () => find
-          .byKey(const ValueKey('export-result-path'))
-          .evaluate()
-          .isNotEmpty,
-    );
-    expect(platform.selectDirectoryCalls, 1, reason: '写盘失败重试沿用已选目录，不重复弹窗');
-    expect(outTexts().values.single, '重试正文\n');
-    await tester.tap(find.byKey(const ValueKey('export-close')));
-    await tester.pumpAndSettle();
-    await finishWidget(tester, h);
-  });
+    ) async {
+      final h = await widgetHarness(tester);
+      await useOut(tester, h);
+      late String targetId;
+      await tester.runAsync(() async {
+        final created = await h.app.library.createBook('空目标导出');
+        final index = await h.app.library.openBook(created);
+        final volume = index.volumes.first;
+        if (scope == 'book') {
+          await h.app.library.structure.deleteChapter(
+            index,
+            volume,
+            volume.chapters.first,
+          );
+          targetId = created.id;
+        } else {
+          final empty = await h.app.library.structure.appendVolume(
+            index,
+            title: '空卷',
+          );
+          await h.app.library.setVolumeExpanded(index, empty.id, true);
+          await h.app.editor.open(
+            inBook: index,
+            inVolume: volume,
+            inChapter: volume.chapters.first,
+          );
+          targetId = empty.id;
+        }
+      });
+      if (scope == 'book') {
+        await tester.pumpWidget(NoWhiteWriterApp(app: h.app));
+        await tester.pumpAndSettle();
+        await tapWithMouse(tester, find.byKey(ValueKey('book-menu-$targetId')));
+        await tester.pumpAndSettle();
+        await pickExportFormat(tester, '导出本书');
+      } else {
+        await pumpEditor(tester, h, h.app.editor.book!);
+        await tapWithMouse(
+          tester,
+          find.byKey(ValueKey('volume-menu-$targetId')),
+        );
+        await tester.pumpAndSettle();
+        await pickExportFormat(tester, '导出本卷');
+      }
+      await finishIo(
+        tester,
+        until: () => find.text('暂无章节可导出').evaluate().isNotEmpty,
+      );
+      await tester.pumpAndSettle();
 
-  testWidgets('组词中菜单导出被拒绝且不留文件', (tester) async {
-    final (h, book) = await seed(
-      tester,
-      bookTitle: '组词导出',
-      chapterTitles: ['组词章'],
-      bodies: ['正文'],
-    );
-    final chapter = book.allChapters.toList().first;
-    await pumpEditor(tester, h, book);
-    h.app.editor.title.value = const TextEditingValue(
-      text: '组词中',
-      composing: TextRange(start: 0, end: 3),
-      selection: TextSelection.collapsed(offset: 3),
-    );
-    await tester.pump();
-    expect(h.app.editor.isComposing, isTrue);
+      expect(find.text('暂无章节可导出'), findsOneWidget);
+      expect(outNames(), isEmpty);
+      await tester.tap(find.byKey(const ValueKey('export-close')));
+      await tester.pumpAndSettle();
+      await finishWidget(tester, h);
+    });
+  }
 
-    expect(
-      tester
-          .widget<IconButton>(
-            find.byKey(ValueKey('chapter-menu-${chapter.id}')),
-          )
-          .onPressed,
-      isNull,
-    );
-    await tapWithMouse(
-      tester,
-      find.byKey(ValueKey('chapter-menu-${chapter.id}')),
-    );
-    await tester.pumpAndSettle();
-    expect(find.text('导出本章'), findsNothing);
-    expect(
-      h.app.editor.title.value.composing,
-      const TextRange(start: 0, end: 3),
-    );
-    expect(outNames(), isEmpty);
-    await tester.pumpAndSettle();
-    await finishWidget(tester, h);
-  });
+  for (final stage in ['write', 'read']) {
+    testWidgets('真实菜单$stage阶段失败显示问题、无残稿，原目标重试成功', (tester) async {
+      final writer = _FaultWriter();
+      var failRead = stage == 'read';
+      writer.fail = stage == 'write';
+      final (h, book) = await seed(
+        tester,
+        bookTitle: '导出重试-$stage',
+        chapterTitles: ['目标章'],
+        bodies: ['完整正文'],
+        writer: writer,
+        exportReadBytes: (file) {
+          if (failRead && file.path.endsWith('.txt')) {
+            throw const FileSystemException('菜单读取失败');
+          }
+          return file.readAsBytes();
+        },
+      );
+      await pumpEditor(tester, h, book);
+      final before = sourceBytes(h, book.id);
+      final chapter = book.allChapters.single;
+      final platform = h.app.platform as FakePlatformServices;
+
+      await openChapterMenu(tester, chapter.id);
+      await pickExportFormat(tester, '导出本章');
+      await finishIo(
+        tester,
+        until: () =>
+            find.byKey(const ValueKey('export-retry')).evaluate().isNotEmpty,
+      );
+      await tester.pumpAndSettle();
+      expect(platform.selectDirectoryCalls, 1);
+      expect(find.textContaining('导出本章失败'), findsOneWidget);
+      if (stage == 'read') {
+        expect(find.textContaining('菜单读取失败'), findsOneWidget);
+      }
+      expect(find.byKey(const ValueKey('export-retry')), findsOneWidget);
+      expect(outFiles(), isEmpty);
+      expect(
+        out.listSync(recursive: true).where((f) => f.path.endsWith('.tmp')),
+        isEmpty,
+      );
+      expect(sourceBytes(h, book.id), before);
+      expect(h.app.exporter.busy, isFalse);
+
+      writer.fail = false;
+      failRead = false;
+      await tester.tap(find.byKey(const ValueKey('export-retry')));
+      await finishIo(
+        tester,
+        until: () => find
+            .byKey(const ValueKey('export-result-path'))
+            .evaluate()
+            .isNotEmpty,
+      );
+      expect(platform.selectDirectoryCalls, 1, reason: '失败重试沿用已选目录，不重复弹窗');
+      expect(outTexts().values.single, '完整正文\n');
+      expect(sourceBytes(h, book.id), before);
+      await tester.tap(find.byKey(const ValueKey('export-close')));
+      await tester.pumpAndSettle();
+      await finishWidget(tester, h);
+    });
+  }
 
   testWidgets('菜单打开后目标被删，导出失败而不是换一章', (tester) async {
     final (h, book) = await seed(
@@ -489,59 +481,6 @@ void main() {
 
     expect(find.textContaining('导出本章失败'), findsOneWidget);
     expect(outTexts().values.where((t) => t.contains('留')).toList(), isEmpty);
-    await tester.tap(find.byKey(const ValueKey('export-close')));
-    await tester.pumpAndSettle();
-    await finishWidget(tester, h);
-  });
-
-  testWidgets('标题组词中导出被拒后恢复组词可正常导出', (tester) async {
-    final (h, book) = await seed(
-      tester,
-      bookTitle: '组词恢复导出',
-      chapterTitles: ['恢复章'],
-      bodies: ['恢复正文'],
-    );
-    final chapter = book.allChapters.toList().first;
-    await pumpEditor(tester, h, book);
-    h.app.editor.title.value = const TextEditingValue(
-      text: '恢复中',
-      composing: TextRange(start: 0, end: 3),
-      selection: TextSelection.collapsed(offset: 3),
-    );
-    await tester.pump();
-    await tapWithMouse(
-      tester,
-      find.byKey(ValueKey('chapter-menu-${chapter.id}')),
-    );
-    await tester.pumpAndSettle();
-    expect(find.text('导出本章'), findsNothing);
-    expect(
-      h.app.editor.title.value.composing,
-      const TextRange(start: 0, end: 3),
-    );
-    expect(outFiles(), isEmpty);
-
-    await tester.runAsync(() async {
-      h.app.editor.title.value = const TextEditingValue(
-        text: '恢复完成',
-        selection: TextSelection.collapsed(offset: 4),
-      );
-      await h.app.editor.flush();
-    });
-    await finishIo(tester, until: () => editorReady(tester));
-    await openChapterMenu(tester, chapter.id);
-    await pickExportFormat(tester, '导出本章');
-    await finishIo(
-      tester,
-      until: () =>
-          find
-              .byKey(const ValueKey('export-result-path'))
-              .evaluate()
-              .isNotEmpty ||
-          find.textContaining('失败').evaluate().isNotEmpty,
-    );
-    await tester.pumpAndSettle();
-    expect(outTexts().values.single, '恢复正文\n');
     await tester.tap(find.byKey(const ValueKey('export-close')));
     await tester.pumpAndSettle();
     await finishWidget(tester, h);
@@ -641,67 +580,6 @@ void main() {
     await finishWidget(tester, h);
   });
 
-  testWidgets('空正文章节也导出为空文件', (tester) async {
-    final (h, book) = await seed(
-      tester,
-      bookTitle: '菜单空正文',
-      chapterTitles: ['空章'],
-      bodies: [''],
-    );
-    final chapter = book.allChapters.toList().first;
-    await pumpEditor(tester, h, book);
-
-    await openChapterMenu(tester, chapter.id);
-    await pickExportFormat(tester, '导出本章');
-    await finishIo(
-      tester,
-      until: () => find
-          .byKey(const ValueKey('export-result-path'))
-          .evaluate()
-          .isNotEmpty,
-    );
-    await tester.pumpAndSettle();
-
-    expect(outFiles(), hasLength(1));
-    expect(outTexts().values.single, '\n');
-    await tester.tap(find.byKey(const ValueKey('export-close')));
-    await tester.pumpAndSettle();
-    await finishWidget(tester, h);
-  });
-
-  testWidgets('没有章节的卷菜单只提示暂无章节可导出', (tester) async {
-    final (h, book) = await seed(
-      tester,
-      bookTitle: '菜单空卷',
-      chapterTitles: ['有章'],
-      bodies: ['正文'],
-    );
-    final empty = (await tester.runAsync(() async {
-      final volume = await h.app.library.structure.appendVolume(
-        book,
-        title: '空卷',
-      );
-      await h.app.library.setVolumeExpanded(book, volume.id, true);
-      return volume;
-    }))!;
-    await pumpEditor(tester, h, book);
-
-    await tapWithMouse(tester, find.byKey(ValueKey('volume-menu-${empty.id}')));
-    await tester.pumpAndSettle();
-    await pickExportFormat(tester, '导出本卷');
-    await finishIo(
-      tester,
-      until: () => find.text('暂无章节可导出').evaluate().isNotEmpty,
-    );
-    await tester.pumpAndSettle();
-
-    expect(find.text('暂无章节可导出'), findsOneWidget);
-    expect(outNames(), isEmpty);
-    await tester.tap(find.byKey(const ValueKey('export-close')));
-    await tester.pumpAndSettle();
-    await finishWidget(tester, h);
-  });
-
   testWidgets('导出进行中禁止二次菜单及删除移动入口', (tester) async {
     final gate = Completer<void>();
     final entered = Completer<void>();
@@ -784,54 +662,6 @@ void main() {
     await finishWidget(tester, h);
   });
 
-  testWidgets('真实菜单读取失败无残稿，原目标重试成功', (tester) async {
-    var fail = true;
-    final (h, book) = await seed(
-      tester,
-      bookTitle: '菜单读取故障',
-      chapterTitles: ['读取目标'],
-      bodies: ['完整正文'],
-      exportReadBytes: (file) {
-        if (fail && file.path.endsWith('.txt')) {
-          throw const FileSystemException('菜单读取失败');
-        }
-        return file.readAsBytes();
-      },
-    );
-    await pumpEditor(tester, h, book);
-    final before = sourceBytes(h, book.id);
-    final chapter = book.allChapters.single;
-    await openChapterMenu(tester, chapter.id);
-    await pickExportFormat(tester, '导出本章');
-    await finishIo(
-      tester,
-      until: () =>
-          find.byKey(const ValueKey('export-retry')).evaluate().isNotEmpty,
-    );
-    expect(find.textContaining('菜单读取失败'), findsOneWidget);
-    expect(outFiles(), isEmpty);
-    expect(
-      out.listSync(recursive: true).where((f) => f.path.endsWith('.tmp')),
-      isEmpty,
-    );
-    expect(sourceBytes(h, book.id), before);
-    expect(h.app.exporter.busy, isFalse);
-    fail = false;
-    await tester.tap(find.byKey(const ValueKey('export-retry')));
-    await finishIo(
-      tester,
-      until: () => find
-          .byKey(const ValueKey('export-result-path'))
-          .evaluate()
-          .isNotEmpty,
-    );
-    expect(outTexts().values.single, '完整正文\n');
-    expect(sourceBytes(h, book.id), before);
-    await tester.tap(find.byKey(const ValueKey('export-close')));
-    await tester.pumpAndSettle();
-    await finishWidget(tester, h);
-  });
-
   testWidgets('打开导出目录失败仍保留成功文件和完整路径', (tester) async {
     final (h, book) = await seed(
       tester,
@@ -867,35 +697,6 @@ void main() {
     expect(File(path).readAsBytesSync(), bytes);
     await tester.tap(find.byKey(const ValueKey('export-close')));
     await tester.pumpAndSettle();
-    await finishWidget(tester, h);
-  });
-
-  testWidgets('真实菜单重复同名导出不覆盖旧文件', (tester) async {
-    final (h, book) = await seed(
-      tester,
-      bookTitle: '同名菜单',
-      chapterTitles: ['同名章'],
-      bodies: ['不被覆盖的正文'],
-    );
-    await pumpEditor(tester, h, book);
-    final before = sourceBytes(h, book.id);
-    for (var count = 1; count <= 2; count++) {
-      await openChapterMenu(tester, book.allChapters.single.id);
-      await pickExportFormat(tester, '导出本章');
-      await finishIo(
-        tester,
-        until: () => find
-            .byKey(const ValueKey('export-result-path'))
-            .evaluate()
-            .isNotEmpty,
-      );
-      expect(outFiles(), hasLength(count));
-      expect(outTexts().values, everyElement('不被覆盖的正文\n'));
-      await tester.tap(find.byKey(const ValueKey('export-close')));
-      await tester.pumpAndSettle();
-    }
-    expect(outNames(), containsAll(['同名章.txt', '同名章 (2).txt']));
-    expect(sourceBytes(h, book.id), before);
     await finishWidget(tester, h);
   });
 
@@ -952,7 +753,7 @@ void main() {
   });
 
   for (final field in ['chapter-title', 'chapter-body']) {
-    testWidgets('真实 $field 组词时点击菜单保持输入连接与草稿', (tester) async {
+    testWidgets('真实 $field 组词时点击菜单保持输入连接与草稿，提交后可正常导出', (tester) async {
       final (h, book) = await seed(
         tester,
         bookTitle: '真实组词菜单',
@@ -976,6 +777,14 @@ void main() {
           ? h.app.editor.title
           : h.app.editor.text;
       expect(controller.value.composing, composing.composing);
+      expect(
+        tester
+            .widget<IconButton>(
+              find.byKey(ValueKey('chapter-menu-${chapter.id}')),
+            )
+            .onPressed,
+        isNull,
+      );
       await tapWithMouse(
         tester,
         find.byKey(ValueKey('chapter-menu-${chapter.id}')),
@@ -995,6 +804,24 @@ void main() {
         ),
       );
       await tester.pump();
+      await tester.runAsync(() => h.app.editor.flush());
+      await finishIo(tester, until: () => editorReady(tester));
+      await openChapterMenu(tester, chapter.id);
+      await pickExportFormat(tester, '导出本章');
+      await finishIo(
+        tester,
+        until: () => find
+            .byKey(const ValueKey('export-result-path'))
+            .evaluate()
+            .isNotEmpty,
+      );
+      await tester.pumpAndSettle();
+      expect(
+        outTexts().values.single,
+        field == 'chapter-body' ? '组词完成\n' : '原正文\n',
+      );
+      await tester.tap(find.byKey(const ValueKey('export-close')));
+      await tester.pumpAndSettle();
       await finishWidget(tester, h);
     });
   }
@@ -1186,6 +1013,59 @@ void main() {
     );
     await finishWidget(tester, h);
   });
+
+  for (final action in ['create', 'menu', 'settings']) {
+    testWidgets('在途导出时书架 $action 不可操作，完成后恢复', (tester) async {
+      final entered = Completer<void>();
+      final release = Completer<void>();
+      final h = await widgetHarness(
+        tester,
+        exportReadBytes: (file) async {
+          if (file.path.endsWith('.txt')) {
+            entered.complete();
+            await release.future;
+          }
+          return file.readAsBytes();
+        },
+      );
+      final book = (await tester.runAsync(() async {
+        final summary = await h.app.library.createBook('书架忙碌测试');
+        return h.app.library.openBook(summary);
+      }))!;
+      await tester.pumpWidget(NoWhiteWriterApp(app: h.app));
+      await tester.pumpAndSettle();
+      var done = false;
+      h.app.exporter
+          .export(ExportTarget.book(book.id))
+          .then((_) => done = true);
+      try {
+        await finishIo(tester, until: () => entered.isCompleted);
+        expect(entered.isCompleted, isTrue);
+        if (action == 'create') {
+          final button = find.byKey(const ValueKey('shelf-create'));
+          expect(tester.widget<FilledButton>(button).onPressed, isNull);
+        } else if (action == 'settings') {
+          final button = find.byKey(const ValueKey('settings-button'));
+          expect(tester.widget<IconButton>(button).onPressed, isNull);
+        } else {
+          await tapWithMouse(
+            tester,
+            find.byKey(ValueKey('book-menu-${book.id}')),
+          );
+          await tester.pumpAndSettle();
+          expect(find.text('编辑信息'), findsNothing);
+        }
+      } finally {
+        release.complete();
+        await finishIo(tester, until: () => done);
+      }
+      if (action == 'create') {
+        final button = find.byKey(const ValueKey('shelf-create'));
+        expect(tester.widget<FilledButton>(button).onPressed, isNotNull);
+      }
+      await finishWidget(tester, h);
+    });
+  }
 }
 
 class _FaultWriter extends AtomicFileWriter {

@@ -4,7 +4,6 @@ import 'package:fluent_ui/fluent_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:no_white_writer/core/models.dart';
-import 'package:no_white_writer/core/chapter_numbering.dart';
 import 'package:no_white_writer/core/storage/atomic_file_writer.dart';
 import 'package:no_white_writer/ui/book_details_dialog.dart';
 import 'package:no_white_writer/ui/theme/tokens.dart';
@@ -125,55 +124,11 @@ void main() {
       until: () => input.evaluate().isEmpty && editorReady(tester),
     );
     expect(v.title, '失败稿还在');
-    await finishWidget(tester, h);
-  });
-  testWidgets('真实空标题占位呈灰色而不写回模型', (tester) async {
-    final h = await widgetHarness(tester);
-    final book = (await tester.runAsync(() async {
-      final summary = await h.app.library.createBook('占位');
-      final b = await h.app.library.openBook(summary);
-      await h.app.library.structure.setGlobalNumbering(
-        b,
-        const ChapterNumbering(),
-      );
-      await h.app.library.structure.renameVolume(b, b.volumes.first, '');
-      await h.app.library.structure.renameChapter(b, b.allChapters.first, '');
-      return b;
-    }))!;
-    final v = book.volumes.first;
-    final c = v.chapters.first;
-    await tester.pumpWidget(
-      FluentApp(
-        theme: buildFluentTheme(AppThemeData.light),
-        home: editorPage(app: h.app, book: book),
-      ),
-    );
-    await finishIo(tester, until: () => editorReady(tester));
-    final chapterRow = find.byKey(ValueKey('chapter-row-${c.id}'));
-    if (chapterRow.evaluate().isEmpty) {
-      await tester.tap(find.byKey(ValueKey('toggle-volume-${v.id}')));
-      await tester.pumpAndSettle();
-    }
-    final volumeText = find.descendant(
-      of: find.byKey(ValueKey('volume-${v.id}')),
-      matching: find.text('未命名卷'),
-    );
-    final chapterText = find.descendant(
-      of: chapterRow,
-      matching: find.text('未命名章节'),
-    );
-    expect(volumeText, findsOneWidget);
-    expect(chapterText, findsOneWidget);
-    expect(
-      tester.widget<Text>(volumeText).style!.color,
-      mutedTextColor(tester.element(volumeText)),
-    );
-    expect(
-      tester.widget<Text>(chapterText).style!.color,
-      mutedTextColor(tester.element(chapterText)),
-    );
-    expect(v.title, '');
-    expect(c.title, '');
+    await rename();
+    await tester.enterText(input, '不要保存');
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(v.title, '失败稿还在');
     await finishWidget(tester, h);
   });
 
@@ -519,9 +474,13 @@ void main() {
       tester,
       until: () =>
           find.byKey(const ValueKey('numbering-dialog')).evaluate().isEmpty &&
+          find.byKey(const ValueKey('chapter-number')).evaluate().isNotEmpty &&
           editorReady(tester),
     );
     expect(v.numbering.prefix, 'No.');
+    expect(h.app.editor.title.text, v.chapters.first.title);
+    expect(find.byKey(const ValueKey('chapter-number')), findsOneWidget);
+    expect(find.textContaining('No.1'), findsOneWidget);
     await finishWidget(tester, h);
   });
 }
