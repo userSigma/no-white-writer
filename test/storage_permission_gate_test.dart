@@ -14,6 +14,17 @@ import 'package:no_white_writer/ui/storage_permission_screen.dart';
 import 'support/fake_platform.dart';
 
 void main() {
+  void simulateBackgroundAndResume(WidgetTester tester) {
+    // Follows Flutter's AppLifecycleListener transition state machine so
+    // onResume genuinely fires on every call (not dropped as resumed -> resumed).
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+  }
+
   ({Directory root, Directory docs, FakePlatformServices platform})
   makeAndroidPlatform({bool granted = false}) {
     final Directory temp = Directory.systemTemp.createTempSync(
@@ -128,21 +139,27 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // Simulate user granting permission in Android system settings.
-        env.platform.storagePermissionGranted = true;
-        tester.binding.handleAppLifecycleStateChanged(
-          AppLifecycleState.resumed,
-        );
+        // Returning while still ungranted rechecks once without calling onGranted.
+        simulateBackgroundAndResume(tester);
         await tester.pumpAndSettle();
 
+        expect(env.platform.hasStoragePermissionCalls, 1);
+        expect(grantedCount, 0);
+
+        // Simulate user granting permission in Android system settings and returning.
+        env.platform.storagePermissionGranted = true;
+        simulateBackgroundAndResume(tester);
+        await tester.pumpAndSettle();
+
+        expect(env.platform.hasStoragePermissionCalls, 2);
         expect(grantedCount, 1);
 
-        // A second resume event must NOT fire onGranted again.
-        tester.binding.handleAppLifecycleStateChanged(
-          AppLifecycleState.resumed,
-        );
+        // Another genuine background -> resume transition must NOT fire onGranted
+        // again or make redundant permission checks once already granted.
+        simulateBackgroundAndResume(tester);
         await tester.pumpAndSettle();
 
+        expect(env.platform.hasStoragePermissionCalls, 2);
         expect(grantedCount, 1);
       },
     );
@@ -174,17 +191,18 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(env.platform.requestStoragePermissionCalls, 1);
+        expect(env.platform.hasStoragePermissionCalls, 1);
         expect(grantedCount, 1);
         expect(
           find.byKey(const ValueKey('storage-permission-denied')),
           findsNothing,
         );
 
-        // Subsequent resume should not trigger a duplicate callback.
-        tester.binding.handleAppLifecycleStateChanged(
-          AppLifecycleState.resumed,
-        );
+        // Subsequent background -> resume must not trigger a duplicate callback
+        // or redundant permission check.
+        simulateBackgroundAndResume(tester);
         await tester.pumpAndSettle();
+        expect(env.platform.hasStoragePermissionCalls, 1);
         expect(grantedCount, 1);
       },
     );
@@ -298,9 +316,7 @@ void main() {
         await tester.pumpAndSettle();
 
         env.platform.storagePermissionGranted = true;
-        tester.binding.handleAppLifecycleStateChanged(
-          AppLifecycleState.resumed,
-        );
+        simulateBackgroundAndResume(tester);
         await tester.pumpAndSettle();
 
         expect(continueCalls, 1);
