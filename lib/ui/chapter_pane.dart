@@ -30,6 +30,8 @@ class ChapterPane extends StatefulWidget {
     this.exporter,
     this.selectDirectory,
     this.fallbackExportDirectory,
+    this.resolveDirectDirectory,
+    this.shareFile,
     this.revealPath,
   });
   final WorkspaceController workspace;
@@ -46,6 +48,12 @@ class ChapterPane extends StatefulWidget {
 
   /// 尚无历史导出目录时的初始目录回退路径。
   final String? fallbackExportDirectory;
+
+  /// 移动端直存导出目录解析回调；非空时跳过目录选择器。
+  final Future<String> Function()? resolveDirectDirectory;
+
+  /// 移动端系统分享回调。
+  final Future<bool> Function(String path)? shareFile;
 
   /// 打开导出文件所在目录（由页面注入平台能力）。
   final Future<bool> Function(String path)? revealPath;
@@ -73,6 +81,8 @@ class _ChapterPaneState extends State<ChapterPane> {
     exporter: widget.exporter,
     selectDirectory: widget.selectDirectory,
     fallbackExportDirectory: widget.fallbackExportDirectory,
+    resolveDirectDirectory: widget.resolveDirectDirectory,
+    shareFile: widget.shareFile,
     revealPath: widget.revealPath,
     onCreated: widget.onCreated,
     onChapterMenuDismissed: _clearContextChapter,

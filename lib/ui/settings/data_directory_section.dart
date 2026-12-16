@@ -346,10 +346,12 @@ class DataDirectorySection extends StatelessWidget {
     super.key,
     required this.draft,
     required this.paths,
+    this.supportsOpenDirectory = true,
   });
 
   final DataDirectoryDraft draft;
   final AppPaths paths;
+  final bool supportsOpenDirectory;
 
   Future<void> _copyPath(BuildContext context) async {
     if (draft.working || draft.path.text.isEmpty) return;
@@ -418,13 +420,14 @@ class DataDirectorySection extends StatelessWidget {
                     : () => unawaited(_copyPath(context)),
                 child: Text(t(context, 'settings.dataDir.copy')),
               ),
-              Button(
-                key: const ValueKey('settings-open-data-path'),
-                onPressed: draft.working
-                    ? null
-                    : () => unawaited(draft.openDirectory(context)),
-                child: Text(t(context, 'settings.dataDir.open')),
-              ),
+              if (supportsOpenDirectory)
+                Button(
+                  key: const ValueKey('settings-open-data-path'),
+                  onPressed: draft.working
+                      ? null
+                      : () => unawaited(draft.openDirectory(context)),
+                  child: Text(t(context, 'settings.dataDir.open')),
+                ),
               Button(
                 key: const ValueKey('settings-data-reset'),
                 onPressed: draft.working

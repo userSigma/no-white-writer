@@ -321,16 +321,24 @@ class _ShelfPageState extends State<ShelfPage>
     }
   }
 
-  Future<void> _exportBook(String bookId, ExportFormat format) =>
+  Future<void> _exportBook(BookSummary summary, ExportFormat format) =>
       runInteractiveExport(
         context: context,
         exporter: widget.exporter,
-        buildTarget: () => ExportTarget.book(bookId, format: format),
+        buildTarget: () => ExportTarget.book(summary.id, format: format),
         label: t(context, 'book.export'),
         format: format,
         selectDirectory: widget.platform.selectDirectory,
         fallbackDirectory: widget.paths.documentsRoot.path,
-        revealPath: widget.platform.revealInFileManager,
+        resolveDirectDirectory: widget.platform.usesDirectExport
+            ? () async => (await widget.platform.exportDefaultRoot()).path
+            : null,
+        shareFile: widget.platform.supportsShareFile
+            ? (path) => widget.platform.shareFile(path, subject: summary.title)
+            : null,
+        revealPath: widget.platform.supportsRevealInFileManager
+            ? widget.platform.revealInFileManager
+            : null,
       );
 
   Future<void> _menu(
@@ -339,7 +347,6 @@ class _ShelfPageState extends State<ShelfPage>
     bool keyboardInvoked = false,
   }) async {
     if (_opening || _creating || _managing || widget.exporter.busy) return;
-    final bookId = summary.id;
     final action = await showContextMenu(context, position, [
       const MenuAction('open', '打开'),
       const MenuAction('edit', '编辑信息'),
@@ -349,7 +356,7 @@ class _ShelfPageState extends State<ShelfPage>
     if (!mounted) return;
     final exportFormat = parseExportMenuAction(action);
     if (exportFormat != null) {
-      await _exportBook(bookId, exportFormat);
+      await _exportBook(summary, exportFormat);
       return;
     }
     switch (action) {

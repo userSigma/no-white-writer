@@ -32,19 +32,21 @@ ExportFormat? parseExportMenuAction(
   return null;
 }
 
-/// 书／卷／章共用的交互式导出流程：先调系统目录选择对话框，再执行严格快照导出并展示结果。
+/// 书／卷／章共用的交互式导出流程：桌面端先调系统目录选择对话框，移动端直存默认导出目录，再执行严格快照导出并展示结果。
 ///
 /// - 用户在目录对话框中取消时静默结束，不弹错误也不写文件；
 /// - 写盘/读盘失败点击「重试」沿用本次已选目录，无需重复弹窗选目录；
-/// - 目录选择器本身异常点击「重试」会重新打开目录选择对话框。
+/// - 目录解析/选择器本身异常点击「重试」会重新解析或打开目录选择对话框。
 Future<void> runInteractiveExport({
   required BuildContext context,
   required ExportController exporter,
   required ExportTarget Function() buildTarget,
   required String label,
   required ExportFormat format,
-  required Future<String?> Function({String? initialDirectory}) selectDirectory,
+  Future<String?> Function({String? initialDirectory})? selectDirectory,
   required String? fallbackDirectory,
+  Future<String> Function()? resolveDirectDirectory,
+  Future<bool> Function(String path)? shareFile,
   Future<bool> Function(String path)? revealPath,
   String? preselectedDirectory,
 }) async {
@@ -62,10 +64,17 @@ Future<void> runInteractiveExport({
   String? targetDir = preselectedDirectory;
   if (targetDir == null) {
     try {
-      targetDir = await exporter.pickOutputDirectory(
-        selectDirectory,
-        fallbackDirectory: fallbackDirectory,
-      );
+      if (resolveDirectDirectory != null) {
+        final String resolved = (await resolveDirectDirectory()).trim();
+        targetDir = resolved.isEmpty ? null : resolved;
+      } else if (selectDirectory != null) {
+        targetDir = await exporter.pickOutputDirectory(
+          selectDirectory,
+          fallbackDirectory: fallbackDirectory,
+        );
+      } else {
+        return;
+      }
     } catch (error) {
       if (!context.mounted) return;
       await showExportNotice(
@@ -85,6 +94,8 @@ Future<void> runInteractiveExport({
                 format: format,
                 selectDirectory: selectDirectory,
                 fallbackDirectory: fallbackDirectory,
+                resolveDirectDirectory: resolveDirectDirectory,
+                shareFile: shareFile,
                 revealPath: revealPath,
               ),
             );
@@ -113,6 +124,7 @@ Future<void> runInteractiveExport({
     }
     final String dir = file.parent.path;
     final String openDirFailed = t(context, 'export.openDir.failed');
+    final String shareFailedLabel = t(context, 'export.share');
     final String doneBodyKey = switch (format) {
       ExportFormat.txt => 'export.done.body.txt',
       ExportFormat.epub => 'export.done.body.epub',
@@ -122,6 +134,13 @@ Future<void> runInteractiveExport({
       title: t(context, 'export.done.title', <String, String>{'label': label}),
       message: t(context, doneBodyKey),
       filePath: file.path,
+      shareFile: shareFile == null
+          ? null
+          : (filePath) async {
+              if (!await shareFile(filePath)) {
+                throw StateError(shareFailedLabel);
+              }
+            },
       openDirectory: revealPath == null
           ? null
           : (_) async {
@@ -149,6 +168,8 @@ Future<void> runInteractiveExport({
               format: format,
               selectDirectory: selectDirectory,
               fallbackDirectory: fallbackDirectory,
+              resolveDirectDirectory: resolveDirectDirectory,
+              shareFile: shareFile,
               revealPath: revealPath,
               preselectedDirectory: chosenDir,
             ),

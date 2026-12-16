@@ -1,14 +1,16 @@
 import 'package:fluent_ui/fluent_ui.dart';
 
+import '../core/i18n/i18n.dart';
 import 'theme/tokens.dart';
 
-/// 只呈现导出结果，不做任何文件 IO；打开目录由调用方注入。
+/// 只呈现导出结果，不做任何文件 IO；打开目录与分享文件由调用方注入。
 Future<void> showExportNotice(
   BuildContext context, {
   required String title,
   String? message,
   String? filePath,
   Future<void> Function(String path)? openDirectory,
+  Future<void> Function(String path)? shareFile,
   VoidCallback? onRetry,
 }) => showDialog<void>(
   context: context,
@@ -17,6 +19,7 @@ Future<void> showExportNotice(
     message: message,
     filePath: filePath,
     openDirectory: openDirectory,
+    shareFile: shareFile,
     onRetry: onRetry,
   ),
 );
@@ -27,12 +30,14 @@ class _ExportNoticeDialog extends StatefulWidget {
     this.message,
     this.filePath,
     this.openDirectory,
+    this.shareFile,
     this.onRetry,
   });
   final String title;
   final String? message;
   final String? filePath;
   final Future<void> Function(String path)? openDirectory;
+  final Future<void> Function(String path)? shareFile;
   final VoidCallback? onRetry;
 
   @override
@@ -42,6 +47,8 @@ class _ExportNoticeDialog extends StatefulWidget {
 class _ExportNoticeDialogState extends State<_ExportNoticeDialog> {
   String? _openError;
   bool _opening = false;
+  String? _shareError;
+  bool _sharing = false;
 
   Future<void> _open() async {
     final path = widget.filePath;
@@ -57,11 +64,29 @@ class _ExportNoticeDialogState extends State<_ExportNoticeDialog> {
     }
   }
 
+  Future<void> _share() async {
+    final path = widget.filePath;
+    final share = widget.shareFile;
+    if (path == null || share == null || _sharing) return;
+    setState(() {
+      _sharing = true;
+      _shareError = null;
+    });
+    try {
+      await share(path);
+    } catch (error) {
+      if (mounted) setState(() => _shareError = '$error');
+    } finally {
+      if (mounted) setState(() => _sharing = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final message = widget.message;
     final path = widget.filePath;
     final openError = _openError;
+    final shareError = _shareError;
     final retry = widget.onRetry;
     return ContentDialog(
       title: Text(widget.title),
@@ -95,9 +120,28 @@ class _ExportNoticeDialogState extends State<_ExportNoticeDialog> {
               style: TextStyle(fontSize: 12, color: dangerColor(context)),
             ),
           ],
+          if (shareError != null) ...[
+            const SizedBox(height: 8),
+            Semantics(
+              liveRegion: true,
+              child: Text(
+                t(context, 'export.shareFailed', <String, String>{
+                  'error': shareError,
+                }),
+                key: const ValueKey('export-share-error'),
+                style: TextStyle(fontSize: 12, color: dangerColor(context)),
+              ),
+            ),
+          ],
         ],
       ),
       actions: [
+        if (path != null && widget.shareFile != null)
+          Button(
+            key: const ValueKey('export-share-file'),
+            onPressed: _sharing ? null : _share,
+            child: Text(t(context, 'export.share')),
+          ),
         if (path != null && widget.openDirectory != null)
           Button(
             key: const ValueKey('export-open-directory'),

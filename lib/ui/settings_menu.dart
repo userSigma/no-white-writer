@@ -1,16 +1,19 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:fluent_ui/fluent_ui.dart';
 import 'package:flutter/services.dart';
 
 import '../core/i18n/i18n.dart';
 import '../core/models.dart';
+import '../core/platform/path_utils.dart';
 import '../core/platform/platform_services.dart';
 import '../core/storage/app_paths.dart';
 import '../state/editor_controller.dart';
 import '../state/export_controller.dart';
 import '../state/settings_controller.dart';
 import '../state/ui_operation_guards.dart';
+import 'android_directory_picker_dialog.dart';
 import 'app_notice.dart';
 import 'breakpoints.dart';
 import 'motion.dart';
@@ -199,7 +202,9 @@ class _SettingsDialogState extends State<_SettingsDialog> {
       settings: widget.settings,
       paths: widget.paths,
       configRoot: widget.platform.configRoot,
-      selectDirectory: widget.platform.selectDirectory,
+      selectDirectory: widget.platform.isMobile
+          ? _selectAndroidDirectory
+          : widget.platform.selectDirectory,
       revealDirectory: widget.platform.revealInFileManager,
       onModalChanged: (value) {
         if (mounted) setState(() => _confirming = value);
@@ -226,7 +231,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
     return KeyEventResult.handled;
   }
 
-  void _notice(String? text, {bool error = false}) {
+  void _notice(String? text, {bool error = false, InfoBarSeverity? severity}) {
     if (!mounted) return;
     final AppNoticeController? notices =
         widget.notices ?? AppNoticeScope.readOf(context);
@@ -238,7 +243,8 @@ class _SettingsDialogState extends State<_SettingsDialog> {
       slot: 'settings-notice',
       barKey: const ValueKey('settings-notice'),
       title: text,
-      severity: error ? InfoBarSeverity.error : InfoBarSeverity.success,
+      severity:
+          severity ?? (error ? InfoBarSeverity.error : InfoBarSeverity.success),
       autoDismiss: true,
     );
   }
@@ -289,6 +295,31 @@ class _SettingsDialogState extends State<_SettingsDialog> {
     }
   }
 
+  Future<Directory> _androidStorageRoot() async {
+    final Directory docs = await widget.platform.documentsRoot();
+    final Directory parent = docs.parent;
+    if (parent.path != docs.path && await parent.exists()) {
+      return parent;
+    }
+    return docs;
+  }
+
+  Future<String?> _selectAndroidDirectory({String? initialDirectory}) async {
+    if (!mounted) return null;
+    setState(() => _confirming = true);
+    try {
+      final Directory root = await _androidStorageRoot();
+      if (!mounted) return null;
+      return await showAndroidDirectoryPicker(
+        context,
+        rootDirectory: root,
+        initialDirectory: initialDirectory,
+      );
+    } finally {
+      if (mounted) setState(() => _confirming = false);
+    }
+  }
+
   Future<void> _openSystemDirectory(String directory) async {
     if (_working) return;
     _openingSystemDir = true;
@@ -309,6 +340,87 @@ class _SettingsDialogState extends State<_SettingsDialog> {
     } finally {
       _openingSystemDir = false;
       _refresh();
+    }
+  }
+
+  Future<void> _shareLatestLog() async {
+    if (_working) return;
+    _openingSystemDir = true;
+    _refresh();
+    try {
+      final Directory logsDir = Directory(widget.paths.logsDir);
+      final List<({File file, DateTime modified})> preferred =
+          <({File file, DateTime modified})>[];
+      final List<({File file, DateTime modified})> fallback =
+          <({File file, DateTime modified})>[];
+      if (await logsDir.exists()) {
+        await for (final FileSystemEntity entity in logsDir.list(
+          followLinks: false,
+        )) {
+          if (entity is! File) continue;
+          try {
+            final DateTime modified = await entity.lastModified();
+            final String lower = entity.path.toLowerCase();
+            if (lower.endsWith('.log') || lower.endsWith('.txt')) {
+              preferred.add((file: entity, modified: modified));
+            } else {
+              fallback.add((file: entity, modified: modified));
+            }
+          } on FileSystemException {
+            continue;
+          }
+        }
+      }
+      final List<({File file, DateTime modified})> candidates =
+          preferred.isNotEmpty ? preferred : fallback;
+      if (candidates.isEmpty) {
+        if (mounted) {
+          _notice(
+            t(context, 'settings.logsEmpty'),
+            severity: InfoBarSeverity.warning,
+          );
+        }
+        return;
+      }
+      candidates.sort((a, b) {
+        final int byTime = b.modified.compareTo(a.modified);
+        if (byTime != 0) return byTime;
+        return b.file.path.compareTo(a.file.path);
+      });
+      final File latest = candidates.first.file;
+      final bool shared = await widget.platform.shareFile(
+        latest.path,
+        mimeType: 'text/plain',
+        subject: fileNameOf(latest.path),
+      );
+      if (!shared && mounted) {
+        _notice(
+          t(context, 'export.shareFailed', <String, String>{
+            'error': t(context, 'settings.logsShare'),
+          }),
+          error: true,
+        );
+      }
+    } catch (error) {
+      if (mounted) {
+        _notice(
+          t(context, 'export.shareFailed', <String, String>{'error': '$error'}),
+          error: true,
+        );
+      }
+    } finally {
+      _openingSystemDir = false;
+      _refresh();
+    }
+  }
+
+  Future<void> _copyLogsPath() async {
+    if (_working || widget.paths.logsDir.isEmpty) return;
+    try {
+      await Clipboard.setData(ClipboardData(text: widget.paths.logsDir));
+      if (mounted) _notice(t(context, 'settings.dataDir.copied'));
+    } catch (error) {
+      if (mounted) _notice('$error', error: true);
     }
   }
 
@@ -686,11 +798,20 @@ class _SettingsDialogState extends State<_SettingsDialog> {
       ),
     ],
     SettingsCategory.files => <Widget>[
-      DataDirectorySection(draft: _dataDirectory, paths: widget.paths),
+      DataDirectorySection(
+        draft: _dataDirectory,
+        paths: widget.paths,
+        supportsOpenDirectory: widget.platform.supportsRevealInFileManager,
+      ),
       SystemDirectoriesSection(
         paths: widget.paths,
         disabled: _working,
+        supportsOpenDirectory: widget.platform.supportsRevealInFileManager,
         onOpenDirectory: _openSystemDirectory,
+        onShareLatestLog: widget.platform.supportsShareFile
+            ? _shareLatestLog
+            : null,
+        onCopyLogsPath: _copyLogsPath,
       ),
     ],
     SettingsCategory.about => <Widget>[AboutSection(platform: widget.platform)],

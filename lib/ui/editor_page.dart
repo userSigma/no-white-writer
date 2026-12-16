@@ -527,7 +527,18 @@ class _EditorPageState extends State<EditorPage> {
             exporter: widget.exporter,
             selectDirectory: widget.platform.selectDirectory,
             fallbackExportDirectory: widget.paths.documentsRoot.path,
-            revealPath: widget.platform.revealInFileManager,
+            resolveDirectDirectory: widget.platform.usesDirectExport
+                ? () async => (await widget.platform.exportDefaultRoot()).path
+                : null,
+            shareFile: widget.platform.supportsShareFile
+                ? (path) => widget.platform.shareFile(
+                    path,
+                    subject: workspace.book.title,
+                  )
+                : null,
+            revealPath: widget.platform.supportsRevealInFileManager
+                ? widget.platform.revealInFileManager
+                : null,
           ),
         ),
         if (!compact) _footer(context),

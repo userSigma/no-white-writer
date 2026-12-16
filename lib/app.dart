@@ -84,13 +84,14 @@ class _NoWhiteWriterAppState extends State<NoWhiteWriterApp> {
             title: const Text('出现异常，已记录错误日志'),
             content: const Text('错误详情已写入本地日志目录，可打开目录查看。'),
             actions: <Widget>[
-              Button(
-                key: const ValueKey('app-error-open-logs'),
-                onPressed: () => unawaited(
-                  app.platform.revealInFileManager(app.paths.logsDir),
+              if (app.platform.supportsRevealInFileManager)
+                Button(
+                  key: const ValueKey('app-error-open-logs'),
+                  onPressed: () => unawaited(
+                    app.platform.revealInFileManager(app.paths.logsDir),
+                  ),
+                  child: const Text('打开日志目录'),
                 ),
-                child: const Text('打开日志目录'),
-              ),
               FilledButton(
                 key: const ValueKey('app-error-dismiss'),
                 onPressed: () {
