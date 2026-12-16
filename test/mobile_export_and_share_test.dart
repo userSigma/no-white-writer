@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:fluent_ui/fluent_ui.dart';
@@ -21,6 +22,7 @@ import 'package:no_white_writer/state/editor_controller.dart';
 import 'package:no_white_writer/state/export_controller.dart';
 import 'package:no_white_writer/state/library_controller.dart';
 import 'package:no_white_writer/state/settings_controller.dart';
+import 'package:no_white_writer/ui/export_actions.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
 import 'support/app_harness.dart';
@@ -291,8 +293,124 @@ void main() {
             .isNotEmpty,
       );
       expect(find.byKey(const ValueKey('export-share-error')), findsOneWidget);
+      final String shareErrorText = tester
+          .widget<Text>(find.byKey(const ValueKey('export-share-error')))
+          .data!;
+      expect(shareErrorText, contains('分享文件失败'));
+      expect(shareErrorText, isNot(contains('Bad state')));
       expect(find.byKey(const ValueKey('export-result-path')), findsOneWidget);
 
+      await tester.tap(find.byKey(const ValueKey('export-close')));
+      await tester.pumpAndSettle();
+      await finishWidget(tester, h);
+    });
+
+    testWidgets('直存目录解析期间锁定导出忙碌状态拦截并发，且空路径展示可重试错误提示', (tester) async {
+      final h = await widgetHarness(tester);
+      final downloadsExport = Directory(
+        pathJoin(pathJoin(h.root.path, 'Download'), '不白写作'),
+      );
+      final BookSummary summary = (await tester.runAsync(() async {
+        final s = await h.app.library.createBook('直存并发与空路径书');
+        final book = await h.app.library.openBook(s);
+        final volume = book.volumes.first;
+        final chapter = volume.chapters.first;
+        await h.app.chapterStore.writeText(
+          book.id,
+          volume.id,
+          chapter.id,
+          '测试正文',
+        );
+        return s;
+      }))!;
+
+      late BuildContext pageContext;
+      await tester.pumpWidget(
+        NoWhiteWriterApp(
+          app: h.app,
+          home: Builder(
+            builder: (context) {
+              pageContext = context;
+              return const SizedBox.expand();
+            },
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // 1. 解析期间 exporter.busy == true，并发导出被拦截并提示忙碌
+      final Completer<String> dirCompleter = Completer<String>();
+      final Future<void> firstExport = runInteractiveExport(
+        context: pageContext,
+        exporter: h.app.exporter,
+        buildTarget: () => ExportTarget.book(summary.id),
+        label: '导出本书',
+        format: ExportFormat.txt,
+        fallbackDirectory: h.app.paths.documentsRoot.path,
+        resolveDirectDirectory: () => dirCompleter.future,
+      );
+      await tester.pump();
+      expect(h.app.exporter.busy, isTrue);
+
+      final Future<void> concurrentExport = runInteractiveExport(
+        context: pageContext,
+        exporter: h.app.exporter,
+        buildTarget: () => ExportTarget.book(summary.id),
+        label: '导出本书',
+        format: ExportFormat.txt,
+        fallbackDirectory: h.app.paths.documentsRoot.path,
+        resolveDirectDirectory: () async => downloadsExport.path,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('正在导出，请稍候。'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('export-close')));
+      await tester.pumpAndSettle();
+      await concurrentExport;
+
+      dirCompleter.complete(downloadsExport.path);
+      await finishIo(
+        tester,
+        until: () => find
+            .byKey(const ValueKey('export-result-path'))
+            .evaluate()
+            .isNotEmpty,
+      );
+      await tester.tap(find.byKey(const ValueKey('export-close')));
+      await tester.pumpAndSettle();
+      await firstExport;
+      expect(h.app.exporter.busy, isFalse);
+
+      // 2. 空路径触发可重试错误，修复路径后点击重试成功落盘
+      String nextDirectPath = '   ';
+      unawaited(
+        runInteractiveExport(
+          context: pageContext,
+          exporter: h.app.exporter,
+          buildTarget: () => ExportTarget.book(summary.id),
+          label: '导出本书',
+          format: ExportFormat.txt,
+          fallbackDirectory: h.app.paths.documentsRoot.path,
+          resolveDirectDirectory: () async => nextDirectPath,
+        ),
+      );
+      await finishIo(
+        tester,
+        until: () =>
+            find.byKey(const ValueKey('export-retry')).evaluate().isNotEmpty,
+      );
+      expect(find.textContaining('导出本书失败'), findsOneWidget);
+      expect(find.byKey(const ValueKey('export-retry')), findsOneWidget);
+
+      nextDirectPath = downloadsExport.path;
+      await tester.tap(find.byKey(const ValueKey('export-retry')));
+      await finishIo(
+        tester,
+        until: () => find
+            .byKey(const ValueKey('export-result-path'))
+            .evaluate()
+            .isNotEmpty,
+      );
+      expect(find.byKey(const ValueKey('export-result-path')), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('export-close')));
       await tester.pumpAndSettle();
       await finishWidget(tester, h);
@@ -475,6 +593,26 @@ void main() {
       expect(platform.sharedFiles, hasLength(1));
       expect(platform.sharedFiles.single.path, newerLog.path);
       expect(platform.sharedFiles.single.mimeType, 'text/plain');
+
+      // 分享日志失败时展示干净错误提示（不含 Bad state）
+      platform.shareFileResult = false;
+      await tester.tap(find.byKey(const ValueKey('settings-share-latest-log')));
+      await finishIo(
+        tester,
+        until: () => find.textContaining('分享文件失败').evaluate().isNotEmpty,
+      );
+      final String logErrorNotice = tester
+          .widget<Text>(
+            find
+                .descendant(
+                  of: find.byKey(const ValueKey('settings-notice')),
+                  matching: find.byType(Text),
+                )
+                .first,
+          )
+          .data!;
+      expect(logErrorNotice, contains('分享文件失败'));
+      expect(logErrorNotice, isNot(contains('Bad state')));
 
       await finishWidget(tester, h);
     });

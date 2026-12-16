@@ -32,6 +32,15 @@ ExportFormat? parseExportMenuAction(
   return null;
 }
 
+class _ExportShareException implements Exception {
+  const _ExportShareException(this.message);
+
+  final String message;
+
+  @override
+  String toString() => message;
+}
+
 /// 书／卷／章共用的交互式导出流程：桌面端先调系统目录选择对话框，移动端直存默认导出目录，再执行严格快照导出并展示结果。
 ///
 /// - 用户在目录对话框中取消时静默结束，不弹错误也不写文件；
@@ -65,8 +74,9 @@ Future<void> runInteractiveExport({
   if (targetDir == null) {
     try {
       if (resolveDirectDirectory != null) {
-        final String resolved = (await resolveDirectDirectory()).trim();
-        targetDir = resolved.isEmpty ? null : resolved;
+        targetDir = await exporter.resolveDirectOutputDirectory(
+          resolveDirectDirectory,
+        );
       } else if (selectDirectory != null) {
         targetDir = await exporter.pickOutputDirectory(
           selectDirectory,
@@ -124,7 +134,10 @@ Future<void> runInteractiveExport({
     }
     final String dir = file.parent.path;
     final String openDirFailed = t(context, 'export.openDir.failed');
-    final String shareFailedLabel = t(context, 'export.share');
+    final String shareUnavailable =
+        Localizations.maybeLocaleOf(context)?.languageCode == 'en'
+        ? 'Unable to open system share sheet'
+        : '系统未能打开分享面板';
     final String doneBodyKey = switch (format) {
       ExportFormat.txt => 'export.done.body.txt',
       ExportFormat.epub => 'export.done.body.epub',
@@ -138,7 +151,7 @@ Future<void> runInteractiveExport({
           ? null
           : (filePath) async {
               if (!await shareFile(filePath)) {
-                throw StateError(shareFailedLabel);
+                throw _ExportShareException(shareUnavailable);
               }
             },
       openDirectory: revealPath == null

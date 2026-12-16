@@ -82,7 +82,11 @@ class _NoWhiteWriterAppState extends State<NoWhiteWriterApp> {
           return ContentDialog(
             key: const ValueKey('app-error-notice'),
             title: const Text('出现异常，已记录错误日志'),
-            content: const Text('错误详情已写入本地日志目录，可打开目录查看。'),
+            content: Text(
+              app.platform.supportsRevealInFileManager
+                  ? '错误详情已写入本地日志目录，可打开目录查看。'
+                  : '错误详情已写入本地日志目录，可在设置的文件页中分享查看。',
+            ),
             actions: <Widget>[
               if (app.platform.supportsRevealInFileManager)
                 Button(

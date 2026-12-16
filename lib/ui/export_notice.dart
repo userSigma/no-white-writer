@@ -64,6 +64,11 @@ class _ExportNoticeDialogState extends State<_ExportNoticeDialog> {
     }
   }
 
+  String _formatShareError(Object error) {
+    if (error is StateError) return error.message;
+    return '$error';
+  }
+
   Future<void> _share() async {
     final path = widget.filePath;
     final share = widget.shareFile;
@@ -75,7 +80,7 @@ class _ExportNoticeDialogState extends State<_ExportNoticeDialog> {
     try {
       await share(path);
     } catch (error) {
-      if (mounted) setState(() => _shareError = '$error');
+      if (mounted) setState(() => _shareError = _formatShareError(error));
     } finally {
       if (mounted) setState(() => _sharing = false);
     }

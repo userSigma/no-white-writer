@@ -388,23 +388,29 @@ class _SettingsDialogState extends State<_SettingsDialog> {
         return b.file.path.compareTo(a.file.path);
       });
       final File latest = candidates.first.file;
+      if (!mounted) return;
       final bool shared = await widget.platform.shareFile(
         latest.path,
         mimeType: 'text/plain',
         subject: fileNameOf(latest.path),
       );
       if (!shared && mounted) {
+        final String shareUnavailable =
+            Localizations.maybeLocaleOf(context)?.languageCode == 'en'
+            ? 'Unable to open system share sheet'
+            : '系统未能打开分享面板';
         _notice(
           t(context, 'export.shareFailed', <String, String>{
-            'error': t(context, 'settings.logsShare'),
+            'error': shareUnavailable,
           }),
           error: true,
         );
       }
     } catch (error) {
       if (mounted) {
+        final String detail = error is StateError ? error.message : '$error';
         _notice(
-          t(context, 'export.shareFailed', <String, String>{'error': '$error'}),
+          t(context, 'export.shareFailed', <String, String>{'error': detail}),
           error: true,
         );
       }
