@@ -2,10 +2,12 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:fluent_ui/fluent_ui.dart';
+import 'package:flutter/services.dart';
 
 import '../core/i18n/i18n.dart';
 import '../core/platform/path_utils.dart';
 import '../core/storage/data_directory_config.dart';
+import '../core/text/composing.dart';
 import 'breakpoints.dart';
 import 'menu_surface.dart';
 import 'motion.dart';
@@ -34,15 +36,16 @@ Future<String?> showAndroidDirectoryPicker(
 
 typedef _FolderEntry = ({String name, String path});
 
+/// 规范化目录绝对路径并折叠 `.` / `..` 段；路径解析失败时 fail-closed 返回空串。
 String _canonicalDirectoryPath(String rawPath) {
   final String trimmed = rawPath.trim();
   if (trimmed.isEmpty) return '';
-  final String absolute = Directory(trimmed).absolute.path;
   try {
+    final String absolute = Directory(trimmed).absolute.path;
     final Uri uri = Uri.file(absolute, windows: Platform.isWindows);
     return normalizeDirectoryPath(uri.toFilePath(windows: Platform.isWindows));
   } catch (_) {
-    return normalizeDirectoryPath(absolute);
+    return '';
   }
 }
 
@@ -59,11 +62,42 @@ bool _isWithinOrSameRoot(String candidate, String root) {
   return cmpLeft.startsWith(prefix);
 }
 
+bool _isResolvedWithinRoot(String candidate, String root) {
+  try {
+    final String resolvedRoot = _canonicalDirectoryPath(
+      Directory(root).resolveSymbolicLinksSync(),
+    );
+    final String resolvedCandidate = _canonicalDirectoryPath(
+      Directory(candidate).resolveSymbolicLinksSync(),
+    );
+    if (resolvedRoot.isEmpty || resolvedCandidate.isEmpty) return false;
+    return _isWithinOrSameRoot(resolvedCandidate, resolvedRoot);
+  } catch (_) {
+    return false;
+  }
+}
+
 bool _isValidFolderName(String trimmed) {
   if (trimmed.isEmpty) return false;
   if (trimmed == '.' || trimmed == '..') return false;
-  if (trimmed.contains('/') || trimmed.contains(r'\')) return false;
+  if (trimmed.endsWith('.')) return false;
+  for (final int rune in trimmed.runes) {
+    if (rune < 0x20 || rune == 0x7f || '\\/:*?"<>|'.codeUnits.contains(rune)) {
+      return false;
+    }
+  }
   return true;
+}
+
+String _formatFsError(Object error) {
+  if (error is FileSystemException) {
+    final String osMsg = (error.osError?.message ?? '').trim();
+    if (osMsg.isNotEmpty && !error.message.contains(osMsg)) {
+      return '${error.message} ($osMsg)';
+    }
+    return osMsg.isNotEmpty ? osMsg : error.message;
+  }
+  return '$error';
 }
 
 class _DirectoryPickerRoute extends PopupRoute<String?> {
@@ -127,58 +161,98 @@ class _AndroidDirectoryPickerDialogState
   final ScrollController _scrollController = ScrollController();
   late final String _rootPath;
   late String _currentPath;
+  int _loadGeneration = 0;
+  bool _loading = true;
+  bool _dialogOpen = false;
   List<_FolderEntry> _entries = const <_FolderEntry>[];
   String? _listError;
 
-  bool get _isAtRoot => isSameDirectoryPath(_currentPath, _rootPath);
+  bool get _isAtRoot =>
+      _rootPath.isEmpty || isSameDirectoryPath(_currentPath, _rootPath);
+
+  bool get _canActOnCurrentDir =>
+      !_loading &&
+      _listError == null &&
+      !_dialogOpen &&
+      _currentPath.isNotEmpty;
 
   @override
   void initState() {
     super.initState();
     _rootPath = _canonicalDirectoryPath(widget.rootDirectory.path);
     _currentPath = _resolveInitialPath();
-    _loadSubdirectories();
+    _startLoadSubdirectories();
   }
 
   @override
   void dispose() {
+    _loadGeneration++;
     _scrollController.dispose();
     super.dispose();
   }
 
   String _resolveInitialPath() {
+    if (_rootPath.isEmpty) return '';
     final String? raw = widget.initialDirectory;
     if (raw == null || raw.trim().isEmpty) return _rootPath;
     final String candidate = _canonicalDirectoryPath(raw);
     if (candidate.isEmpty) return _rootPath;
-    if (_isWithinOrSameRoot(candidate, _rootPath) &&
-        Directory(candidate).existsSync()) {
+    if (!_isWithinOrSameRoot(candidate, _rootPath)) return _rootPath;
+    try {
+      if (!Directory(candidate).existsSync()) return _rootPath;
+      if (Directory(_rootPath).existsSync() &&
+          !_isResolvedWithinRoot(candidate, _rootPath)) {
+        return _rootPath;
+      }
       return candidate;
+    } catch (_) {
+      return _rootPath;
     }
-    return _rootPath;
   }
 
-  void _loadSubdirectories() {
+  void _startLoadSubdirectories() {
+    final int generation = ++_loadGeneration;
+    final String targetPath = _currentPath;
+    _loading = true;
+    _listError = null;
+    _entries = const <_FolderEntry>[];
+    unawaited(_loadSubdirectories(targetPath, generation));
+  }
+
+  Future<void> _loadSubdirectories(String targetPath, int generation) async {
     final List<_FolderEntry> next = <_FolderEntry>[];
     String? errorMessage;
-    try {
-      final Directory dir = Directory(_currentPath);
-      for (final FileSystemEntity entity in dir.listSync(followLinks: false)) {
-        if (entity is! Directory) continue;
-        final String normalized = normalizeDirectoryPath(entity.absolute.path);
-        final String name = fileNameOf(normalized);
-        if (name.isEmpty || name.startsWith('.')) continue;
-        next.add((name: name, path: normalized));
+    if (targetPath.isEmpty) {
+      errorMessage = 'Invalid directory path';
+    } else {
+      try {
+        final Directory dir = Directory(targetPath);
+        await for (final FileSystemEntity entity in dir.list(
+          followLinks: false,
+        )) {
+          if (!mounted || generation != _loadGeneration) return;
+          if (entity is! Directory) continue;
+          final String normalized = normalizeDirectoryPath(
+            entity.absolute.path,
+          );
+          final String name = fileNameOf(normalized);
+          if (name.isEmpty || name.startsWith('.')) continue;
+          next.add((name: name, path: normalized));
+        }
+        next.sort((_FolderEntry a, _FolderEntry b) {
+          final int cmp = a.name.toLowerCase().compareTo(b.name.toLowerCase());
+          return cmp != 0 ? cmp : a.name.compareTo(b.name);
+        });
+      } catch (error) {
+        errorMessage = _formatFsError(error);
       }
-      next.sort((_FolderEntry a, _FolderEntry b) {
-        final int cmp = a.name.toLowerCase().compareTo(b.name.toLowerCase());
-        return cmp != 0 ? cmp : a.name.compareTo(b.name);
-      });
-    } on FileSystemException catch (error) {
-      errorMessage = error.message;
     }
-    _entries = next;
-    _listError = errorMessage;
+    if (!mounted || generation != _loadGeneration) return;
+    setState(() {
+      _loading = false;
+      _entries = next;
+      _listError = errorMessage;
+    });
   }
 
   void _navigateTo(String targetPath) {
@@ -188,7 +262,7 @@ class _AndroidDirectoryPickerDialogState
     }
     setState(() {
       _currentPath = canonical;
-      _loadSubdirectories();
+      _startLoadSubdirectories();
     });
     if (_scrollController.hasClients) {
       _scrollController.jumpTo(0);
@@ -196,7 +270,7 @@ class _AndroidDirectoryPickerDialogState
   }
 
   void _goUp() {
-    if (_isAtRoot) return;
+    if (_isAtRoot || _dialogOpen) return;
     final String parentPath = _canonicalDirectoryPath(
       Directory(_currentPath).parent.path,
     );
@@ -210,34 +284,59 @@ class _AndroidDirectoryPickerDialogState
   }
 
   Future<void> _openNewFolderDialog() async {
-    final String? createdPath = await showDialog<String>(
-      context: context,
-      barrierDismissible: true,
-      builder: (_) => _NewFolderDialog(parentPath: _currentPath),
-    );
+    if (!_canActOnCurrentDir) return;
+    setState(() => _dialogOpen = true);
+    String? createdPath;
+    try {
+      createdPath = await showDialog<String>(
+        context: context,
+        barrierDismissible: true,
+        builder: (_) => _NewFolderDialog(parentPath: _currentPath),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _dialogOpen = false);
+      }
+    }
     if (!mounted || createdPath == null) return;
     _navigateTo(createdPath);
   }
 
   void _cancel() {
+    if (_dialogOpen) return;
     Navigator.of(context).pop<String?>(null);
   }
 
   void _selectCurrent() {
+    if (!_canActOnCurrentDir) return;
     Navigator.of(context).pop<String?>(_currentPath);
+  }
+
+  KeyEventResult _handleKeyEvent(FocusNode node, KeyEvent event) {
+    if (event.logicalKey != LogicalKeyboardKey.escape ||
+        _dialogOpen ||
+        event is! KeyDownEvent) {
+      return KeyEventResult.ignored;
+    }
+    unawaited(Navigator.of(context).maybePop());
+    return KeyEventResult.handled;
   }
 
   @override
   Widget build(BuildContext context) {
     final bool compact = Breakpoints.isCompact(context);
     return PopScope<String?>(
-      canPop: _isAtRoot,
+      canPop: _isAtRoot && !_dialogOpen,
       onPopInvokedWithResult: (bool didPop, String? result) {
-        if (!didPop && !_isAtRoot) {
+        if (!didPop && !_dialogOpen && !_isAtRoot) {
           _goUp();
         }
       },
-      child: compact ? _buildCompactModal(context) : _buildWideModal(context),
+      child: Focus(
+        autofocus: true,
+        onKeyEvent: _handleKeyEvent,
+        child: compact ? _buildCompactModal(context) : _buildWideModal(context),
+      ),
     );
   }
 
@@ -263,7 +362,7 @@ class _AndroidDirectoryPickerDialogState
             child: GestureDetector(
               key: const ValueKey('dir-picker-backdrop'),
               behavior: HitTestBehavior.opaque,
-              onTap: _cancel,
+              onTap: _dialogOpen ? null : _cancel,
               child: const ColoredBox(color: Color(0x8A000000)),
             ),
           ),
@@ -314,7 +413,7 @@ class _AndroidDirectoryPickerDialogState
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
         _buildTopBar(context, hairline),
-        _buildPathAndActions(context, hairline),
+        _buildPathAndActions(context, hairline, compact: compact),
         Expanded(child: _buildDirectoryList(context)),
         _buildBottomBar(context, hairline, compact: compact),
       ],
@@ -355,7 +454,7 @@ class _AndroidDirectoryPickerDialogState
                   child: IconButton(
                     key: const ValueKey('dir-picker-close'),
                     icon: const Icon(FluentIcons.chrome_close, size: 16),
-                    onPressed: _cancel,
+                    onPressed: _dialogOpen ? null : _cancel,
                   ),
                 ),
               ),
@@ -366,7 +465,20 @@ class _AndroidDirectoryPickerDialogState
     );
   }
 
-  Widget _buildPathAndActions(BuildContext context, Color hairline) {
+  Widget _buildPathAndActions(
+    BuildContext context,
+    Color hairline, {
+    required bool compact,
+  }) {
+    final ButtonStyle toolbarButtonStyle = ButtonStyle(
+      padding: WidgetStatePropertyAll<EdgeInsets>(
+        EdgeInsets.symmetric(
+          horizontal: Spacing.md,
+          vertical: compact ? Spacing.sm + 2 : Spacing.sm,
+        ),
+      ),
+    );
+
     return DecoratedBox(
       decoration: BoxDecoration(
         border: Border(bottom: BorderSide(color: hairline)),
@@ -422,11 +534,12 @@ class _AndroidDirectoryPickerDialogState
             Row(
               children: <Widget>[
                 Flexible(
-                  child: Tooltip(
-                    message: t(context, 'dirPicker.up'),
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(minHeight: compact ? 42 : 36),
                     child: Button(
                       key: const ValueKey('dir-picker-up'),
-                      onPressed: _isAtRoot ? null : _goUp,
+                      style: toolbarButtonStyle,
+                      onPressed: _isAtRoot || _dialogOpen ? null : _goUp,
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: <Widget>[
@@ -446,11 +559,14 @@ class _AndroidDirectoryPickerDialogState
                 ),
                 gapH(Spacing.sm),
                 Flexible(
-                  child: Tooltip(
-                    message: t(context, 'dirPicker.newFolder'),
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(minHeight: compact ? 42 : 36),
                     child: Button(
                       key: const ValueKey('dir-picker-new-folder'),
-                      onPressed: () => unawaited(_openNewFolderDialog()),
+                      style: toolbarButtonStyle,
+                      onPressed: _canActOnCurrentDir
+                          ? () => unawaited(_openNewFolderDialog())
+                          : null,
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: <Widget>[
@@ -477,24 +593,47 @@ class _AndroidDirectoryPickerDialogState
   }
 
   Widget _buildDirectoryList(BuildContext context) {
+    if (_loading) {
+      return const Center(
+        child: SizedBox(
+          width: 24,
+          height: 24,
+          child: ProgressRing(
+            key: ValueKey('dir-picker-loading'),
+            strokeWidth: 2.5,
+          ),
+        ),
+      );
+    }
+
     if (_listError != null) {
       return Center(
         child: Padding(
           padding: const EdgeInsets.all(Spacing.xl),
-          child: Row(
-            key: const ValueKey('dir-picker-list-error'),
-            mainAxisSize: MainAxisSize.min,
-            children: <Widget>[
-              Icon(FluentIcons.warning, size: 16, color: dangerColor(context)),
-              gapH(Spacing.sm),
-              Flexible(
-                child: Text(
-                  _listError!,
-                  textAlign: TextAlign.center,
-                  style: TextStyle(fontSize: 13.5, color: dangerColor(context)),
+          child: Semantics(
+            liveRegion: true,
+            child: Row(
+              key: const ValueKey('dir-picker-list-error'),
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                Icon(
+                  FluentIcons.warning,
+                  size: 16,
+                  color: dangerColor(context),
                 ),
-              ),
-            ],
+                gapH(Spacing.sm),
+                Flexible(
+                  child: Text(
+                    _listError!,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      color: dangerColor(context),
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       );
@@ -555,7 +694,7 @@ class _AndroidDirectoryPickerDialogState
     final Widget cancelButton = Button(
       key: const ValueKey('dir-picker-cancel'),
       style: actionStyle,
-      onPressed: _cancel,
+      onPressed: _dialogOpen ? null : _cancel,
       child: Text(
         t(context, 'common.cancel'),
         maxLines: 1,
@@ -565,7 +704,7 @@ class _AndroidDirectoryPickerDialogState
     final Widget selectButton = FilledButton(
       key: const ValueKey('dir-picker-select'),
       style: actionStyle,
-      onPressed: _selectCurrent,
+      onPressed: _canActOnCurrentDir ? _selectCurrent : null,
       child: Text(
         t(context, 'dirPicker.selectHere'),
         maxLines: 1,
@@ -668,14 +807,27 @@ class _NewFolderDialogState extends State<_NewFolderDialog> {
   bool _creating = false;
   String? _error;
 
+  bool get _composing => isComposingValue(_controller.value);
+
+  @override
+  void initState() {
+    super.initState();
+    _controller.addListener(_onControllerChanged);
+  }
+
   @override
   void dispose() {
+    _controller.removeListener(_onControllerChanged);
     _controller.dispose();
     super.dispose();
   }
 
+  void _onControllerChanged() {
+    if (mounted) setState(() {});
+  }
+
   Future<void> _submit() async {
-    if (_creating) return;
+    if (_creating || _composing) return;
     final String name = _controller.text.trim();
     if (!_isValidFolderName(name)) {
       setState(() {
@@ -692,27 +844,33 @@ class _NewFolderDialogState extends State<_NewFolderDialog> {
     final String targetPath = normalizeDirectoryPath(
       pathJoin(widget.parentPath, name),
     );
+    bool succeeded = false;
     try {
       await Directory(targetPath).create();
+      succeeded = true;
       if (mounted) {
         Navigator.of(context).pop<String>(targetPath);
       }
-    } on FileSystemException catch (error) {
+    } catch (error) {
       if (mounted) {
         setState(() {
-          _creating = false;
           _error = t(context, 'dirPicker.createFailed', <String, String>{
-            'error': error.message,
+            'error': _formatFsError(error),
           });
         });
+      }
+    } finally {
+      if (mounted && !succeeded && _creating) {
+        setState(() => _creating = false);
       }
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    final bool busyOrComposing = _creating || _composing;
     return PopScope(
-      canPop: !_creating,
+      canPop: !busyOrComposing,
       child: ContentDialog(
         key: const ValueKey('dir-picker-new-folder-dialog'),
         title: Text(t(context, 'dirPicker.newFolder')),
@@ -739,12 +897,15 @@ class _NewFolderDialogState extends State<_NewFolderDialog> {
               if (_error != null)
                 Padding(
                   padding: const EdgeInsets.only(top: Spacing.sm),
-                  child: Text(
-                    _error!,
-                    key: const ValueKey('dir-picker-new-folder-error'),
-                    style: TextStyle(
-                      fontSize: 12.5,
-                      color: dangerColor(context),
+                  child: Semantics(
+                    liveRegion: true,
+                    child: Text(
+                      _error!,
+                      key: const ValueKey('dir-picker-new-folder-error'),
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        color: dangerColor(context),
+                      ),
                     ),
                   ),
                 ),
@@ -754,12 +915,14 @@ class _NewFolderDialogState extends State<_NewFolderDialog> {
         actions: <Widget>[
           Button(
             key: const ValueKey('dir-picker-new-folder-cancel'),
-            onPressed: _creating ? null : () => Navigator.of(context).pop(),
+            onPressed: busyOrComposing
+                ? null
+                : () => Navigator.of(context).pop(),
             child: Text(t(context, 'common.cancel')),
           ),
           FilledButton(
             key: const ValueKey('dir-picker-new-folder-confirm'),
-            onPressed: _creating ? null : () => unawaited(_submit()),
+            onPressed: busyOrComposing ? null : () => unawaited(_submit()),
             child: Text(t(context, 'common.confirm')),
           ),
         ],
