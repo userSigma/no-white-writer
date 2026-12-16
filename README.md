@@ -56,7 +56,7 @@
   - `no-white-writer-<版本>-android-arm64-v8a.apk`（**推荐**，适用于绝大多数 64 位 Android 手机与平板）
   - `no-white-writer-<版本>-android-armeabi-v7a.apk`（适用于老旧 32 位 Android 设备）
 - **首次授权与数据保护**：首次启动需按引导授予文件访问权限（Android 11+ 为「所有文件访问权限」）。作品直接保存在手机公共目录 `Documents/No White Writer`，卸载或更新应用均完整保留你的作品，并方便配合 Syncthing 等工具与电脑跨设备同步。
-- **导出与分享**：导出纯文本默认保存至 `Download/不白写作`，并支持调用系统分享直接发送到其他应用。
+- **导出与分享**：导出纯文本（TXT）与 EPUB 默认保存至 `Download/不白写作`，并支持调用系统分享直接发送到其他应用。
 - 开发者签名与打包说明见 [Android 发布与签名说明](docs/android-release.md)。
 
 ### 完整性校验

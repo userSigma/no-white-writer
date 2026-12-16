@@ -314,6 +314,27 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
             showTitleBar: false,
             onRequestBack: _selectHome,
           );
+    final Widget body = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (!compact)
+          WindowTitleBar(
+            platform: widget.platform,
+            tabs: WindowTabStrip(
+              key: const ValueKey('window-tab-strip'),
+              platform: widget.platform,
+              tabs: _tabs.tabs,
+              activeBookId: onHome ? null : activeBook?.id,
+              activeChapterTitle: _activeChapterTitle(),
+              disabled: _tabBarDisabled,
+              onSelectHome: () => unawaited(_selectHome()),
+              onSelectBook: (String id) => unawaited(_selectBook(id)),
+              onCloseBook: (String id) => unawaited(_closeBook(id)),
+            ),
+          ),
+        Expanded(child: content),
+      ],
+    );
     final Widget shell = CallbackShortcuts(
       bindings: <ShortcutActivator, VoidCallback>{
         const SingleActivator(LogicalKeyboardKey.keyW, control: true): () {
@@ -325,27 +346,12 @@ class _WorkspaceShellState extends State<WorkspaceShell> {
         autofocus: true,
         child: Container(
           color: compact ? paperOrInk(context) : tabBarSurfaceColor(context),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              if (!compact)
-                WindowTitleBar(
-                  platform: widget.platform,
-                  tabs: WindowTabStrip(
-                    key: const ValueKey('window-tab-strip'),
-                    platform: widget.platform,
-                    tabs: _tabs.tabs,
-                    activeBookId: onHome ? null : activeBook?.id,
-                    activeChapterTitle: _activeChapterTitle(),
-                    disabled: _tabBarDisabled,
-                    onSelectHome: () => unawaited(_selectHome()),
-                    onSelectBook: (String id) => unawaited(_selectBook(id)),
-                    onCloseBook: (String id) => unawaited(_closeBook(id)),
-                  ),
-                ),
-              Expanded(child: content),
-            ],
-          ),
+          child: widget.platform.isMobile && !compact
+              ? SafeArea(
+                  bottom: MediaQuery.viewInsetsOf(context).bottom == 0,
+                  child: body,
+                )
+              : body,
         ),
       ),
     );

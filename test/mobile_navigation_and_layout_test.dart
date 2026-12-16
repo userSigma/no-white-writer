@@ -455,6 +455,83 @@ void main() {
     await finishWidget(tester, h);
   });
 
+  testWidgets('Android 横屏 (844x390) 工作区外壳遵守 SafeArea、零溢出且弹出软键盘时释放底部安全区无双倍留白', (
+    WidgetTester tester,
+  ) async {
+    final AppHarness h = await _mobileHarness(tester, width: 844, height: 390);
+    await tester.runAsync(() => h.app.library.createBook('横屏安全区'));
+
+    const FakeViewPadding systemPadding = FakeViewPadding(
+      top: 28,
+      left: 44,
+      right: 44,
+      bottom: 20,
+    );
+    tester.view.viewPadding = systemPadding;
+    tester.view.padding = systemPadding;
+    addTearDown(() {
+      tester.view.resetViewPadding();
+      tester.view.resetPadding();
+    });
+
+    await tester.pumpWidget(NoWhiteWriterApp(app: h.app));
+    await finishIo(
+      tester,
+      until: () => find.text('横屏安全区').evaluate().isNotEmpty,
+    );
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    final Finder titleBarFinder = find.byKey(
+      const ValueKey('window-title-bar'),
+    );
+    expect(titleBarFinder, findsOneWidget);
+    final Rect shelfTitleBarRect = tester.getRect(titleBarFinder);
+    expect(shelfTitleBarRect.top, greaterThanOrEqualTo(28.0));
+    expect(shelfTitleBarRect.left, greaterThanOrEqualTo(44.0));
+    expect(shelfTitleBarRect.right, lessThanOrEqualTo(844.0 - 44.0));
+
+    // 进入编辑器并验证键盘收起态的顶部/左右/底部安全区
+    await tester.tap(find.text('横屏安全区').first);
+    await finishIo(tester, until: () => editorReady(tester));
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    expect(find.byType(EditorPage), findsOneWidget);
+    final Rect editorTitleBarRect = tester.getRect(titleBarFinder);
+    expect(editorTitleBarRect.top, greaterThanOrEqualTo(28.0));
+    expect(editorTitleBarRect.left, greaterThanOrEqualTo(44.0));
+    expect(editorTitleBarRect.right, lessThanOrEqualTo(844.0 - 44.0));
+    expect(find.byKey(const ValueKey('editor-keyboard-toolbar')), findsNothing);
+    final Rect closedFrameRect = tester.getRect(
+      find.byKey(const ValueKey('app-page-frame')),
+    );
+    expect(closedFrameRect.bottom, lessThanOrEqualTo(390.0 - 20.0));
+
+    // 弹出 180px 软键盘（保留 padding.bottom = 20 以明确验证底部 SafeArea 已被释放而非叠加）
+    tester.view.viewInsets = const FakeViewPadding(bottom: 180);
+    addTearDown(tester.view.resetViewInsets);
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    final Rect keyboardTitleBarRect = tester.getRect(titleBarFinder);
+    expect(keyboardTitleBarRect.top, greaterThanOrEqualTo(28.0));
+    expect(keyboardTitleBarRect.left, greaterThanOrEqualTo(44.0));
+    expect(keyboardTitleBarRect.right, lessThanOrEqualTo(844.0 - 44.0));
+
+    final Finder toolbarFinder = find.byKey(
+      const ValueKey('editor-keyboard-toolbar'),
+    );
+    expect(toolbarFinder, findsOneWidget);
+    final Rect toolbarRect = tester.getRect(toolbarFinder);
+    // 底部 SafeArea 释放后，快捷条应紧贴键盘顶部（390 - 180 = 210），无 20px 双倍底部留白
+    expect(toolbarRect.bottom, closeTo(390.0 - 180.0, 0.5));
+    expect(toolbarRect.left, greaterThanOrEqualTo(44.0));
+    expect(toolbarRect.right, lessThanOrEqualTo(844.0 - 44.0));
+
+    await finishWidget(tester, h);
+  });
+
   testWidgets('宽屏 1280x820 桌面视口保持 window-title-bar 与 window-tab-strip 不变', (
     WidgetTester tester,
   ) async {
