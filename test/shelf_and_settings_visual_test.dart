@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:no_white_writer/app.dart';
 import 'package:no_white_writer/core/i18n/i18n.dart';
 import 'package:no_white_writer/core/models.dart';
+import 'package:no_white_writer/ui/breakpoints.dart';
 import 'package:no_white_writer/ui/format.dart';
 import 'package:no_white_writer/ui/page_frame.dart';
 import 'package:no_white_writer/ui/settings/custom_theme_dialog.dart';
@@ -780,10 +781,17 @@ void main() {
         expect(tester.takeException(), isNull);
         final content = find.byKey(const ValueKey('settings-category-content'));
         final navigation = find.byKey(const ValueKey('settings-categories'));
-        expect(
-          tester.getRect(navigation).right,
-          lessThan(tester.getRect(content).left),
-        );
+        if (size.width < Breakpoints.compact) {
+          expect(
+            tester.getRect(navigation).bottom,
+            lessThanOrEqualTo(tester.getRect(content).top),
+          );
+        } else {
+          expect(
+            tester.getRect(navigation).right,
+            lessThan(tester.getRect(content).left),
+          );
+        }
 
         for (final theme in themes) {
           final label = find.descendant(
