@@ -3,12 +3,16 @@ import 'package:flutter/foundation.dart'
     show TargetPlatform, debugDefaultTargetPlatformOverride;
 import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart' show TextField;
 import 'package:no_white_writer/app.dart';
+import 'package:no_white_writer/core/models.dart';
 import 'package:no_white_writer/ui/context_menu.dart';
+import 'package:no_white_writer/ui/editor_keyboard_toolbar.dart';
 import 'package:no_white_writer/ui/theme/tokens.dart';
 
 import 'support/app_harness.dart';
 import 'support/fake_platform.dart';
+import 'support/page_harness.dart';
 import 'support/widget_harness.dart';
 
 void _setViewport(WidgetTester tester, double width, double height) {
@@ -540,6 +544,274 @@ void main() {
     await finishIo(tester);
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('settings-menu')), findsNothing);
+
+    await finishWidget(tester, h);
+  });
+
+  group('EditorKeyboardToolbar.insertSnippet 单元测试', () {
+    test('在文本中间插入双引号时将光标精准落在引号之间', () {
+      final TextEditingController controller = TextEditingController.fromValue(
+        const TextEditingValue(
+          text: '他说好',
+          selection: TextSelection.collapsed(offset: 2),
+        ),
+      );
+      addTearDown(controller.dispose);
+
+      final bool modified = EditorKeyboardToolbar.insertSnippet(
+        controller,
+        '“”',
+        cursorOffsetFromEnd: 1,
+      );
+
+      expect(modified, isTrue);
+      expect(controller.text, '他说“”好');
+      expect(controller.selection, const TextSelection.collapsed(offset: 3));
+    });
+
+    test('存在非折叠选区时替换选中文本并定位光标', () {
+      final TextEditingController controller = TextEditingController.fromValue(
+        const TextEditingValue(
+          text: '春风吹又生',
+          selection: TextSelection(baseOffset: 2, extentOffset: 4),
+        ),
+      );
+      addTearDown(controller.dispose);
+
+      final bool modified = EditorKeyboardToolbar.insertSnippet(
+        controller,
+        '“”',
+        cursorOffsetFromEnd: 1,
+      );
+
+      expect(modified, isTrue);
+      expect(controller.text, '春风“”生');
+      expect(controller.selection, const TextSelection.collapsed(offset: 3));
+    });
+
+    test('插入省略号与破折号时光标落在插入内容末尾，无效选区时追加到文末', () {
+      final TextEditingController controller = TextEditingController(
+        text: '雨停了',
+      );
+      addTearDown(controller.dispose);
+
+      expect(EditorKeyboardToolbar.insertSnippet(controller, '……'), isTrue);
+      expect(controller.text, '雨停了……');
+      expect(controller.selection, const TextSelection.collapsed(offset: 5));
+
+      expect(EditorKeyboardToolbar.insertSnippet(controller, '——'), isTrue);
+      expect(controller.text, '雨停了……——');
+      expect(controller.selection, const TextSelection.collapsed(offset: 7));
+    });
+
+    test('处于 IME 组词态时返回 false 且不改动文本与选区', () {
+      const TextEditingValue composingValue = TextEditingValue(
+        text: '窗外yu',
+        selection: TextSelection.collapsed(offset: 4),
+        composing: TextRange(start: 2, end: 4),
+      );
+      final TextEditingController controller = TextEditingController.fromValue(
+        composingValue,
+      );
+      addTearDown(controller.dispose);
+
+      final bool modified = EditorKeyboardToolbar.insertSnippet(
+        controller,
+        '“”',
+        cursorOffsetFromEnd: 1,
+      );
+
+      expect(modified, isFalse);
+      expect(controller.value, composingValue);
+    });
+  });
+
+  testWidgets('移动端编辑器 (390x844) 键盘弹出时快捷条贴合键盘上方、插标点保焦点、组词禁用、撤销重做与切章重置、收起键盘', (
+    WidgetTester tester,
+  ) async {
+    final AppHarness h = await _mobileHarness(tester, width: 390, height: 844);
+    final BookIndex book = (await tester.runAsync(() async {
+      final BookSummary summary = await h.app.library.createBook('键盘工具条书');
+      final BookIndex opened = await h.app.library.openBook(summary);
+      final Volume volume = opened.volumes.first;
+      await h.app.library.structure.appendChapter(opened, volume, title: '第二章');
+      await h.app.library.setVolumeExpanded(opened, volume.id, true);
+      return opened;
+    }))!;
+
+    await tester.pumpWidget(
+      NoWhiteWriterApp(
+        app: h.app,
+        home: editorPage(app: h.app, book: book),
+      ),
+    );
+    await finishIo(tester, until: () => editorReady(tester));
+    await tester.pumpAndSettle();
+
+    // 键盘未弹出时不显示快捷条
+    expect(find.byKey(const ValueKey('editor-keyboard-toolbar')), findsNothing);
+
+    // 模拟 300px 软键盘弹出
+    tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+    addTearDown(tester.view.resetViewInsets);
+    await tester.pumpAndSettle();
+
+    final Finder toolbar = find.byKey(
+      const ValueKey('editor-keyboard-toolbar'),
+    );
+    expect(toolbar, findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    // 快捷条紧贴软键盘上方 (844 - 300 = 544) 且高度 44dp、零溢出
+    final Rect toolbarRect = tester.getRect(toolbar);
+    expect(toolbarRect.left, closeTo(0, 0.5));
+    expect(toolbarRect.right, closeTo(390, 0.5));
+    expect(toolbarRect.bottom, closeTo(544, 0.5));
+    expect(toolbarRect.height, closeTo(44, 0.5));
+
+    // 聚焦正文并等待 UndoHistory 记录初始基线
+    final Finder bodyFinder = find.byKey(const ValueKey('chapter-body'));
+    await tester.tap(bodyFinder);
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(tester.widget<TextField>(bodyFinder).focusNode!.hasFocus, isTrue);
+
+    // 插入双引号：落入引号中间且正文不丢焦点
+    await tester.tap(find.byKey(const ValueKey('toolbar-insert-quotes')));
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(tester.widget<TextField>(bodyFinder).focusNode!.hasFocus, isTrue);
+    expect(h.app.editor.text.text, contains('“”'));
+    final int quoteIndex = h.app.editor.text.text.indexOf('“”');
+    expect(
+      h.app.editor.text.selection,
+      TextSelection.collapsed(offset: quoteIndex + 1),
+    );
+
+    // 移动光标到末尾并依次插入省略号、破折号、逗号、句号
+    h.app.editor.text.selection = TextSelection.collapsed(
+      offset: h.app.editor.text.text.length,
+    );
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('toolbar-insert-ellipsis')));
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(h.app.editor.text.text, endsWith('……'));
+    expect(tester.widget<TextField>(bodyFinder).focusNode!.hasFocus, isTrue);
+
+    await tester.tap(find.byKey(const ValueKey('toolbar-insert-dash')));
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(h.app.editor.text.text, endsWith('……——'));
+    expect(tester.widget<TextField>(bodyFinder).focusNode!.hasFocus, isTrue);
+
+    await tester.tap(find.byKey(const ValueKey('toolbar-insert-comma')));
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('toolbar-insert-period')));
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(h.app.editor.text.text, endsWith('……——，。'));
+    expect(tester.widget<TextField>(bodyFinder).focusNode!.hasFocus, isTrue);
+
+    expect(find.byKey(const ValueKey('toolbar-word-count')), findsOneWidget);
+
+    // 撤销与重做：回退逗号与句号并重做恢复，同时保持焦点
+    final String beforeUndo = h.app.editor.text.text;
+    await tester.tap(find.byKey(const ValueKey('toolbar-undo')));
+    await tester.pumpAndSettle();
+    expect(h.app.editor.text.text, isNot(beforeUndo));
+    expect(h.app.editor.text.text, endsWith('……——'));
+    expect(tester.widget<TextField>(bodyFinder).focusNode!.hasFocus, isTrue);
+
+    await tester.tap(find.byKey(const ValueKey('toolbar-redo')));
+    await tester.pumpAndSettle();
+    expect(h.app.editor.text.text, beforeUndo);
+    expect(tester.widget<TextField>(bodyFinder).focusNode!.hasFocus, isTrue);
+
+    // 组词态下禁用快捷标点，点击不改正文
+    final TextEditingValue composingValue = TextEditingValue(
+      text: '${h.app.editor.text.text}ni',
+      selection: TextSelection.collapsed(
+        offset: h.app.editor.text.text.length + 2,
+      ),
+      composing: TextRange(
+        start: h.app.editor.text.text.length,
+        end: h.app.editor.text.text.length + 2,
+      ),
+    );
+    h.app.editor.text.value = composingValue;
+    await tester.pump();
+
+    await tester.tap(find.byKey(const ValueKey('toolbar-insert-quotes')));
+    await tester.pump();
+    expect(h.app.editor.text.value, composingValue);
+
+    // 退出组词态
+    h.app.editor.text.value = TextEditingValue(
+      text: beforeUndo,
+      selection: TextSelection.collapsed(offset: beforeUndo.length),
+    );
+    await tester.pump(const Duration(milliseconds: 600));
+
+    // 聚焦标题时，正文标点与撤销按钮禁用（不误改正文），收起键盘按钮仍可用
+    await tester.tap(find.byKey(const ValueKey('chapter-title')));
+    await tester.pump();
+    expect(tester.widget<TextField>(bodyFinder).focusNode!.hasFocus, isFalse);
+    await tester.tap(find.byKey(const ValueKey('toolbar-insert-quotes')));
+    await tester.pump();
+    expect(h.app.editor.text.text, beforeUndo);
+
+    // 切换章节应重置撤销栈且不抛 disposed 异常
+    final ChapterMeta secondChapter = book.volumes.first.chapters[1];
+    await tester.tap(find.byKey(const ValueKey('mobile-editor-catalog')));
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(ValueKey('select-chapter-${secondChapter.id}')),
+    );
+    await finishIo(
+      tester,
+      until: () =>
+          h.app.editor.chapter?.id == secondChapter.id && editorReady(tester),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+
+    final IconButton undoAfterSwitch = tester.widget<IconButton>(
+      find.byKey(const ValueKey('toolbar-undo')),
+    );
+    expect(undoAfterSwitch.onPressed, isNull);
+
+    // 点击收起键盘取消正文焦点
+    await tester.tap(bodyFinder);
+    await tester.pump();
+    expect(tester.widget<TextField>(bodyFinder).focusNode!.hasFocus, isTrue);
+    await tester.tap(find.byKey(const ValueKey('toolbar-hide-keyboard')));
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextField>(bodyFinder).focusNode!.hasFocus, isFalse);
+    expect(tester.takeException(), isNull);
+
+    await finishWidget(tester, h);
+  });
+
+  testWidgets('桌面视口 (1280x820) 编辑器永不渲染移动端键盘快捷条', (WidgetTester tester) async {
+    final AppHarness h = await widgetHarness(tester, width: 1280, height: 820);
+    final BookIndex book = (await tester.runAsync(() async {
+      final BookSummary summary = await h.app.library.createBook('桌面无快捷条');
+      return h.app.library.openBook(summary);
+    }))!;
+
+    await tester.pumpWidget(
+      NoWhiteWriterApp(
+        app: h.app,
+        home: editorPage(app: h.app, book: book),
+      ),
+    );
+    await finishIo(tester, until: () => editorReady(tester));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('editor-keyboard-toolbar')), findsNothing);
+
+    // 即便存在非零 viewInsets，桌面宽屏也不显示移动端快捷条
+    tester.view.viewInsets = const FakeViewPadding(bottom: 240);
+    addTearDown(tester.view.resetViewInsets);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('editor-keyboard-toolbar')), findsNothing);
+    expect(tester.takeException(), isNull);
 
     await finishWidget(tester, h);
   });
