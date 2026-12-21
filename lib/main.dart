@@ -89,6 +89,7 @@ Future<void> bootstrapWithPlatform(
 Future<void> continueBootstrapWithPlatform(
   PlatformServices platform, {
   void Function(Widget app)? mountApp,
+  InstanceLock Function(String filePath)? instanceLockFactory,
 }) async {
   final void Function(Widget app) mount = mountApp ?? runApp;
   final Directory documentsRoot = await platform.documentsRoot();
@@ -107,7 +108,9 @@ Future<void> continueBootstrapWithPlatform(
     'pid': pid,
   });
 
-  final InstanceLock lock = InstanceLock(paths.instanceLockFile.path);
+  final InstanceLock lock = (instanceLockFactory ?? InstanceLock.new)(
+    paths.instanceLockFile.path,
+  );
   if (platform.usesInstanceLockFile && !await lock.tryAcquire()) {
     await platform.initialize();
     await platform.setWindowTitle('不白写作已在运行');

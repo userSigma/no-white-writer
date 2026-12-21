@@ -418,20 +418,24 @@ void main() {
           );
         });
 
-        await env.root.create(recursive: true);
-        final File existingLockFile = File(
-          pathJoin(env.root.path, 'instance.lock'),
-        );
-        final InstanceLock externalLock = InstanceLock(existingLockFile.path);
-        expect(await externalLock.tryAcquire(), isTrue);
-        addTearDown(externalLock.release);
-
+        // A competing instance is a separate process. The OS lock backing
+        // InstanceLock is per-handle on Windows but per-process (fcntl) on
+        // Linux/macOS, so an in-process lock on the same file never conflicts
+        // there; model the lost race explicitly instead of relying on the OS.
+        _RefusingInstanceLock? refusingLock;
         Widget? mounted;
         await continueBootstrapWithPlatform(
           env.platform,
           mountApp: (Widget app) => mounted = app,
+          instanceLockFactory: (String filePath) =>
+              refusingLock = _RefusingInstanceLock(filePath),
         );
 
+        expect(refusingLock?.tryAcquireCalls, 1);
+        expect(
+          refusingLock?.filePath,
+          pathJoin(env.root.path, 'instance.lock'),
+        );
         expect(mounted, isNotNull);
         expect(mounted, isNot(isA<NoWhiteWriterApp>()));
         expect(env.platform.lastTitle, '不白写作已在运行');
@@ -485,4 +489,18 @@ void main() {
       },
     );
   });
+}
+
+/// Simulates a competing instance already holding the OS lock: acquisition
+/// fails without touching the file system, and each attempt is counted.
+class _RefusingInstanceLock extends InstanceLock {
+  _RefusingInstanceLock(super.filePath);
+
+  int tryAcquireCalls = 0;
+
+  @override
+  Future<bool> tryAcquire() async {
+    tryAcquireCalls++;
+    return false;
+  }
 }
