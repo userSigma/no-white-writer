@@ -4,8 +4,10 @@ import 'dart:math' as math;
 import 'package:fluent_ui/fluent_ui.dart';
 import 'package:flutter/services.dart';
 
+import 'breakpoints.dart';
 import 'input_mode.dart';
 import 'menu_surface.dart';
+import 'motion.dart';
 import 'theme/tokens.dart';
 
 class MenuAction {
@@ -35,6 +37,14 @@ Future<String?> showContextMenu(
   bool keyboardInvoked = false,
 }) {
   if (actions.isEmpty) return Future<String?>.value();
+  if (Breakpoints.isCompact(context)) {
+    return Navigator.of(context, rootNavigator: true).push<String>(
+      _MobileSheetRoute(
+        actions: actions,
+        transitionDuration: reducedMotion(context, motionSlow),
+      ),
+    );
+  }
   return Navigator.of(context, rootNavigator: true).push<String>(
     _ContextRoute(
       position: position,
@@ -42,6 +52,338 @@ Future<String?> showContextMenu(
       keyboardInvoked: keyboardInvoked,
     ),
   );
+}
+
+class _MobileSheetRoute extends PopupRoute<String> {
+  _MobileSheetRoute({required this.actions, required this.transitionDuration});
+
+  final List<MenuAction> actions;
+
+  @override
+  final Duration transitionDuration;
+
+  @override
+  Color get barrierColor => Colors.black.withValues(alpha: 0.36);
+
+  @override
+  bool get barrierDismissible => false;
+
+  @override
+  String get barrierLabel => '关闭菜单';
+
+  @override
+  Widget buildPage(
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+  ) {
+    final Widget sheet = Listener(
+      behavior: HitTestBehavior.opaque,
+      child: _MobileActionSheet(
+        key: const ValueKey('mobile-action-sheet'),
+        actions: actions,
+      ),
+    );
+    final Widget animatedSheet = transitionDuration == Duration.zero
+        ? sheet
+        : SlideTransition(
+            position: animation.drive(
+              Tween<Offset>(
+                begin: const Offset(0, 1),
+                end: Offset.zero,
+              ).chain(CurveTween(curve: Curves.easeOutCubic)),
+            ),
+            child: FadeTransition(
+              opacity: animation.drive(CurveTween(curve: Curves.easeOutCubic)),
+              child: sheet,
+            ),
+          );
+    return Stack(
+      children: <Widget>[
+        Positioned.fill(
+          child: Semantics(
+            button: true,
+            label: barrierLabel,
+            child: GestureDetector(
+              key: const ValueKey('mobile-action-sheet-scrim'),
+              behavior: HitTestBehavior.opaque,
+              onTap: () => Navigator.of(context).pop(),
+            ),
+          ),
+        ),
+        Align(alignment: Alignment.bottomCenter, child: animatedSheet),
+      ],
+    );
+  }
+}
+
+class _MobileActionSheet extends StatefulWidget {
+  const _MobileActionSheet({super.key, required this.actions});
+
+  final List<MenuAction> actions;
+
+  @override
+  State<_MobileActionSheet> createState() => _MobileActionSheetState();
+}
+
+class _MobileActionSheetState extends State<_MobileActionSheet> {
+  final FocusNode _focus = FocusNode(debugLabel: 'Mobile action sheet');
+  final List<({String? title, List<MenuAction> actions})> _stack = [];
+
+  @override
+  void initState() {
+    super.initState();
+    _stack.add((title: null, actions: widget.actions));
+  }
+
+  @override
+  void dispose() {
+    _focus.dispose();
+    super.dispose();
+  }
+
+  bool get _canPopLevel => _stack.length > 1;
+
+  void _popLevel() {
+    if (_canPopLevel) {
+      setState(() => _stack.removeLast());
+    }
+  }
+
+  KeyEventResult _handleKey(FocusNode node, KeyEvent event) {
+    if (event is! KeyDownEvent ||
+        event.logicalKey != LogicalKeyboardKey.escape) {
+      return KeyEventResult.ignored;
+    }
+    if (_canPopLevel) {
+      _popLevel();
+    } else {
+      Navigator.of(context).pop();
+    }
+    return KeyEventResult.handled;
+  }
+
+  void _activate(MenuAction action) {
+    if (!action.enabled) return;
+    if (action.hasChildren) {
+      setState(
+        () => _stack.add((title: action.label, actions: action.children!)),
+      );
+      return;
+    }
+    Navigator.of(context).pop(action.id);
+  }
+
+  static bool _hasDivider(List<MenuAction> actions) =>
+      actions.any((action) => action.destructive) &&
+      actions.any((action) => !action.destructive);
+
+  @override
+  Widget build(BuildContext context) {
+    final current = _stack.last;
+    final double maxHeight = MediaQuery.sizeOf(context).height * 0.72;
+    return PopScope(
+      canPop: !_canPopLevel,
+      onPopInvokedWithResult: (bool didPop, _) {
+        if (!didPop && _canPopLevel) _popLevel();
+      },
+      child: Focus(
+        focusNode: _focus,
+        autofocus: true,
+        onKeyEvent: _handleKey,
+        child: Semantics(
+          namesRoute: true,
+          label: '上下文菜单',
+          child: Container(
+            width: double.infinity,
+            constraints: BoxConstraints(maxHeight: maxHeight),
+            decoration: BoxDecoration(
+              color: menuSurfaceColor(context),
+              borderRadius: const BorderRadius.vertical(
+                top: Radius.circular(14),
+              ),
+              border: Border.all(color: hairlineColor(context)),
+              boxShadow: const [
+                BoxShadow(
+                  color: Color(0x28000000),
+                  blurRadius: 20,
+                  offset: Offset(0, -4),
+                ),
+              ],
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: SafeArea(
+              top: false,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: <Widget>[
+                  Padding(
+                    padding: const EdgeInsets.only(top: 10, bottom: 6),
+                    child: Center(
+                      child: Container(
+                        width: 36,
+                        height: 4,
+                        decoration: BoxDecoration(
+                          color: hairlineColor(context),
+                          borderRadius: BorderRadius.circular(2),
+                        ),
+                      ),
+                    ),
+                  ),
+                  if (_canPopLevel)
+                    Container(
+                      constraints: const BoxConstraints(minHeight: 48),
+                      decoration: BoxDecoration(
+                        border: Border(
+                          bottom: BorderSide(color: hairlineColor(context)),
+                        ),
+                      ),
+                      padding: const EdgeInsets.only(left: 4, right: 16),
+                      child: Row(
+                        children: <Widget>[
+                          Tooltip(
+                            message: FluentLocalizations.of(context)
+                                .backButtonTooltip,
+                            child: SizedBox(
+                              width: 48,
+                              height: 48,
+                              child: IconButton(
+                                key: const ValueKey('mobile-sheet-back'),
+                                icon: const Icon(FluentIcons.back, size: 16),
+                                onPressed: _popLevel,
+                              ),
+                            ),
+                          ),
+                          Expanded(
+                            child: Text(
+                              current.title ?? '',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w600,
+                                color: bodyTextColor(context),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  Flexible(
+                    child: SingleChildScrollView(
+                      key: ValueKey<int>(_stack.length),
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: _buildRows(context, current.actions),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  List<Widget> _buildRows(BuildContext context, List<MenuAction> actions) {
+    final bool showDivider = _hasDivider(actions);
+    final bool hasCheck = actions.any((action) => action.checked);
+    return <Widget>[
+      for (int i = 0; i < actions.length; i++) ...<Widget>[
+        if (showDivider &&
+            i > 0 &&
+            actions[i].destructive &&
+            !actions[i - 1].destructive)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+            child: Container(height: 1, color: hairlineColor(context)),
+          ),
+        _buildRow(context, actions[i], reserveCheckSlot: hasCheck),
+      ],
+    ];
+  }
+
+  Widget _buildRow(
+    BuildContext context,
+    MenuAction action, {
+    required bool reserveCheckSlot,
+  }) {
+    final Color fg = !action.enabled
+        ? hintTextColor(context)
+        : action.destructive
+        ? dangerColor(context)
+        : action.checked
+        ? accentTextColor(context)
+        : bodyTextColor(context);
+    return MergeSemantics(
+      child: Semantics(
+        checked: action.checked,
+        enabled: action.enabled,
+        child: Button(
+          key: ValueKey('mobile-sheet-item-${action.id}'),
+          onPressed: action.enabled ? () => _activate(action) : null,
+          style: borderlessRowStyle(
+            padding: EdgeInsets.zero,
+            background: menuSurfaceColor(context),
+            hoverBackground: hoverSurfaceColor(context),
+            foreground: fg,
+          ),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 48),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              child: Row(
+                children: <Widget>[
+                  if (action.checked || reserveCheckSlot) ...<Widget>[
+                    SizedBox(
+                      width: 22,
+                      child: action.checked
+                          ? Align(
+                              alignment: AlignmentDirectional.centerStart,
+                              child: Icon(
+                                FluentIcons.check_mark,
+                                size: 14,
+                                color: action.enabled
+                                    ? accentTextColor(context)
+                                    : hintTextColor(context),
+                              ),
+                            )
+                          : null,
+                    ),
+                    const SizedBox(width: 4),
+                  ],
+                  Expanded(
+                    child: Text(
+                      action.label,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.start,
+                      style: TextStyle(fontSize: 15, height: 1.25, color: fg),
+                    ),
+                  ),
+                  if (action.hasChildren) ...<Widget>[
+                    const SizedBox(width: 8),
+                    Icon(
+                      FluentIcons.chevron_right,
+                      size: 12,
+                      color: action.enabled
+                          ? mutedTextColor(context)
+                          : hintTextColor(context),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 class _ContextRoute extends PopupRoute<String> {

@@ -1,6 +1,6 @@
 # CI 质量门禁：push 到 main/develop 或提交 PR 时运行。
 # 三道检查与本机门禁一致：格式 0 变化、analyze 无问题、全部测试通过；
-# 另在 Windows runner 上验证 release 构建不被破坏。
+# 另在 Windows 与 Linux runner 上分别验证 Windows 安装包与 Android 分包 APK 构建不被破坏。
 name: CI
 
 on:
@@ -82,3 +82,44 @@ jobs:
             build/packages/*-setup.exe
             build/packages/*-setup.exe.sha256
           retention-days: 7
+
+  android-build:
+    name: Android APK 分包构建验证
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+
+      - name: 接受 Android SDK 许可协议
+        shell: bash
+        run: |
+          if [ -n "${ANDROID_HOME:-}" ] && [ -x "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" ]; then
+            (yes || true) | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          fi
+
+      - name: 依赖安装（按 pubspec.lock）
+        run: flutter pub get
+
+      - name: 构建 Android 分包 APK 并计算 SHA-256
+        run: dart run tool/build_android_apk.dart
+
+      # 产物仅用于排查构建问题（无正式签名凭据时回退调试签名），不是正式发布包（正式包走 release.yml）。
+      - name: 上传构建产物
+        uses: actions/upload-artifact@v5
+        with:
+          name: android-apk-release-${{ github.sha }}
+          path: |
+            build/packages/*-android-*.apk
+            build/packages/*-android-*.apk.sha256
+          retention-days: 7
+          if-no-files-found: error

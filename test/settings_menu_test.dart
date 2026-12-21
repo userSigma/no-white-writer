@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:no_white_writer/app.dart';
 import 'package:no_white_writer/core/storage/atomic_file_writer.dart';
+import 'package:no_white_writer/ui/breakpoints.dart';
 import 'package:no_white_writer/ui/theme/app_font.dart';
 import 'package:no_white_writer/ui/theme/tokens.dart';
 
@@ -264,7 +265,11 @@ void main() {
         final content = tester.getRect(
           find.byKey(const ValueKey('settings-category-content')),
         );
-        expect(navigation.right, lessThan(content.left));
+        if (size.width < Breakpoints.compact) {
+          expect(navigation.bottom, lessThanOrEqualTo(content.top));
+        } else {
+          expect(navigation.right, lessThan(content.left));
+        }
         expect(tester.takeException(), isNull, reason: category);
       }
       await tester.ensureVisible(

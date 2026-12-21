@@ -85,6 +85,37 @@ class ExportController extends ChangeNotifier {
     }
   }
 
+  /// 解析移动端直存导出目录；解析期间保持 `busy = true`，防止并发导出或状态竞态。
+  ///
+  /// 解析结果为空白时抛出 [StateError]，由上层交互展示可重试错误提示。
+  Future<String> resolveDirectOutputDirectory(
+    Future<String> Function() resolveDirectory,
+  ) async {
+    if (_disposed) {
+      throw StateError('Export controller disposed');
+    }
+    if (_busy) {
+      throw StateError('Export already in progress');
+    }
+    _busy = true;
+    message = null;
+    _notify();
+    try {
+      final String raw = await resolveDirectory();
+      if (_disposed) {
+        throw StateError('Export controller disposed');
+      }
+      final String normalized = raw.trim();
+      if (normalized.isEmpty) {
+        throw StateError('Export directory is empty');
+      }
+      return normalized;
+    } finally {
+      _busy = false;
+      _notify();
+    }
+  }
+
   Future<String?> _resolveInitialDirectory(String? fallbackDirectory) async {
     final String? remembered = settings.settings.exportDirectory?.trim();
     if (remembered != null &&

@@ -3,6 +3,7 @@ import 'dart:ui' show AppExitResponse, PointerDeviceKind;
 
 import 'package:fluent_ui/fluent_ui.dart';
 import 'package:flutter/scheduler.dart' show SchedulerBinding, SchedulerPhase;
+import 'package:flutter/services.dart' show SystemUiOverlayStyle;
 
 import 'app_context.dart';
 import 'core/chapter_display.dart';
@@ -81,15 +82,20 @@ class _NoWhiteWriterAppState extends State<NoWhiteWriterApp> {
           return ContentDialog(
             key: const ValueKey('app-error-notice'),
             title: const Text('出现异常，已记录错误日志'),
-            content: const Text('错误详情已写入本地日志目录，可打开目录查看。'),
+            content: Text(
+              app.platform.supportsRevealInFileManager
+                  ? '错误详情已写入本地日志目录，可打开目录查看。'
+                  : '错误详情已写入本地日志目录，可在设置的文件页中分享查看。',
+            ),
             actions: <Widget>[
-              Button(
-                key: const ValueKey('app-error-open-logs'),
-                onPressed: () => unawaited(
-                  app.platform.revealInFileManager(app.paths.logsDir),
+              if (app.platform.supportsRevealInFileManager)
+                Button(
+                  key: const ValueKey('app-error-open-logs'),
+                  onPressed: () => unawaited(
+                    app.platform.revealInFileManager(app.paths.logsDir),
+                  ),
+                  child: const Text('打开日志目录'),
                 ),
-                child: const Text('打开日志目录'),
-              ),
               FilledButton(
                 key: const ValueKey('app-error-dismiss'),
                 onPressed: () {
@@ -328,26 +334,43 @@ class _NoWhiteWriterAppState extends State<NoWhiteWriterApp> {
                   ? Brightness.dark
                   : MediaQuery.platformBrightnessOf(context),
             );
-        return DefaultSelectionStyle(
-          selectionColor: effective.selectionColor,
-          cursorColor: effective.accentText,
-          child: DefaultTextStyle.merge(
-            // 界面（非编辑区）显式调用系统默认字体，编辑区自身样式优先。
-            style: kSystemUiTextStyle,
-            child: LiveFluentThemeScope(
-              themeData: buildFluentTheme(effective),
-              appTheme: effective,
-              // i18n scope：Navigator 与 overlay 路由（菜单/浮窗）都从这取词，
-              // 与 LiveFluentThemeScope 同层保证语言切换后弹层也换词。
-              child: I18nScope(
-                controller: app.i18n,
-                languageCode: app.i18n.currentCode,
-                child: InputModeHost(
-                  child: WindowFrame(
-                    platform: app.platform,
-                    child: AppNoticeHost(
-                      controller: _notices,
-                      child: child ?? const SizedBox.shrink(),
+        final bool lightSurface = effective.background.computeLuminance() > 0.5;
+        final SystemUiOverlayStyle overlayStyle = SystemUiOverlayStyle(
+          statusBarColor: Colors.transparent,
+          statusBarIconBrightness: lightSurface
+              ? Brightness.dark
+              : Brightness.light,
+          statusBarBrightness: lightSurface
+              ? Brightness.light
+              : Brightness.dark,
+          systemNavigationBarColor: effective.background,
+          systemNavigationBarIconBrightness: lightSurface
+              ? Brightness.dark
+              : Brightness.light,
+        );
+        return AnnotatedRegion<SystemUiOverlayStyle>(
+          value: overlayStyle,
+          child: DefaultSelectionStyle(
+            selectionColor: effective.selectionColor,
+            cursorColor: effective.accentText,
+            child: DefaultTextStyle.merge(
+              // 界面（非编辑区）显式调用系统默认字体，编辑区自身样式优先。
+              style: kSystemUiTextStyle,
+              child: LiveFluentThemeScope(
+                themeData: buildFluentTheme(effective),
+                appTheme: effective,
+                // i18n scope：Navigator 与 overlay 路由（菜单/浮窗）都从这取词，
+                // 与 LiveFluentThemeScope 同层保证语言切换后弹层也换词。
+                child: I18nScope(
+                  controller: app.i18n,
+                  languageCode: app.i18n.currentCode,
+                  child: InputModeHost(
+                    child: WindowFrame(
+                      platform: app.platform,
+                      child: AppNoticeHost(
+                        controller: _notices,
+                        child: child ?? const SizedBox.shrink(),
+                      ),
                     ),
                   ),
                 ),

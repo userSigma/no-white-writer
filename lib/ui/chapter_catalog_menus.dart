@@ -24,6 +24,8 @@ class ChapterCatalogMenus {
     this.exporter,
     this.selectDirectory,
     this.fallbackExportDirectory,
+    this.resolveDirectDirectory,
+    this.shareFile,
     this.revealPath,
     this.onCreated,
     this.onChapterMenuDismissed,
@@ -35,12 +37,16 @@ class ChapterCatalogMenus {
   final ExportController? exporter;
   final Future<String?> Function({String? initialDirectory})? selectDirectory;
   final String? fallbackExportDirectory;
+  final Future<String> Function()? resolveDirectDirectory;
+  final Future<bool> Function(String path)? shareFile;
   final Future<bool> Function(String path)? revealPath;
   final VoidCallback? onCreated;
   final VoidCallback? onChapterMenuDismissed;
   WorkspaceController get w => workspace;
   BookIndex get book => w.book;
-  bool get _canExport => exporter != null && selectDirectory != null;
+  bool get _canExport =>
+      exporter != null &&
+      (selectDirectory != null || resolveDirectDirectory != null);
 
   /// 重命名/拖拽/输入法任一进行中时菜单一律不开。
   bool get _menuBlocked =>
@@ -255,15 +261,17 @@ class ChapterCatalogMenus {
     }
   }
 
-  /// 以菜单打开时捕获的稳定 ID 导出；先弹出系统目录选择器，失败保留重试入口。
+  /// 以菜单打开时捕获的稳定 ID 导出；桌面端先弹出系统目录选择器，移动端直存默认导出目录，失败保留重试入口。
   Future<void> _export(
     ExportTarget Function() target,
     String label,
     ExportFormat format,
   ) async {
     final exporter = this.exporter;
-    final selectDirectory = this.selectDirectory;
-    if (exporter == null || selectDirectory == null) return;
+    if (exporter == null ||
+        (selectDirectory == null && resolveDirectDirectory == null)) {
+      return;
+    }
     await runInteractiveExport(
       context: context,
       exporter: exporter,
@@ -272,6 +280,8 @@ class ChapterCatalogMenus {
       format: format,
       selectDirectory: selectDirectory,
       fallbackDirectory: fallbackExportDirectory,
+      resolveDirectDirectory: resolveDirectDirectory,
+      shareFile: shareFile,
       revealPath: revealPath,
     );
   }

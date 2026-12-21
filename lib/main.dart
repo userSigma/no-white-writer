@@ -1,7 +1,8 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:fluent_ui/fluent_ui.dart';
-import 'package:flutter/foundation.dart' show kReleaseMode;
+import 'package:flutter/foundation.dart' show kReleaseMode, visibleForTesting;
 
 import 'app.dart';
 import 'app_context.dart';
@@ -23,6 +24,7 @@ import 'state/export_controller.dart';
 import 'state/library_controller.dart';
 import 'state/settings_controller.dart';
 import 'ui/page_frame.dart';
+import 'ui/storage_permission_screen.dart';
 import 'ui/window_title_bar.dart';
 import 'ui/workspace_shell.dart';
 import 'ui/theme/tokens.dart';
@@ -51,6 +53,45 @@ Future<void> _bootstrap() async {
   }
 
   final PlatformServices platform = createPlatformServices();
+  await bootstrapWithPlatform(platform);
+}
+
+/// 启动门禁编排：需要外置存储权限且尚未授权时先挂载权限引导页，授权后再继续完整启动。
+@visibleForTesting
+Future<void> bootstrapWithPlatform(
+  PlatformServices platform, {
+  void Function(Widget app)? mountApp,
+  Future<void> Function(PlatformServices platform)? onContinue,
+}) async {
+  final void Function(Widget app) mount = mountApp ?? runApp;
+  final Future<void> Function(PlatformServices platform) proceed =
+      onContinue ??
+      (PlatformServices p) => continueBootstrapWithPlatform(p, mountApp: mount);
+
+  Future<void>? inFlight;
+  Future<void> runContinueOnce() => inFlight ??= proceed(platform);
+
+  if (platform.requiresStoragePermission &&
+      !await platform.hasStoragePermission()) {
+    mount(
+      StoragePermissionScreen(
+        platform: platform,
+        onGranted: () => unawaited(runContinueOnce()),
+      ),
+    );
+    return;
+  }
+  await runContinueOnce();
+}
+
+/// 权限就绪后的主启动流程：落盘目录初始化、日志、桌面单实例锁、存储与控制器装配。
+@visibleForTesting
+Future<void> continueBootstrapWithPlatform(
+  PlatformServices platform, {
+  void Function(Widget app)? mountApp,
+  InstanceLock Function(String filePath)? instanceLockFactory,
+}) async {
+  final void Function(Widget app) mount = mountApp ?? runApp;
   final Directory documentsRoot = await platform.documentsRoot();
   final Directory defaultDataRoot = await platform.defaultDataRoot();
   final Directory dataRoot = await platform.dataRoot();
@@ -67,11 +108,13 @@ Future<void> _bootstrap() async {
     'pid': pid,
   });
 
-  final InstanceLock lock = InstanceLock(paths.instanceLockFile.path);
-  if (!await lock.tryAcquire()) {
+  final InstanceLock lock = (instanceLockFactory ?? InstanceLock.new)(
+    paths.instanceLockFile.path,
+  );
+  if (platform.usesInstanceLockFile && !await lock.tryAcquire()) {
     await platform.initialize();
     await platform.setWindowTitle('不白写作已在运行');
-    runApp(_AlreadyRunningApp(platform: platform));
+    mount(_AlreadyRunningApp(platform: platform));
     return;
   }
 
@@ -256,7 +299,7 @@ Future<void> _bootstrap() async {
     }
   }
 
-  runApp(NoWhiteWriterApp(app: context, home: devHome));
+  mount(NoWhiteWriterApp(app: context, home: devHome));
 }
 
 /// 第二个实例：不抢锁、不写数据，只提示切回已有的窗口。

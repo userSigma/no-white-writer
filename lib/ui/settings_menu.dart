@@ -1,20 +1,24 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:fluent_ui/fluent_ui.dart';
 import 'package:flutter/services.dart';
 
 import '../core/i18n/i18n.dart';
 import '../core/models.dart';
+import '../core/platform/path_utils.dart';
 import '../core/platform/platform_services.dart';
 import '../core/storage/app_paths.dart';
 import '../state/editor_controller.dart';
 import '../state/export_controller.dart';
 import '../state/settings_controller.dart';
 import '../state/ui_operation_guards.dart';
+import 'android_directory_picker_dialog.dart';
 import 'app_notice.dart';
+import 'breakpoints.dart';
+import 'motion.dart';
 import 'settings/about_section.dart';
 import 'settings/appearance_preview.dart';
-import 'breakpoints.dart';
 import 'settings/custom_theme_section.dart';
 import 'settings/data_directory_section.dart';
 import 'settings/system_directories_section.dart';
@@ -79,16 +83,17 @@ class SettingsMenuButtonState extends State<SettingsMenuButton> {
         return;
       }
       final AppNoticeController? notices = AppNoticeScope.readOf(context);
-      await showDialog<void>(
-        context: context,
-        barrierDismissible: true,
-        builder: (_) => _SettingsDialog(
-          settings: widget.settings,
-          i18n: widget.i18n,
-          platform: widget.platform,
-          paths: widget.paths,
-          uiGuards: widget.uiGuards,
-          notices: notices,
+      await Navigator.of(context, rootNavigator: true).push<void>(
+        _SettingsModalRoute(
+          transitionDuration: reducedMotion(context, motionBase),
+          builder: (_) => _SettingsDialog(
+            settings: widget.settings,
+            i18n: widget.i18n,
+            platform: widget.platform,
+            paths: widget.paths,
+            uiGuards: widget.uiGuards,
+            notices: notices,
+          ),
         ),
       );
     } finally {
@@ -112,6 +117,48 @@ class SettingsMenuButtonState extends State<SettingsMenuButton> {
         onPressed: onPressed,
         style: widget.style,
       ),
+    );
+  }
+}
+
+class _SettingsModalRoute extends PopupRoute<void> {
+  _SettingsModalRoute({
+    required this.builder,
+    required this.transitionDuration,
+  });
+
+  final WidgetBuilder builder;
+
+  @override
+  final Duration transitionDuration;
+
+  @override
+  Color get barrierColor => Colors.transparent;
+
+  @override
+  bool get barrierDismissible => false;
+
+  @override
+  String get barrierLabel => '';
+
+  @override
+  Widget buildPage(
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+  ) => builder(context);
+
+  @override
+  Widget buildTransitions(
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+    Widget child,
+  ) {
+    if (transitionDuration == Duration.zero) return child;
+    return FadeTransition(
+      opacity: animation.drive(CurveTween(curve: Curves.easeOutCubic)),
+      child: child,
     );
   }
 }
@@ -155,7 +202,9 @@ class _SettingsDialogState extends State<_SettingsDialog> {
       settings: widget.settings,
       paths: widget.paths,
       configRoot: widget.platform.configRoot,
-      selectDirectory: widget.platform.selectDirectory,
+      selectDirectory: widget.platform.isMobile
+          ? _selectAndroidDirectory
+          : widget.platform.selectDirectory,
       revealDirectory: widget.platform.revealInFileManager,
       onModalChanged: (value) {
         if (mounted) setState(() => _confirming = value);
@@ -182,7 +231,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
     return KeyEventResult.handled;
   }
 
-  void _notice(String? text, {bool error = false}) {
+  void _notice(String? text, {bool error = false, InfoBarSeverity? severity}) {
     if (!mounted) return;
     final AppNoticeController? notices =
         widget.notices ?? AppNoticeScope.readOf(context);
@@ -194,7 +243,8 @@ class _SettingsDialogState extends State<_SettingsDialog> {
       slot: 'settings-notice',
       barKey: const ValueKey('settings-notice'),
       title: text,
-      severity: error ? InfoBarSeverity.error : InfoBarSeverity.success,
+      severity:
+          severity ?? (error ? InfoBarSeverity.error : InfoBarSeverity.success),
       autoDismiss: true,
     );
   }
@@ -245,6 +295,31 @@ class _SettingsDialogState extends State<_SettingsDialog> {
     }
   }
 
+  Future<Directory> _androidStorageRoot() async {
+    final Directory docs = await widget.platform.documentsRoot();
+    final Directory parent = docs.parent;
+    if (parent.path != docs.path && await parent.exists()) {
+      return parent;
+    }
+    return docs;
+  }
+
+  Future<String?> _selectAndroidDirectory({String? initialDirectory}) async {
+    if (!mounted) return null;
+    setState(() => _confirming = true);
+    try {
+      final Directory root = await _androidStorageRoot();
+      if (!mounted) return null;
+      return await showAndroidDirectoryPicker(
+        context,
+        rootDirectory: root,
+        initialDirectory: initialDirectory,
+      );
+    } finally {
+      if (mounted) setState(() => _confirming = false);
+    }
+  }
+
   Future<void> _openSystemDirectory(String directory) async {
     if (_working) return;
     _openingSystemDir = true;
@@ -268,6 +343,93 @@ class _SettingsDialogState extends State<_SettingsDialog> {
     }
   }
 
+  Future<void> _shareLatestLog() async {
+    if (_working) return;
+    _openingSystemDir = true;
+    _refresh();
+    try {
+      final Directory logsDir = Directory(widget.paths.logsDir);
+      final List<({File file, DateTime modified})> preferred =
+          <({File file, DateTime modified})>[];
+      final List<({File file, DateTime modified})> fallback =
+          <({File file, DateTime modified})>[];
+      if (await logsDir.exists()) {
+        await for (final FileSystemEntity entity in logsDir.list(
+          followLinks: false,
+        )) {
+          if (entity is! File) continue;
+          try {
+            final DateTime modified = await entity.lastModified();
+            final String lower = entity.path.toLowerCase();
+            if (lower.endsWith('.log') || lower.endsWith('.txt')) {
+              preferred.add((file: entity, modified: modified));
+            } else {
+              fallback.add((file: entity, modified: modified));
+            }
+          } on FileSystemException {
+            continue;
+          }
+        }
+      }
+      final List<({File file, DateTime modified})> candidates =
+          preferred.isNotEmpty ? preferred : fallback;
+      if (candidates.isEmpty) {
+        if (mounted) {
+          _notice(
+            t(context, 'settings.logsEmpty'),
+            severity: InfoBarSeverity.warning,
+          );
+        }
+        return;
+      }
+      candidates.sort((a, b) {
+        final int byTime = b.modified.compareTo(a.modified);
+        if (byTime != 0) return byTime;
+        return b.file.path.compareTo(a.file.path);
+      });
+      final File latest = candidates.first.file;
+      if (!mounted) return;
+      final bool shared = await widget.platform.shareFile(
+        latest.path,
+        mimeType: 'text/plain',
+        subject: fileNameOf(latest.path),
+      );
+      if (!shared && mounted) {
+        final String shareUnavailable =
+            Localizations.maybeLocaleOf(context)?.languageCode == 'en'
+            ? 'Unable to open system share sheet'
+            : '系统未能打开分享面板';
+        _notice(
+          t(context, 'export.shareFailed', <String, String>{
+            'error': shareUnavailable,
+          }),
+          error: true,
+        );
+      }
+    } catch (error) {
+      if (mounted) {
+        final String detail = error is StateError ? error.message : '$error';
+        _notice(
+          t(context, 'export.shareFailed', <String, String>{'error': detail}),
+          error: true,
+        );
+      }
+    } finally {
+      _openingSystemDir = false;
+      _refresh();
+    }
+  }
+
+  Future<void> _copyLogsPath() async {
+    if (_working || widget.paths.logsDir.isEmpty) return;
+    try {
+      await Clipboard.setData(ClipboardData(text: widget.paths.logsDir));
+      if (mounted) _notice(t(context, 'settings.dataDir.copied'));
+    } catch (error) {
+      if (mounted) _notice('$error', error: true);
+    }
+  }
+
   Future<bool> requestClose() async {
     if (_closing || !mounted) return false;
     _closing = true;
@@ -284,14 +446,15 @@ class _SettingsDialogState extends State<_SettingsDialog> {
     if (widget.i18n.setLanguage(code)) widget.settings.setLanguage(code);
   }
 
-  Widget _combo({
+  Widget _combo(
+    BuildContext context, {
     required double? value,
     required List<double> values,
     required String Function(double) label,
     required ValueChanged<double?> onChanged,
     Key? comboKey,
   }) => SizedBox(
-    width: 168,
+    width: Breakpoints.isCompact(context) ? double.infinity : 168,
     child: ComboBox<double>(
       key: comboKey,
       isExpanded: true,
@@ -318,6 +481,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
     final settings = widget.settings.settings;
     final packs = widget.i18n.packs;
     final error = widget.settings.saveError;
+    final bool compact = Breakpoints.isCompact(context);
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
@@ -326,80 +490,204 @@ class _SettingsDialogState extends State<_SettingsDialog> {
       child: Focus(
         autofocus: true,
         onKeyEvent: _key,
-        child: ContentDialog(
-          key: const ValueKey('settings-menu'),
-          constraints: Breakpoints.isCompact(context)
-              ? const BoxConstraints(maxHeight: 640)
-              : const BoxConstraints(maxWidth: 800, maxHeight: 640),
-          style: ContentDialogThemeData(
-            padding: const EdgeInsetsDirectional.fromSTEB(24, 20, 24, 22),
-            decoration: BoxDecoration(
-              color: menuSurfaceColor(context),
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: hairlineColor(context)),
-              boxShadow: const [
-                BoxShadow(
-                  color: Color(0x28000000),
-                  blurRadius: 24,
-                  offset: Offset(0, 10),
-                ),
-              ],
-            ),
-          ),
-          title: Row(
-            children: [
-              Expanded(
-                child: Text(
-                  t(context, 'settings.title'),
-                  style: TextStyle(
-                    color: bodyTextColor(context),
-                    fontWeight: FontWeight.w600,
+        child: compact
+            ? _buildCompactPage(context, settings, packs, error)
+            : _buildDesktopDialog(context, settings, packs, error),
+      ),
+    );
+  }
+
+  Widget _buildCompactPage(
+    BuildContext context,
+    AppSettings settings,
+    List<LanguagePack> packs,
+    String? error,
+  ) => Semantics(
+    namesRoute: true,
+    label: t(context, 'settings.title'),
+    child: SizedBox.expand(
+      key: const ValueKey('settings-menu'),
+      child: Container(
+        color: menuSurfaceColor(context),
+        child: SafeArea(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              Container(
+                constraints: const BoxConstraints(minHeight: 52),
+                padding: const EdgeInsets.only(left: 16, right: 4),
+                decoration: BoxDecoration(
+                  border: Border(
+                    bottom: BorderSide(color: hairlineColor(context)),
                   ),
                 ),
+                child: Row(
+                  children: <Widget>[
+                    Expanded(
+                      child: Semantics(
+                        header: true,
+                        child: Text(
+                          t(context, 'settings.title'),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 17,
+                            fontWeight: FontWeight.w600,
+                            color: bodyTextColor(context),
+                          ),
+                        ),
+                      ),
+                    ),
+                    Tooltip(
+                      message: t(context, 'common.close'),
+                      child: SizedBox(
+                        width: 48,
+                        height: 48,
+                        child: IconButton(
+                          key: const ValueKey('settings-close'),
+                          icon: const Icon(FluentIcons.chrome_close, size: 16),
+                          onPressed: _blocked
+                              ? null
+                              : () => unawaited(requestClose()),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               ),
-              Tooltip(
-                message: t(context, 'common.close'),
-                child: IconButton(
-                  key: const ValueKey('settings-close'),
-                  icon: const Icon(FluentIcons.chrome_close, size: 14),
-                  onPressed: _blocked ? null : () => unawaited(requestClose()),
+              DecoratedBox(
+                decoration: BoxDecoration(
+                  border: Border(
+                    bottom: BorderSide(color: hairlineColor(context)),
+                  ),
+                ),
+                child: SettingsCategories(
+                  key: const ValueKey('settings-categories'),
+                  axis: Axis.horizontal,
+                  selected: _category,
+                  onChanged: _working
+                      ? null
+                      : (category) => setState(() => _category = category),
+                ),
+              ),
+              Expanded(
+                key: const ValueKey('settings-category-content'),
+                child: SingleChildScrollView(
+                  key: ValueKey(_category),
+                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+                  child: _categoryBody(context, settings, packs, error),
                 ),
               ),
             ],
           ),
-          content: SizedBox(
-            width: 800,
-            height: 468,
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                SizedBox(
-                  width: 144,
-                  child: SettingsCategories(
-                    key: const ValueKey('settings-categories'),
-                    selected: _category,
-                    onChanged: _working
-                        ? null
-                        : (category) => setState(() => _category = category),
+        ),
+      ),
+    ),
+  );
+
+  Widget _buildDesktopDialog(
+    BuildContext context,
+    AppSettings settings,
+    List<LanguagePack> packs,
+    String? error,
+  ) => Stack(
+    children: <Widget>[
+      Positioned.fill(
+        child: Semantics(
+          button: true,
+          label: t(context, 'common.close'),
+          child: GestureDetector(
+            key: const ValueKey('settings-desktop-backdrop'),
+            behavior: HitTestBehavior.opaque,
+            onTap: _blocked ? null : () => unawaited(requestClose()),
+            child: const ColoredBox(color: Color(0x8A000000)),
+          ),
+        ),
+      ),
+      SafeArea(
+        child: Center(
+          child: ContentDialog(
+            key: const ValueKey('settings-menu'),
+            constraints: const BoxConstraints(maxWidth: 800, maxHeight: 640),
+            style: ContentDialogThemeData(
+              padding: const EdgeInsetsDirectional.fromSTEB(24, 20, 24, 22),
+              decoration: BoxDecoration(
+                color: menuSurfaceColor(context),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: hairlineColor(context)),
+                boxShadow: const [
+                  BoxShadow(
+                    color: Color(0x28000000),
+                    blurRadius: 24,
+                    offset: Offset(0, 10),
                   ),
-                ),
-                gapH(Spacing.lg),
-                Container(width: 1, color: hairlineColor(context)),
-                gapH(Spacing.xl),
-                Expanded(
-                  key: const ValueKey('settings-category-content'),
-                  child: SingleChildScrollView(
-                    key: ValueKey(_category),
-                    child: _categoryBody(context, settings, packs, error),
+                ],
+              ),
+            ),
+            title: Listener(
+              behavior: HitTestBehavior.opaque,
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      t(context, 'settings.title'),
+                      style: TextStyle(
+                        color: bodyTextColor(context),
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
                   ),
+                  Tooltip(
+                    message: t(context, 'common.close'),
+                    child: IconButton(
+                      key: const ValueKey('settings-close'),
+                      icon: const Icon(FluentIcons.chrome_close, size: 14),
+                      onPressed: _blocked
+                          ? null
+                          : () => unawaited(requestClose()),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            content: Listener(
+              behavior: HitTestBehavior.opaque,
+              child: SizedBox(
+                width: 800,
+                height: 468,
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    SizedBox(
+                      width: 144,
+                      child: SettingsCategories(
+                        key: const ValueKey('settings-categories'),
+                        selected: _category,
+                        onChanged: _working
+                            ? null
+                            : (category) =>
+                                  setState(() => _category = category),
+                      ),
+                    ),
+                    gapH(Spacing.lg),
+                    Container(width: 1, color: hairlineColor(context)),
+                    gapH(Spacing.xl),
+                    Expanded(
+                      key: const ValueKey('settings-category-content'),
+                      child: SingleChildScrollView(
+                        key: ValueKey(_category),
+                        child: _categoryBody(context, settings, packs, error),
+                      ),
+                    ),
+                  ],
                 ),
-              ],
+              ),
             ),
           ),
         ),
       ),
-    );
-  }
+    ],
+  );
 
   Widget _categoryBody(
     BuildContext context,
@@ -425,7 +713,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
       SettingsRow(
         label: t(context, 'settings.language'),
         child: SizedBox(
-          width: 168,
+          width: Breakpoints.isCompact(context) ? double.infinity : 168,
           child: ComboBox<String>(
             key: const ValueKey('settings-language'),
             isExpanded: true,
@@ -470,6 +758,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
       SettingsRow(
         label: t(context, 'settings.fontSize'),
         child: _combo(
+          context,
           comboKey: const ValueKey('settings-font-size'),
           value: _fontSizes.contains(settings.fontSize)
               ? settings.fontSize
@@ -484,6 +773,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
       SettingsRow(
         label: t(context, 'settings.lineHeight'),
         child: _combo(
+          context,
           comboKey: const ValueKey('settings-line-height'),
           value: _lineHeights.contains(settings.lineHeight)
               ? settings.lineHeight
@@ -514,11 +804,20 @@ class _SettingsDialogState extends State<_SettingsDialog> {
       ),
     ],
     SettingsCategory.files => <Widget>[
-      DataDirectorySection(draft: _dataDirectory, paths: widget.paths),
+      DataDirectorySection(
+        draft: _dataDirectory,
+        paths: widget.paths,
+        supportsOpenDirectory: widget.platform.supportsRevealInFileManager,
+      ),
       SystemDirectoriesSection(
         paths: widget.paths,
         disabled: _working,
+        supportsOpenDirectory: widget.platform.supportsRevealInFileManager,
         onOpenDirectory: _openSystemDirectory,
+        onShareLatestLog: widget.platform.supportsShareFile
+            ? _shareLatestLog
+            : null,
+        onCopyLogsPath: _copyLogsPath,
       ),
     ],
     SettingsCategory.about => <Widget>[AboutSection(platform: widget.platform)],

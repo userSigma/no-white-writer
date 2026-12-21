@@ -9,18 +9,61 @@ import 'package:screen_retriever/screen_retriever.dart';
 import 'package:window_manager/window_manager.dart';
 
 import '../storage/data_directory_config.dart';
+import 'android_platform_bridge.dart';
 import 'path_utils.dart';
 import 'platform_services.dart';
 
 /// 桌面与移动端实现（PLAN.md §5.5）。窗口 API 只在 `_isDesktop` 分支调用，
 /// 移动端构建时不会执行任何 window_manager 逻辑。
 class IoPlatformServices with WindowListener implements PlatformServices {
+  IoPlatformServices({
+    this._androidBridge = const AndroidPlatformBridge(),
+    @visibleForTesting this._isAndroidOverride,
+  });
+
   static const String appFolderName = defaultDataFolderName;
+  static const String exportFolderName = '不白写作';
+  static const String _androidFallbackDocumentsPath =
+      '/storage/emulated/0/Documents';
+  static const String _androidFallbackDownloadsPath =
+      '/storage/emulated/0/Download';
   static const Size minWindowSize = Size(800, 600);
   static const Size defaultWindowSize = Size(800, 600);
 
-  bool get _isDesktop =>
-      Platform.isWindows || Platform.isMacOS || Platform.isLinux;
+  final AndroidPlatformBridge _androidBridge;
+  final bool? _isAndroidOverride;
+
+  bool get _isAndroid => _isAndroidOverride ?? Platform.isAndroid;
+
+  bool get _isDesktop => _isAndroidOverride == true
+      ? false
+      : (Platform.isWindows || Platform.isMacOS || Platform.isLinux);
+
+  @override
+  bool get isMobile => _isAndroid || (!_isDesktop && Platform.isIOS);
+
+  @override
+  bool get requiresStoragePermission => _isAndroid;
+
+  @override
+  bool get usesDirectExport => _isAndroid;
+
+  @override
+  bool get supportsShareFile => _isAndroid;
+
+  @override
+  bool get supportsRevealInFileManager => _isDesktop;
+
+  @override
+  bool get usesInstanceLockFile => _isDesktop;
+
+  String _joinPlatformPath(String base, String name) {
+    if (_isAndroid) {
+      if (base.endsWith('/')) return '$base$name';
+      return '$base/$name';
+    }
+    return pathJoin(base, name);
+  }
 
   final _windowState = ValueNotifier(const DesktopWindowState());
   bool _listening = false;
@@ -75,7 +118,8 @@ class IoPlatformServices with WindowListener implements PlatformServices {
   }
 
   @override
-  String get platformLabel => Platform.operatingSystem;
+  String get platformLabel =>
+      _isAndroidOverride == true ? 'android' : Platform.operatingSystem;
 
   @override
   Future<void> initialize({
@@ -203,8 +247,20 @@ class IoPlatformServices with WindowListener implements PlatformServices {
   }
 
   @override
+  Future<bool> hasStoragePermission() async {
+    if (!_isAndroid) return true;
+    return _androidBridge.hasStoragePermission();
+  }
+
+  @override
+  Future<bool> requestStoragePermission() async {
+    if (!_isAndroid) return true;
+    return _androidBridge.requestStoragePermission();
+  }
+
+  @override
   Future<Directory> configRoot() async {
-    if (Platform.isWindows) {
+    if (_isDesktop && Platform.isWindows) {
       final String? appData = Platform.environment['APPDATA'];
       final String base = (appData != null && appData.isNotEmpty)
           ? appData
@@ -217,7 +273,7 @@ class IoPlatformServices with WindowListener implements PlatformServices {
             );
       return Directory(pathJoin(base, appFolderName));
     }
-    if (Platform.isMacOS) {
+    if (_isDesktop && Platform.isMacOS) {
       final String home =
           Platform.environment['HOME'] ?? Directory.current.path;
       return Directory(
@@ -227,7 +283,7 @@ class IoPlatformServices with WindowListener implements PlatformServices {
         ),
       );
     }
-    if (Platform.isLinux) {
+    if (_isDesktop && Platform.isLinux) {
       final String? xdg = Platform.environment['XDG_CONFIG_HOME'];
       final String home =
           Platform.environment['HOME'] ?? Directory.current.path;
@@ -241,7 +297,7 @@ class IoPlatformServices with WindowListener implements PlatformServices {
 
   @override
   Future<Directory> defaultDataRoot() async =>
-      Directory(pathJoin((await documentsRoot()).path, appFolderName));
+      Directory(_joinPlatformPath((await documentsRoot()).path, appFolderName));
 
   @override
   Future<Directory> dataRoot() async {
@@ -260,6 +316,12 @@ class IoPlatformServices with WindowListener implements PlatformServices {
 
   @override
   Future<Directory> documentsRoot() async {
+    if (_isAndroid) {
+      final String path =
+          await _androidBridge.getPublicDocumentsPath() ??
+          _androidFallbackDocumentsPath;
+      return Directory(path);
+    }
     try {
       return await getApplicationDocumentsDirectory();
     } catch (_) {
@@ -277,6 +339,27 @@ class IoPlatformServices with WindowListener implements PlatformServices {
       }
       return Directory(pathJoin(Directory.current.path, 'Documents'));
     }
+  }
+
+  @override
+  Future<Directory> exportDefaultRoot() async {
+    if (_isAndroid) {
+      final String downloads =
+          await _androidBridge.getPublicDownloadsPath() ??
+          _androidFallbackDownloadsPath;
+      return Directory(_joinPlatformPath(downloads, exportFolderName));
+    }
+    return Directory(pathJoin((await documentsRoot()).path, exportFolderName));
+  }
+
+  @override
+  Future<bool> shareFile(
+    String path, {
+    String? mimeType,
+    String? subject,
+  }) async {
+    if (!_isAndroid) return false;
+    return _androidBridge.shareFile(path, mimeType: mimeType, subject: subject);
   }
 
   @override
@@ -339,7 +422,11 @@ class IoPlatformServices with WindowListener implements PlatformServices {
 
   @override
   Future<bool> openExternalUrl(Uri uri) async {
-    if (!_isDesktop || uri.scheme != 'https' || uri.host.isEmpty) return false;
+    if (uri.scheme != 'https' || uri.host.isEmpty) return false;
+    if (_isAndroid) {
+      return _androidBridge.openExternalUrl(uri);
+    }
+    if (!_isDesktop) return false;
     try {
       final ProcessResult result;
       if (Platform.isWindows) {
